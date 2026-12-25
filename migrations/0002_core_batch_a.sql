@@ -112,3 +112,17 @@ BEGIN SELECT RAISE(ABORT,'task owner identity missing'); END;
 CREATE TRIGGER core_task_owner_update BEFORE UPDATE OF owner_user_id ON core_tasks
 WHEN NEW.owner_user_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM identities WHERE user_id=NEW.owner_user_id)
 BEGIN SELECT RAISE(ABORT,'task owner identity missing'); END;
+
+-- Evidence and encrypted payloads are append-only.
+CREATE TRIGGER core_task_events_no_update BEFORE UPDATE ON core_task_events
+BEGIN SELECT RAISE(ABORT,'task events are immutable'); END;
+CREATE TRIGGER core_task_events_no_delete BEFORE DELETE ON core_task_events
+BEGIN SELECT RAISE(ABORT,'task events are immutable'); END;
+CREATE TRIGGER protected_payloads_no_update BEFORE UPDATE ON protected_payloads
+BEGIN SELECT RAISE(ABORT,'protected payloads are immutable'); END;
+CREATE TRIGGER protected_payloads_no_delete BEFORE DELETE ON protected_payloads
+BEGIN SELECT RAISE(ABORT,'protected payloads are immutable'); END;
+CREATE TRIGGER reconciliation_records_no_update BEFORE UPDATE ON reconciliation_records
+BEGIN SELECT RAISE(ABORT,'reconciliation records are immutable'); END;
+CREATE TRIGGER reconciliation_records_no_delete BEFORE DELETE ON reconciliation_records
+BEGIN SELECT RAISE(ABORT,'reconciliation records are immutable'); END;

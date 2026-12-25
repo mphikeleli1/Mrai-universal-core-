@@ -33,5 +33,7 @@ test("foundation schema supports versioned tasks, unique transition IDs and appr
     assert.throws(() => db.prepare("INSERT INTO core_task_events(event_id,task_id,event_type,occurred_at,payload_json,integrity_hash,sequence_no,actor,previous_hash,transition_id) VALUES(?,?,?,?,?,?,?,?,?,?)")
       .run("event-2","task-1","TASK_READY","2026-12-25T00:00:02.000Z","{}","hash-2",3,"user","hash-1","transition-1"), /UNIQUE constraint failed/);
     assert.equal(db.prepare("PRAGMA foreign_key_check").all().length, 0);
+    assert.throws(() => db.prepare("UPDATE core_task_events SET payload_json='tampered' WHERE event_id='event-1'").run(), /task events are immutable/);
+    assert.throws(() => db.prepare("DELETE FROM core_task_events WHERE event_id='event-1'").run(), /task events are immutable/);
   } finally { db.close(); }
 });
