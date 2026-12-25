@@ -13,7 +13,7 @@ test("local migration runner records versions and safely reruns", async () => {
   const databasePath = join(folder, "test.sqlite");
   const run = () => spawnSync(process.execPath, ["--experimental-sqlite", runner.pathname, databasePath], {
     encoding: "utf8",
-    env: { ...process.env, APP_ENV: "test" }
+    env: { ...process.env, APP_ENV: "test", NODE_ENV: "test" }
   });
 
   try {
@@ -42,7 +42,7 @@ test("local migration runner rejects checksum drift and production use", async (
   const databasePath = join(folder, "guard.sqlite");
   const run = (appEnv) => spawnSync(process.execPath, ["--experimental-sqlite", runner.pathname, databasePath], {
     encoding: "utf8",
-    env: { ...process.env, APP_ENV: appEnv }
+    env: { ...process.env, APP_ENV: appEnv, NODE_ENV: appEnv }
   });
   try {
     const first = run("test");
@@ -63,4 +63,13 @@ test("local migration runner rejects checksum drift and production use", async (
   } finally {
     await rm(folder, { recursive: true, force: true });
   }
+});
+
+test("local migration runner also blocks production NODE_ENV", async () => {
+  const result = spawnSync(process.execPath, ["--experimental-sqlite", runner.pathname], {
+    encoding: "utf8",
+    env: { ...process.env, APP_ENV: "development", NODE_ENV: "production" }
+  });
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /disabled in production/);
 });
