@@ -3,7 +3,7 @@ import { mkdir, readdir, readFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
-if (process.env.APP_ENV === "production") {
+if (process.env.APP_ENV === "production" || process.env.NODE_ENV === "production") {
   throw new Error("Local migration runner is disabled in production");
 }
 
@@ -22,6 +22,14 @@ try {
     checksum_sha256 TEXT NOT NULL,
     applied_at TEXT NOT NULL
   )`);
+
+  const appliedNames = db.prepare("SELECT migration_name FROM mrai_schema_migrations").all()
+    .map((row) => row.migration_name);
+  for (const appliedName of appliedNames) {
+    if (!names.includes(appliedName)) {
+      throw new Error(`Applied migration file is missing: ${appliedName}`);
+    }
+  }
 
   for (const name of names) {
     if (!/^\d{4}_[a-z0-9_]+\.sql$/.test(name)) {
