@@ -23,7 +23,6 @@ CREATE TABLE assurance_grants(grant_id TEXT PRIMARY KEY,owner_user_id TEXT NOT N
 CREATE TABLE reconciliation_records(reconciliation_id TEXT PRIMARY KEY,task_id TEXT NOT NULL REFERENCES core_tasks(task_id),outcome TEXT NOT NULL CHECK(outcome IN ('NOT_OCCURRED','OCCURRED','UNKNOWN')),evidence_payload_id TEXT REFERENCES protected_payloads(payload_id),reconciled_by TEXT NOT NULL,reconciled_at TEXT NOT NULL);
 CREATE TRIGGER core_task_version_guard BEFORE UPDATE OF version ON core_tasks WHEN NEW.version<>OLD.version BEGIN
  SELECT CASE WHEN NEW.version<>OLD.version+1 THEN RAISE(ABORT,'task version must increase by exactly one') END;
- SELECT CASE WHEN NEW.lifecycle_status=OLD.lifecycle_status THEN RAISE(ABORT,'task lifecycle status must change with version') END;
 END;
 CREATE TRIGGER core_task_transition_event AFTER UPDATE OF version ON core_tasks WHEN NEW.version=OLD.version+1 BEGIN
  SELECT CASE WHEN NEW.transition_event_id IS NULL OR NEW.transition_type IS NULL OR NEW.transition_actor IS NULL OR NEW.transition_payload_json IS NULL OR NEW.transition_integrity_hash IS NULL THEN RAISE(ABORT,'transition event metadata required') END;
