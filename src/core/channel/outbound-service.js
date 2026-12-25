@@ -1,17 +1,41 @@
 import { outboundMessageContract } from "../contracts/outbound-message.js";
+import { sha256Hex } from "../security/canonical-json.js";
+
 export function createOutboundService({repository,providerClient,formatAdapter,payloadService,idGenerator,clock,resolveRecipient,reconciliation}) {
-  for(const [n,v,m] of [["repository",repository,"insertOutbound"],["providerClient",providerClient,"sendText"],["formatAdapter",formatAdapter,"format"],["payloadService",payloadService,"prepare"],["idGenerator",idGenerator,"next"],["clock",clock,"now"],["resolveRecipient",resolveRecipient]]) if(!v || (m && typeof v[m]!=="function")) throw new TypeError(n+" dependency missing");
+  for(const [name,value,method] of [["repository",repository,"insertOutbound"],["providerClient",providerClient,"sendText"],["formatAdapter",formatAdapter,"format"],["payloadService",payloadService,"prepare"],["idGenerator",idGenerator,"next"],["clock",clock,"now"],["resolveRecipient",resolveRecipient]]) {
+    if(!value || (method && typeof value[method]!=="function")) throw new TypeError(name+" dependency missing");
+  }
   return {
     async send(input) {
       const formatted=formatAdapter.format(input);
       if(!input.clientMessageId || !input.ownerUserId || !input.conversationId) throw new TypeError("Outbound idempotency, owner and conversation are required");
-      const existing=await repository.getOutbound(input.clientMessageId);
-      if(existing) return {status:"duplicate",clientMessageId:input.clientMessageId};
-      const payload=await payloadService.prepare({ownerUserId:input.ownerUserId,purpose:"channel.outbound.message",value:formatted});
-      const message=outboundMessageContract({outboundMessageId:idGenerator.next(),clientMessageId:input.clientMessageId,conversationId:input.conversationId,
-        taskId:input.taskId??null,messageType:input.type,payloadRef:payload.payloadId,status:"queued",reconciliationAttempts:0,createdAt:clock.now()});
-      const inserted=await repository.insertOutbound({...message,payloadRecord:payload});
-      if(inserted.status==="duplicate") return {status:"duplicate",clientMessageId:input.clientMessageId};
+      const requestHash=await sha256Hex(formatted);
+      let row=await repository.getOutbound(input.clientMessageId);
+      if(row && row.request_hash!==requestHash) throw Object.assign(new Error("Client message ID was reused with different content"),{code:"IDEMPOTENCY_KEY_REUSE"});
+      if(row && row.status!=="queued") return {status:row.status,duplicate:true,clientMessageId:input.clientMessageId};
+      if(!row) {
+        const payload=await payloadService.prepare({ownerUserId:input.ownerUserId,purpose:"channel.outbound.message",value:formatted});
+        const message=outboundMessageContract({
+          outboundMessageId:idGenerator.next(),clientMessageId:input.clientMessageId,conversationId:input.conversationId,
+          taskId:input.taskId??null,messageType:input.type,payloadRef:payload.payloadId,requestHash,
+          status:"queued",reconciliationAttempts:0,createdAt:clock.now()
+        });
+        const inserted=await repository.insertOutbound({...message,payloadRecord:payload});
+        if(inserted.status==="duplicate") {
+          row=inserted.row;
+          if(row.request_hash!==requestHash) throw Object.assign(new Error("Client message ID was reused with different content"),{code:"IDEMPOTENCY_KEY_REUSE"});
+          if(row.status!=="queued") return {status:row.status,duplicate:true,clientMessageId:input.clientMessageId};
+        }
+      }
+      if(row?.provider_attempt_started_at) {
+        const age=Date.parse(clock.now())-Date.parse(row.provider_attempt_started_at);
+        if(age<60000) return {status:"pending",clientMessageId:input.clientMessageId};
+        await repository.markOutboundOutcomeUnknown({clientMessageId:input.clientMessageId,errorCode:"INTERRUPTED_PROVIDER_ATTEMPT",occurredAt:clock.now()});
+        return {status:"outcome_unknown",clientMessageId:input.clientMessageId};
+      }
+      const startedAt=clock.now();
+      const claimed=await repository.claimOutboundSend({clientMessageId:input.clientMessageId,startedAt});
+      if(!claimed) return {status:"pending",clientMessageId:input.clientMessageId};
       try {
         const recipient=input.recipient??await resolveRecipient(input.conversationId);
         let result;
