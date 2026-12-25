@@ -104,13 +104,17 @@ export function createD1MessageRepository(db) {
       }
     },
     async _updateOutboundWithAudit({clientMessageId,eventType,occurredAt,sql,values}) {
-      const row=await first("SELECT conversation_id,outbound_message_id,status FROM channel_outbound_messages WHERE client_message_id=?",[clientMessageId]);
+      const row=await first("SELECT conversation_id,outbound_message_id FROM channel_outbound_messages WHERE client_message_id=?",[clientMessageId]);
       if(!row) throw new Error("Outbound message not found");
-      const audit=await auditStatements(db,{conversationId:row.conversation_id,eventType,occurredAt,subjectId:row.outbound_message_id+":"+eventType,payloadHash:null});
       const auditId="audit:"+row.outbound_message_id+":"+eventType;
+      const audit=await auditStatements(db,{conversationId:row.conversation_id,eventType,occurredAt,
+        subjectId:row.outbound_message_id+":"+eventType,payloadHash:null,
+        guardSql:"EXISTS (SELECT 1 FROM channel_outbound_messages WHERE client_message_id=? AND status='queued')",
+        guardValues:[clientMessageId]});
       const update=db.prepare(sql).bind(...values,auditId);
       const results=await db.batch([...audit.statements,update]);
-      if(results[0]?.meta?.changes!==1 || results[1]?.meta?.changes!==1 || results[2]?.meta?.changes!==1) throw Object.assign(new Error("Outbound state or audit chain conflict"),{code:"OUTBOUND_STATE_CONFLICT"});
+      if(results[0]?.meta?.changes!==1 || results[1]?.meta?.changes!==1 || results[2]?.meta?.changes!==1)
+        throw Object.assign(new Error("Outbound state or audit chain conflict"),{code:"OUTBOUND_STATE_CONFLICT"});
     },
     async markOutboundSent({clientMessageId,providerMessageId,sentAt}) {
       return this._updateOutboundWithAudit({clientMessageId,eventType:"OUTBOUND_SENT",occurredAt:sentAt,
