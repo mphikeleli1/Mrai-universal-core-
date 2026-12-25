@@ -36,3 +36,31 @@ test("local migration runner records versions and safely reruns", async () => {
     await rm(folder, { recursive: true, force: true });
   }
 });
+
+test("local migration runner rejects checksum drift and production use", async () => {
+  const folder = await mkdtemp(join(tmpdir(), "mrai-migrations-"));
+  const databasePath = join(folder, "guard.sqlite");
+  const run = (appEnv) => spawnSync(process.execPath, ["--experimental-sqlite", runner.pathname, databasePath], {
+    encoding: "utf8",
+    env: { ...process.env, APP_ENV: appEnv }
+  });
+  try {
+    const first = run("test");
+    assert.equal(first.status, 0, first.stderr);
+    const db = new DatabaseSync(databasePath);
+    try {
+      db.prepare("UPDATE mrai_schema_migrations SET checksum_sha256 = ?").run("invalid-checksum");
+    } finally {
+      db.close();
+    }
+    const drift = run("test");
+    assert.notEqual(drift.status, 0);
+    assert.match(drift.stderr, /Applied migration was modified/);
+
+    const production = run("production");
+    assert.notEqual(production.status, 0);
+    assert.match(production.stderr, /disabled in production/);
+  } finally {
+    await rm(folder, { recursive: true, force: true });
+  }
+});
