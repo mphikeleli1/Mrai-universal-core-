@@ -42,15 +42,17 @@ export function createChannelService({ repository,deduplicator,normalizer,payloa
       const accepted=await deduplicator.accept(event,payloadRecord);
       if(accepted.status==="duplicate") {
         const existing=await repository.getInboundByProvider(provider,canonical.id);
-        return {status:"duplicate",inboundEventId:existing?.inbound_event_id??null,pending:existing?.status==="received"};
+        return {status:"duplicate",inboundEventId:existing?.inbound_event_id??null,pending:existing?.status==="received" || existing?.status==="processing"};
       }
       return {status:"new",inboundEventId:eventId,pending:true};
     },
     async process(inboundEventId) {
       const row=await repository.getInbound(inboundEventId);
       if(!row) throw Object.assign(new Error("Inbound event not found"),{code:"INBOUND_NOT_FOUND"});
-      if(row.status==="processed" || row.status==="unsupported" || row.status==="processing") return {status:"already_processing_or_processed"};
-      await repository.markProcessing(inboundEventId);
+      if(row.status==="processed" || row.status==="unsupported") return {status:"already_processed"};
+      const startedAt=clock.now();
+      try { await repository.markProcessing(inboundEventId,startedAt,60); }
+      catch(error) { if(error?.code==="INBOUND_STATE_CONFLICT") return {status:"already_processing"}; throw error; }
       let reply;
       if(["voice","photo","document"].includes(row.message_type)) reply="I see you sent a file. File handling is not enabled yet. Please describe what you need in text for now.";
       else if(row.message_type==="unsupported") reply="I couldn't read that message format. Please send your request as text.";
@@ -58,9 +60,9 @@ export function createChannelService({ repository,deduplicator,normalizer,payloa
         const decision=await coreStub.handle({inboundEventId,conversationId:row.conversation_id,userId:row.user_id,messageType:row.message_type,payloadRef:row.payload_ref});
         reply=decision?.reply??"I received your message. What would you like me to help you with?";
       }
-      await repository.markProcessed(inboundEventId,row.failure_code??null);
       const identity=await repository.getConversationIdentity(row.conversation_id);
       const sent=await outboundService.send({ownerUserId:row.user_id,conversationId:row.conversation_id,clientMessageId:"reply:"+inboundEventId,type:"text",text:reply,recipient:identity.external_id});
+      await repository.markProcessed(inboundEventId,row.failure_code??null);
       return {status:"processed",outboundStatus:sent.status};
     }
   };
