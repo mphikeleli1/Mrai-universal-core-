@@ -142,9 +142,11 @@ export function createD1TaskRepository(db) {
         FROM core_tasks t
         WHERE t.task_id=? AND t.owner_user_id=? AND t.version=?
           AND t.last_transition_id=? AND t.head_hash=?
+          AND NOT EXISTS (SELECT 1 FROM core_task_events e
+            WHERE e.transition_id=? AND e.sequence_no=t.version)
       `).bind(transitionId, `TASK_${to}`, occurredAt, JSON.stringify(payload),
         nextHeadHash, actor, expectedHeadHash, transitionId, taskId, ownerUserId,
-        expectedVersion + 1, transitionId, nextHeadHash);
+        expectedVersion + 1, transitionId, nextHeadHash, transitionId);
       statements.push(insert);
 
       const results = await db.batch(statements);
