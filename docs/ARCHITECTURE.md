@@ -24,6 +24,7 @@ mrAI is a WhatsApp-native personal execution platform. The person is the client.
 
 ## Core design rules
 - One universal Core engine, one task lifecycle, one permission/consent/approval path, and one recovery path.
+- One AI interpretation gate owns all free-form message interpretation; deterministic Core logic alone authorizes and executes.
 - Destinations are rule-book data, never separate engines.
 - New destinations must be addable through rule-book data without changing the Core engine, interpreter, ingress, or lifecycle.
 - Reusable external operations may use narrowly scoped adapters; adapters do not own task lifecycle or authority.
