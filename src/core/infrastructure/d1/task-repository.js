@@ -28,9 +28,12 @@ export function createD1TaskRepository(db) {
             AND request_nonce=? AND status='pending' AND expires_at>?
             AND EXISTS (SELECT 1 FROM core_tasks t WHERE t.task_id=approvals.task_id
               AND t.owner_user_id=approvals.owner_user_id AND t.version=?
-              AND t.plan_hash=approvals.plan_hash AND t.lifecycle_status='AWAITING_APPROVAL')
+              AND t.plan_hash=approvals.plan_hash AND t.lifecycle_status='AWAITING_APPROVAL'
+              AND COALESCE(t.head_hash,'')=COALESCE(?, '')
+              AND EXISTS (SELECT 1 FROM allowed_transitions
+                WHERE from_state='AWAITING_APPROVAL' AND to_state='APPROVED'))
         `).bind(occurredAt, transitionId, approval.approvalId, taskId, ownerUserId,
-          approval.planHash, approval.requestNonce, occurredAt, expectedVersion));
+          approval.planHash, approval.requestNonce, occurredAt, expectedVersion, expectedHeadHash));
       }
 
       const update = db.prepare(`
@@ -39,10 +42,15 @@ export function createD1TaskRepository(db) {
         WHERE task_id=? AND owner_user_id=? AND version=? AND lifecycle_status=?
           AND COALESCE(head_hash,'')=COALESCE(?,'')
           AND EXISTS (SELECT 1 FROM allowed_transitions WHERE from_state=? AND to_state=?)
+          AND (? <> 'APPROVED' OR ? <> 'AWAITING_APPROVAL' OR EXISTS (
+            SELECT 1 FROM approvals a WHERE a.approval_id=? AND a.task_id=core_tasks.task_id
+              AND a.owner_user_id=core_tasks.owner_user_id AND a.status='approved'
+              AND a.transition_id=? AND a.plan_hash=core_tasks.plan_hash
+          ))
           AND (? <> 'EXECUTING' OR ? <> 'APPROVED' OR EXISTS (
             SELECT 1 FROM approvals a WHERE a.approval_id=? AND a.task_id=core_tasks.task_id
               AND a.owner_user_id=core_tasks.owner_user_id AND a.status='approved'
-              AND a.plan_hash=core_tasks.plan_hash AND a.expires_at>?
+              AND a.plan_hash=core_tasks.plan_hash AND a.request_nonce=? AND a.expires_at>?
           ))
           AND (? <> 'FAILED_RETRYABLE' OR ? <> 'OUTCOME_UNKNOWN' OR EXISTS (
             SELECT 1 FROM reconciliation_records r WHERE r.task_id=core_tasks.task_id
@@ -50,7 +58,9 @@ export function createD1TaskRepository(db) {
           ))
       `).bind(to, occurredAt, transitionId, nextHeadHash, taskId, ownerUserId,
         expectedVersion, from, expectedHeadHash, from, to,
-        to, from, approval?.approvalId ?? null, occurredAt, to, from);
+        to, from, approval?.approvalId ?? null, transitionId,
+        to, from, approval?.approvalId ?? null, approval?.requestNonce ?? null, occurredAt,
+        to, from);
       statements.push(update);
 
       const insert = db.prepare(`
@@ -60,10 +70,9 @@ export function createD1TaskRepository(db) {
         FROM core_tasks t
         WHERE t.task_id=? AND t.owner_user_id=? AND t.version=?
           AND t.last_transition_id=? AND t.head_hash=?
-          AND NOT EXISTS (SELECT 1 FROM core_task_events e WHERE e.transition_id=?)
       `).bind(transitionId, `TASK_${to}`, occurredAt, JSON.stringify(payload),
         nextHeadHash, actor, expectedHeadHash, transitionId, taskId, ownerUserId,
-        expectedVersion + 1, transitionId, nextHeadHash, transitionId);
+        expectedVersion + 1, transitionId, nextHeadHash);
       statements.push(insert);
 
       const results = await db.batch(statements);
