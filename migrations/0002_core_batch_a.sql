@@ -23,9 +23,9 @@ CREATE TABLE assurance_grants(grant_id TEXT PRIMARY KEY,owner_user_id TEXT NOT N
 CREATE TABLE reconciliation_records(reconciliation_id TEXT PRIMARY KEY,task_id TEXT NOT NULL REFERENCES core_tasks(task_id),outcome TEXT NOT NULL CHECK(outcome IN ('NOT_OCCURRED','OCCURRED','UNKNOWN')),evidence_payload_id TEXT REFERENCES protected_payloads(payload_id),reconciled_by TEXT NOT NULL,reconciled_at TEXT NOT NULL);
 CREATE TRIGGER core_task_owner_insert BEFORE INSERT ON core_tasks WHEN NEW.owner_user_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM identities WHERE user_id=NEW.owner_user_id) BEGIN SELECT RAISE(ABORT,'task owner identity missing'); END;
 CREATE TRIGGER core_task_owner_update BEFORE UPDATE OF owner_user_id ON core_tasks WHEN NEW.owner_user_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM identities WHERE user_id=NEW.owner_user_id) BEGIN SELECT RAISE(ABORT,'task owner identity missing'); END;
-CREATE TRIGGER core_task_version_guard BEFORE UPDATE OF version ON core_tasks WHEN NEW.version<>OLD.version BEGIN
+CREATE TRIGGER core_task_update_guard BEFORE UPDATE OF status,lifecycle_status,version ON core_tasks
+WHEN NEW.status<>OLD.status OR NEW.lifecycle_status<>OLD.lifecycle_status OR NEW.version<>OLD.version BEGIN
  SELECT CASE WHEN NEW.version<>OLD.version+1 THEN RAISE(ABORT,'task version must increase by exactly one') END;
- SELECT CASE WHEN NEW.lifecycle_status=OLD.lifecycle_status THEN RAISE(ABORT,'task lifecycle status must change') END;
  SELECT CASE WHEN NOT (
  (OLD.lifecycle_status='RECEIVED' AND NEW.lifecycle_status IN ('CLARIFYING','READY_FOR_REVIEW','CANCELLED')) OR
  (OLD.lifecycle_status='CLARIFYING' AND NEW.lifecycle_status IN ('CLARIFYING','READY_FOR_REVIEW','PAUSED','CANCELLED','EXPIRED')) OR
@@ -45,3 +45,4 @@ CREATE TRIGGER core_task_transition_event AFTER UPDATE OF version ON core_tasks 
  VALUES(NEW.transition_event_id,NEW.task_id,NEW.transition_type,NEW.updated_at,NEW.transition_payload_json,NEW.transition_integrity_hash,NEW.version,NEW.transition_actor,(SELECT integrity_hash FROM core_task_events WHERE task_id=NEW.task_id ORDER BY sequence_no DESC LIMIT 1));
 END;
 CREATE TRIGGER approval_owner_matches_task BEFORE INSERT ON approvals WHEN NOT EXISTS(SELECT 1 FROM core_tasks WHERE task_id=NEW.task_id AND owner_user_id=NEW.owner_user_id) BEGIN SELECT RAISE(ABORT,'approval owner does not own task'); END;
+CREATE TRIGGER approval_owner_update_matches_task BEFORE UPDATE OF task_id,owner_user_id ON approvals WHEN NOT EXISTS(SELECT 1 FROM core_tasks WHERE task_id=NEW.task_id AND owner_user_id=NEW.owner_user_id) BEGIN SELECT RAISE(ABORT,'approval owner does not own task'); END;
