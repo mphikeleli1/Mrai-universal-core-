@@ -1,0 +1,2 @@
+import {assertKnownFields} from "./index.js";
+export function conversationContract(v){assertKnownFields(v,["conversationId","ownerUserId","channel","createdAt","updatedAt","status"],"conversation");if(!v.conversationId||!v.ownerUserId||!["whatsapp","web","system"].includes(v.channel)||!["active","closed"].includes(v.status))throw new TypeError("Invalid conversation");return Object.freeze({...v});}
