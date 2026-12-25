@@ -3,7 +3,7 @@
 Stages are completed and verified in order. Do not begin a dependent stage until the current stage passes its exit checks.
 
 1. Repository foundation.
-2. User interface and communication.
+2. User interface and communication (Batch B: WhatsApp ingress, normalization, deduplication, conversations, protected payloads, outbound reliability).
 3. Universal AI intelligence gate.
 4. Universal Core engine.
 5. Rule-book system.
@@ -38,3 +38,12 @@ npm run test:d1
 - Never claim a check passed without actual output.
 - No production connection, migration, merge, or deployment without explicit authorization.
 - A stage is complete only when its written exit requirements are met and evidence is recorded.
+
+## Batch B exit requirements
+
+- `npm test`
+- `npm run validate:migrations`
+- `npm run test:d1` against Wrangler's isolated local D1 runtime.
+- A real provider round trip is separately required before Batch B is called operational.
+- The Batch B Core stub is test-only. No production deployment until Batch C replaces it with the universal AI gate.
+- No media file may be downloaded or stored until Batch F scanning is available.
