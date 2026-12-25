@@ -1,0 +1,93 @@
+function duplicateError() { return Object.assign(new Error("Inbound provider message already exists"), { code:"DUPLICATE_INBOUND" }); }
+export function createD1MessageRepository(db) {
+  async function first(sql, values=[]) { return db.prepare(sql).bind(...values).first(); }
+  return {
+    async findOrCreateChannelIdentity({ provider, externalId, now, idGenerator, identityService, lookupKeyId }) {
+      let row=await first("SELECT * FROM channel_identities WHERE channel='whatsapp' AND external_id=? AND revoked_at IS NULL",[externalId]);
+      if(row) return {channelIdentityId:row.channel_identity_id,userId:row.user_id,externalId:row.external_id,provider:row.provider};
+      const identity=await identityService.create({externalSubject:"whatsapp:"+externalId,keyId:lookupKeyId});
+      const id=idGenerator.next();
+      try {
+        await db.prepare("INSERT INTO channel_identities(channel_identity_id,user_id,channel,external_id,provider,assurance_level,verified_at,created_at) VALUES(?,?,?,?,?,1,?,?)")
+          .bind(id,identity.userId,"whatsapp",externalId,provider,now,now).run();
+      } catch(error) {
+        row=await first("SELECT * FROM channel_identities WHERE channel='whatsapp' AND external_id=? AND revoked_at IS NULL",[externalId]);
+        if(!row) throw error;
+        return {channelIdentityId:row.channel_identity_id,userId:row.user_id,externalId:row.external_id,provider:row.provider};
+      }
+      return {channelIdentityId:id,userId:identity.userId,externalId,provider};
+    },
+    async findOrCreateConversation({userId,channel="whatsapp",now,idGenerator}) {
+      let row=await first("SELECT * FROM channel_conversations WHERE user_id=? AND channel=? AND status='open'",[userId,channel]);
+      if(row) return {conversationId:row.conversation_id,userId:row.user_id,status:row.status,currentTaskId:row.current_task_id};
+      const id=idGenerator.next();
+      try {
+        await db.prepare("INSERT INTO channel_conversations(conversation_id,user_id,channel,status,created_at,updated_at) VALUES(?,?,?,'open',?,?)")
+          .bind(id,userId,channel,now,now).run();
+      } catch(error) {
+        row=await first("SELECT * FROM channel_conversations WHERE user_id=? AND channel=? AND status='open'",[userId,channel]);
+        if(!row) throw error;
+        return {conversationId:row.conversation_id,userId:row.user_id,status:row.status,currentTaskId:row.current_task_id};
+      }
+      return {conversationId:id,userId,status:"open",currentTaskId:null};
+    },
+    async insertInbound({event,payloadRecord}) {
+      const statements=[];
+      if(payloadRecord) statements.push(db.prepare("INSERT INTO protected_payloads(payload_id,owner_user_id,purpose,key_id,algorithm,nonce_b64,ciphertext_b64,auth_tag_b64,created_at,expires_at) VALUES(?,?,?,?,?,?,?,?,?,?)")
+        .bind(payloadRecord.payloadId,payloadRecord.ownerUserId,payloadRecord.purpose,payloadRecord.keyId,payloadRecord.algorithm,payloadRecord.nonceB64,payloadRecord.ciphertextB64,payloadRecord.authTagB64,event.receivedAt,null));
+      statements.push(db.prepare("INSERT INTO channel_inbound_events(inbound_event_id,provider,provider_message_id,channel_identity_id,conversation_id,message_type,payload_ref,media_ref,media_mime_type,media_size_bytes,media_file_name,media_status,status,dedup_status,received_at,normalized_at,failure_code) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
+        .bind(event.inboundEventId,event.provider,event.providerMessageId,event.channelIdentityId,event.conversationId,event.messageType,event.payloadRef,event.mediaRef,event.mediaMimeType,event.mediaSizeBytes,event.mediaFileName,event.mediaStatus,"received","new",event.receivedAt,event.normalizedAt,event.failureCode));
+      try { await db.batch(statements); }
+      catch(error) {
+        const existing=await first("SELECT inbound_event_id FROM channel_inbound_events WHERE provider=? AND provider_message_id=?",[event.provider,event.providerMessageId]);
+        if(existing) throw duplicateError();
+        throw error;
+      }
+      return {status:"new",inboundEventId:event.inboundEventId};
+    },
+    async markProcessing(id) {
+      const r=await db.prepare("UPDATE channel_inbound_events SET status='processing' WHERE inbound_event_id=? AND status='received'").bind(id).run();
+      if(r.meta?.changes!==1) throw Object.assign(new Error("Inbound event is not in received state"),{code:"INBOUND_STATE_CONFLICT"});
+    },
+    async markProcessed(id,failureCode=null) {
+      const r=await db.prepare("UPDATE channel_inbound_events SET status=?,failure_code=COALESCE(?,failure_code) WHERE inbound_event_id=? AND status='processing'")
+        .bind(failureCode?"unsupported":"processed",failureCode,id).run();
+      if(r.meta?.changes!==1) throw Object.assign(new Error("Inbound event processing state changed"),{code:"INBOUND_STATE_CONFLICT"});
+    },
+    async insertOutbound(message) {
+      try {
+        await db.prepare("INSERT INTO channel_outbound_messages(outbound_message_id,client_message_id,conversation_id,task_id,message_type,payload_ref,status,reconciliation_attempts,created_at) VALUES(?,?,?,?,?,?,'queued',0,?)")
+          .bind(message.outboundMessageId,message.clientMessageId,message.conversationId,message.taskId??null,message.messageType,message.payloadRef,message.createdAt).run();
+        return {status:"queued"};
+      } catch(error) {
+        const row=await first("SELECT * FROM channel_outbound_messages WHERE client_message_id=?",[message.clientMessageId]);
+        if(row) return {status:"duplicate",row};
+        throw error;
+      }
+    },
+    async markOutboundSent({clientMessageId,providerMessageId,sentAt}) {
+      const r=await db.prepare("UPDATE channel_outbound_messages SET status='sent',provider_message_id=?,sent_at=? WHERE client_message_id=? AND status='queued'")
+        .bind(providerMessageId,sentAt,clientMessageId).run();
+      if(r.meta?.changes!==1) throw Object.assign(new Error("Outbound send state is uncertain"),{code:"OUTBOUND_STATE_CONFLICT"});
+    },
+    async markOutboundOutcomeUnknown({clientMessageId,errorCode}) {
+      await db.prepare("UPDATE channel_outbound_messages SET status='outcome_unknown',last_error_code=? WHERE client_message_id=? AND status='queued'")
+        .bind(errorCode??"PROVIDER_OUTCOME_UNKNOWN",clientMessageId).run();
+    },
+    async markOutboundFailed({clientMessageId,errorCode}) {
+      await db.prepare("UPDATE channel_outbound_messages SET status='failed',last_error_code=? WHERE client_message_id=? AND status='queued'")
+        .bind(errorCode??"PROVIDER_SEND_FAILED",clientMessageId).run();
+    },
+    async getOutbound(clientMessageId) { return first("SELECT * FROM channel_outbound_messages WHERE client_message_id=?",[clientMessageId]); },
+    async recordReconciliation({clientMessageId,status,providerMessageId,reconciledAt}) {
+      const r=await db.prepare("UPDATE channel_outbound_messages SET status=?,provider_message_id=COALESCE(?,provider_message_id),reconciliation_attempts=reconciliation_attempts+1,reconciled_at=? WHERE client_message_id=? AND status='outcome_unknown'")
+        .bind(status,providerMessageId??null,reconciledAt,clientMessageId).run();
+      if(r.meta?.changes!==1) throw Object.assign(new Error("Outbound reconciliation state conflict"),{code:"RECONCILIATION_CONFLICT"});
+    },
+    async updateDelivery({providerMessageId,status}) {
+      if(!["delivered","read","failed"].includes(status)) throw new TypeError("Invalid delivery status");
+      const r=await db.prepare("UPDATE channel_outbound_messages SET status=? WHERE provider_message_id=? AND status IN ('sent','delivered','read')").bind(status,providerMessageId).run();
+      return r.meta?.changes===1;
+    }
+  };
+}
