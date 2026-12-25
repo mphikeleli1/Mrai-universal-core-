@@ -138,6 +138,21 @@ function transition({taskId,ownerUserId="user-1",from="RECEIVED",to="CLARIFYING"
     assert.equal(task.lifecycle_status,"EXECUTING"); assert.equal(task.version,4);
   });
 
+test("D1 refuses to pause an approval-gated task when no approval can be superseded", async () => {
+  await seedTask("pause-without-approval","user-1","AWAITING_APPROVAL",2,"plan-missing");
+  await assert.rejects(repository.transition({
+    taskId:"pause-without-approval",ownerUserId:"user-1",expectedVersion:2,
+    from:"AWAITING_APPROVAL",to:"PAUSED",transitionId:"pause-missing-approval",
+    occurredAt:"2026-12-25T10:00:01.000Z",actor:"user",payload:{},
+    nextHeadHash:"hash-pause-missing",planHash:"plan-missing"
+  }),{code:"STALE_OR_ILLEGAL_TRANSITION"});
+  const task=await db.prepare("SELECT lifecycle_status,version FROM core_tasks WHERE task_id='pause-without-approval'").first();
+  assert.equal(task.lifecycle_status,"AWAITING_APPROVAL");
+  assert.equal(task.version,2);
+  const events=await db.prepare("SELECT COUNT(*) AS count FROM core_task_events WHERE task_id='pause-without-approval'").first();
+  assert.equal(events.count,0);
+});
+
 test("pausing supersedes approvals and resuming forces review", async () => {
   await seedTask("pause-pending","user-1","AWAITING_APPROVAL",2,"plan-pending");
   await db.prepare("INSERT INTO approvals(approval_id,task_id,owner_user_id,plan_hash,request_nonce,presented_summary_hash,status,created_at,expires_at) VALUES(?,?,?,?,?,?,?,?,?)")
