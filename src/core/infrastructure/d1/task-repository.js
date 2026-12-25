@@ -121,6 +121,7 @@ export function createD1TaskRepository(db) {
         WHERE task_id=? AND owner_user_id=? AND version=? AND lifecycle_status=?
           AND COALESCE(head_hash,'')=COALESCE(?,'')
           AND EXISTS (SELECT 1 FROM allowed_transitions WHERE from_state=? AND to_state=?)
+          AND NOT EXISTS (SELECT 1 FROM core_task_events e WHERE e.transition_id=?)
           AND (? <> 'APPROVED' OR ? <> 'AWAITING_APPROVAL' OR EXISTS (
             SELECT 1 FROM approvals a WHERE a.approval_id=? AND a.task_id=core_tasks.task_id
               AND a.owner_user_id=core_tasks.owner_user_id AND a.status='approved'
@@ -141,7 +142,7 @@ export function createD1TaskRepository(db) {
               AND r.outcome='NOT_OCCURRED'
           ))
       `).bind(LEGACY_STATUS[to], to, occurredAt, transitionId, nextHeadHash, planHash ?? null,
-        taskId, ownerUserId, expectedVersion, from, expectedHeadHash, from, to,
+        taskId, ownerUserId, expectedVersion, from, expectedHeadHash, from, to, transitionId,
         to, from, approval?.approvalId ?? null, transitionId,
         to, from, approval?.approvalId ?? null, transitionId,
         to, from, approval?.approvalId ?? null, approval?.requestNonce ?? null, occurredAt,
@@ -156,8 +157,7 @@ export function createD1TaskRepository(db) {
         FROM core_tasks t
         WHERE t.task_id=? AND t.owner_user_id=? AND t.version=?
           AND t.last_transition_id=? AND t.head_hash=?
-          AND NOT EXISTS (SELECT 1 FROM core_task_events e
-            WHERE e.transition_id=? AND e.sequence_no=t.version)
+          AND NOT EXISTS (SELECT 1 FROM core_task_events e WHERE e.transition_id=?)
       `).bind(transitionId, `TASK_${to}`, occurredAt, JSON.stringify(payload),
         nextHeadHash, actor, expectedHeadHash, transitionId, taskId, ownerUserId,
         expectedVersion + 1, transitionId, nextHeadHash, transitionId);

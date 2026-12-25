@@ -82,8 +82,12 @@ function transition({taskId,ownerUserId="user-1",from="RECEIVED",to="CLARIFYING"
   test("D1 rolls back task update when event insert collides", async () => {
     await seedTask("rollback-task");
     await transition({taskId:"rollback-task",transitionId:"first-event"});
+    await db.prepare(`CREATE TRIGGER force_event_insert_failure BEFORE INSERT ON core_task_events
+      WHEN NEW.task_id='rollback-task' AND NEW.sequence_no=3
+      BEGIN SELECT RAISE(ABORT,'forced event insert failure'); END`).run();
     await assert.rejects(transition({taskId:"rollback-task",from:"CLARIFYING",to:"READY_FOR_REVIEW",
-      version:2,headHash:"hash-first-event",transitionId:"first-event"}),/UNIQUE constraint failed/);
+      version:2,headHash:"hash-first-event",transitionId:"second-event"}),/forced event insert failure/);
+    await db.prepare("DROP TRIGGER force_event_insert_failure").run();
     const task=await db.prepare("SELECT version,lifecycle_status,head_hash FROM core_tasks WHERE task_id='rollback-task'").first();
     assert.equal(task.version,2); assert.equal(task.lifecycle_status,"CLARIFYING"); assert.equal(task.head_hash,"hash-first-event");
     const events=await db.prepare("SELECT COUNT(*) AS count FROM core_task_events WHERE task_id='rollback-task'").first();
