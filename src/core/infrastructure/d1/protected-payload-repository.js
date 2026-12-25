@@ -1,0 +1,4 @@
+export function createD1ProtectedPayloadRepository(db){return {
+ async insert(p,createdAt,expiresAt=null){await db.prepare("INSERT INTO protected_payloads(payload_id,owner_user_id,purpose,key_id,algorithm,nonce_b64,ciphertext_b64,auth_tag_b64,created_at,expires_at) VALUES(?,?,?,?,?,?,?,?,?,?)").bind(p.payloadId,p.ownerUserId,p.purpose,p.keyId,p.algorithm,p.nonceB64,p.ciphertextB64,p.authTagB64,createdAt,expiresAt).run();},
+ async get(id,owner,purpose){const r=await db.prepare("SELECT * FROM protected_payloads WHERE payload_id=? AND owner_user_id=? AND purpose=?").bind(id,owner,purpose).first();return r&&{payloadId:r.payload_id,ownerUserId:r.owner_user_id,purpose:r.purpose,keyId:r.key_id,algorithm:r.algorithm,nonceB64:r.nonce_b64,ciphertextB64:r.ciphertext_b64,authTagB64:r.auth_tag_b64,createdAt:r.created_at,expiresAt:r.expires_at};}
+};}
