@@ -43,6 +43,8 @@ CREATE TABLE channel_inbound_events (
   media_file_name TEXT,
   media_status TEXT NOT NULL DEFAULT 'not_applicable' CHECK(media_status IN ('not_applicable','refused_pending_scanner')),
   status TEXT NOT NULL DEFAULT 'received' CHECK(status IN ('received','processing','processed','unsupported')),
+  processing_started_at TEXT,
+  processing_attempts INTEGER NOT NULL DEFAULT 0 CHECK(processing_attempts >= 0),
   dedup_status TEXT NOT NULL DEFAULT 'new' CHECK(dedup_status IN ('new','duplicate')),
   received_at TEXT NOT NULL,
   normalized_at TEXT,
