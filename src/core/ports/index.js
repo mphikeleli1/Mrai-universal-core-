@@ -1,0 +1,3 @@
+export const PORT_NAMES=Object.freeze(["taskRepository","identityRepository","approvalRepository","idempotencyRepository","protectedPayloadRepository","clock","idGenerator","hmac","sealer","keyProvider"]);
+export function requirePort(value,name,methods){if(!value||methods.some(m=>typeof value[m]!=="function"))throw new TypeError("Port "+name+" is incomplete");return value;}
+export function utcTimestamp(clock){const value=clock?.now?.();if(typeof value!=="string"||!/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(value)||!Number.isFinite(Date.parse(value)))throw new TypeError("Clock must return UTC ISO timestamp");return value;}
