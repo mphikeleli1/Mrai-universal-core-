@@ -31,6 +31,9 @@ export function createD1MessageRepository(db) {
       }
       return {conversationId:id,userId,status:"open",currentTaskId:null};
     },
+    async getConversationIdentity(conversationId) {
+      return first("SELECT i.external_id,i.provider,i.channel_identity_id FROM channel_identities i JOIN channel_conversations c ON c.user_id=i.user_id WHERE c.conversation_id=? AND i.revoked_at IS NULL ORDER BY i.created_at DESC LIMIT 1",[conversationId]);
+    },
     async insertInbound({event,payloadRecord}) {
       const statements=[];
       if(payloadRecord) statements.push(db.prepare("INSERT INTO protected_payloads(payload_id,owner_user_id,purpose,key_id,algorithm,nonce_b64,ciphertext_b64,auth_tag_b64,created_at,expires_at) VALUES(?,?,?,?,?,?,?,?,?,?)")
@@ -46,6 +49,7 @@ export function createD1MessageRepository(db) {
       return {status:"new",inboundEventId:event.inboundEventId};
     },
     async getInbound(id) { return first("SELECT e.*,c.user_id FROM channel_inbound_events e JOIN channel_conversations c ON c.conversation_id=e.conversation_id WHERE e.inbound_event_id=?",[id]); },
+    async getInboundByProvider(provider,providerMessageId) { return first("SELECT * FROM channel_inbound_events WHERE provider=? AND provider_message_id=?",[provider,providerMessageId]); },
     async markProcessing(id) {
       const r=await db.prepare("UPDATE channel_inbound_events SET status='processing' WHERE inbound_event_id=? AND status='received'").bind(id).run();
       if(r.meta?.changes!==1) throw Object.assign(new Error("Inbound event is not in received state"),{code:"INBOUND_STATE_CONFLICT"});
