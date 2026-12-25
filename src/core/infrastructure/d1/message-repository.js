@@ -5,8 +5,9 @@ async function auditStatements(db,{conversationId,eventType,occurredAt,subjectId
   if(!head) throw Object.assign(new Error("Conversation audit head missing"),{code:"AUDIT_HEAD_MISSING"});
   const sequence=head.sequence_no+1, previousHash=head.head_hash??null;
   const integrityHash=await sha256Hex({conversationId,sequence,eventType,occurredAt,subjectId,payloadHash:payloadHash??null,previousHash});
-  const update=db.prepare("UPDATE channel_audit_heads SET sequence_no=?,head_hash=? WHERE conversation_id=? AND sequence_no=? AND head_hash IS ?")
-    .bind(sequence,integrityHash,conversationId,head.sequence_no,previousHash);
+  let updateSql="UPDATE channel_audit_heads SET sequence_no=?,head_hash=? WHERE conversation_id=? AND sequence_no=? AND head_hash IS ?";
+  if(guardSql) updateSql += " AND ("+guardSql+")";
+  const update=db.prepare(updateSql).bind(sequence,integrityHash,conversationId,head.sequence_no,previousHash,...guardValues);
   let insertSql="INSERT INTO channel_audit_events(audit_event_id,conversation_id,sequence_no,event_type,occurred_at,subject_id,payload_hash,previous_hash,integrity_hash) SELECT ?,?,?,?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM channel_audit_heads WHERE conversation_id=? AND sequence_no=? AND head_hash=?)";
   if(guardSql) insertSql += " AND ("+guardSql+")";
   const insert=db.prepare(insertSql).bind("audit:"+subjectId+":"+eventType,conversationId,sequence,eventType,occurredAt,subjectId,payloadHash??null,previousHash,integrityHash,conversationId,sequence,integrityHash,...guardValues);
