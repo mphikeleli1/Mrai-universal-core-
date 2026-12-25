@@ -62,6 +62,9 @@ export function createD1TaskRepository(db) {
       if ((decision || executing) && (!approval?.approvalId || !approval?.planHash || !approval?.requestNonce)) {
         throw Object.assign(new Error("Approval evidence is required"), { code: "APPROVAL_REQUIRED" });
       }
+      if ((decision || executing) && approval.planHash !== planHash) {
+        throw Object.assign(new Error("Approval is bound to a different plan hash"), { code: "PLAN_CHANGED" });
+      }
 
       const statements = [];
       if (decision) {
