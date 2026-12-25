@@ -18,6 +18,7 @@ function decodeKey(value) {
   return Uint8Array.from(atob(value),character=>character.charCodeAt(0));
 }
 export function createWhatsAppChannelRuntime({db,env,keyProvider,clock={now:()=>new Date().toISOString()},idGenerator={next:()=>crypto.randomUUID()},fetchImpl=fetch,coreStub={handle:async()=>({reply:"I received your message. What would you like me to help you with?"})},reconciliation}) {
+  if(env?.APP_ENV==="production") throw Object.assign(new Error("Batch B Core stub is test-only; production activation is blocked until Batch C installs the universal AI gate"),{code:"PRODUCTION_BLOCKED_PENDING_AI_GATE"});
   if(!db || typeof db.prepare!=="function") throw new TypeError("D1 binding is required");
   const keys=keyProvider??{
     getHmacKey:async id=>{if(id!==env.IDENTITY_LOOKUP_KEY_ID) throw new Error("Unknown identity HMAC key ID");return decodeKey(env.IDENTITY_LOOKUP_KEY_B64);},
