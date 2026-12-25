@@ -79,7 +79,7 @@ test("media records provider metadata only and never stores a blob",async()=>{
 test("outbound client message ID is unique and queued record is audited before send",async()=>{
  const payload={payloadId:"payload-out-1",ownerUserId:"user-channel",purpose:"channel.outbound.message",keyId:"enc-v1",algorithm:"AES-256-GCM",nonceB64:"bm9uY2U=",ciphertextB64:"Y2lwaGVydGV4dA==",authTagB64:"dGFn"};
  const message={outboundMessageId:"out-1",clientMessageId:"client-1",conversationId:"conversation-channel",taskId:null,
-  messageType:"text",payloadRef:"payload-out-1",createdAt:"2026-12-25T10:02:00.000Z",payloadRecord:payload};
+  messageType:"text",payloadRef:"payload-out-1",requestHash:"request-hash-1",createdAt:"2026-12-25T10:02:00.000Z",payloadRecord:payload};
  assert.equal((await repository.insertOutbound(message)).status,"queued");
  assert.equal((await repository.insertOutbound({...message,outboundMessageId:"out-2",payloadRef:"payload-out-2",
   payloadRecord:{...payload,payloadId:"payload-out-2"}})).status,"duplicate");
@@ -87,6 +87,7 @@ test("outbound client message ID is unique and queued record is audited before s
  assert.equal(row.status,"queued");
  const audit=createChannelAuditService({repository});
  assert.equal((await audit.verifyConversation("conversation-channel")).valid,true);
+ assert.equal(await repository.claimOutboundSend({clientMessageId:"client-1",startedAt:"2026-12-25T10:02:00.500Z"}),true);
  await repository.markOutboundSent({clientMessageId:"client-1",providerMessageId:"provider-out-1",sentAt:"2026-12-25T10:02:01.000Z"});
  assert.equal((await repository.getOutbound("client-1")).status,"sent");
  assert.equal((await audit.verifyConversation("conversation-channel")).valid,true);
@@ -96,7 +97,8 @@ test("outbound client message ID is unique and queued record is audited before s
 test("ambiguous provider outcome is reconciled without resending",async()=>{
  const payload={payloadId:"payload-out-2",ownerUserId:"user-channel",purpose:"channel.outbound.message",keyId:"enc-v1",algorithm:"AES-256-GCM",nonceB64:"bm9uY2U=",ciphertextB64:"Y2lwaGVydGV4dA==",authTagB64:"dGFn"};
  await repository.insertOutbound({outboundMessageId:"out-unknown",clientMessageId:"client-unknown",conversationId:"conversation-channel",
-  messageType:"text",payloadRef:payload.payloadId,createdAt:"2026-12-25T10:03:00.000Z",payloadRecord:payload});
+  messageType:"text",payloadRef:payload.payloadId,requestHash:"request-hash-2",createdAt:"2026-12-25T10:03:00.000Z",payloadRecord:payload});
+ assert.equal(await repository.claimOutboundSend({clientMessageId:"client-unknown",startedAt:"2026-12-25T10:03:00.500Z"}),true);
  await repository.markOutboundOutcomeUnknown({clientMessageId:"client-unknown",errorCode:"TIMEOUT",occurredAt:"2026-12-25T10:03:01.000Z"});
  assert.equal((await repository.getOutbound("client-unknown")).status,"outcome_unknown");
  await repository.recordReconciliation({clientMessageId:"client-unknown",status:"sent",providerMessageId:"provider-unknown",reconciledAt:"2026-12-25T10:03:02.000Z"});
