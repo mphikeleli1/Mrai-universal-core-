@@ -7,68 +7,51 @@ import { spawnSync } from "node:child_process";
 import { DatabaseSync } from "node:sqlite";
 
 const runner = new URL("../scripts/apply-migrations.js", import.meta.url);
-
-test("local migration runner records versions and safely reruns", async () => {
+test("local migration runner applies and records every migration exactly once", async () => {
   const folder = await mkdtemp(join(tmpdir(), "mrai-migrations-"));
   const databasePath = join(folder, "test.sqlite");
   const run = () => spawnSync(process.execPath, ["--experimental-sqlite", runner.pathname, databasePath], {
-    encoding: "utf8",
-    env: { ...process.env, APP_ENV: "test", NODE_ENV: "test" }
+    encoding: "utf8", env: { ...process.env, APP_ENV: "test", NODE_ENV: "test" }
   });
-
   try {
     const first = run();
     assert.equal(first.status, 0, first.stderr);
     assert.match(first.stdout, /Applied 0001_core_foundation.sql/);
-
+    assert.match(first.stdout, /Applied 0002_core_batch_a.sql/);
     const second = run();
     assert.equal(second.status, 0, second.stderr);
     assert.doesNotMatch(second.stdout, /Applied/);
-
     const db = new DatabaseSync(databasePath);
     try {
-      const rows = db.prepare("SELECT migration_name FROM mrai_schema_migrations").all();
-      assert.deepEqual(rows.map((row) => row.migration_name), ["0001_core_foundation.sql"]);
-    } finally {
-      db.close();
-    }
-  } finally {
-    await rm(folder, { recursive: true, force: true });
-  }
+      const rows = db.prepare("SELECT migration_name FROM mrai_schema_migrations ORDER BY migration_name").all();
+      assert.deepEqual(rows.map(row => row.migration_name), [
+        "0001_core_foundation.sql", "0002_core_batch_a.sql"
+      ]);
+      assert.equal(db.prepare("SELECT COUNT(*) AS n FROM allowed_transitions").get().n, 44);
+      assert.equal(db.prepare("PRAGMA foreign_key_check").all().length, 0);
+    } finally { db.close(); }
+  } finally { await rm(folder, { recursive: true, force: true }); }
 });
-
 test("local migration runner rejects checksum drift and production use", async () => {
   const folder = await mkdtemp(join(tmpdir(), "mrai-migrations-"));
   const databasePath = join(folder, "guard.sqlite");
-  const run = (appEnv) => spawnSync(process.execPath, ["--experimental-sqlite", runner.pathname, databasePath], {
-    encoding: "utf8",
-    env: { ...process.env, APP_ENV: appEnv, NODE_ENV: appEnv }
+  const run = appEnv => spawnSync(process.execPath, ["--experimental-sqlite", runner.pathname, databasePath], {
+    encoding: "utf8", env: { ...process.env, APP_ENV: appEnv, NODE_ENV: appEnv }
   });
   try {
-    const first = run("test");
-    assert.equal(first.status, 0, first.stderr);
+    const first = run("test"); assert.equal(first.status, 0, first.stderr);
     const db = new DatabaseSync(databasePath);
-    try {
-      db.prepare("UPDATE mrai_schema_migrations SET checksum_sha256 = ?").run("invalid-checksum");
-    } finally {
-      db.close();
-    }
-    const drift = run("test");
-    assert.notEqual(drift.status, 0);
+    try { db.prepare("UPDATE mrai_schema_migrations SET checksum_sha256=?").run("invalid-checksum"); }
+    finally { db.close(); }
+    const drift = run("test"); assert.notEqual(drift.status, 0);
     assert.match(drift.stderr, /Applied migration was modified/);
-
-    const production = run("production");
-    assert.notEqual(production.status, 0);
+    const production = run("production"); assert.notEqual(production.status, 0);
     assert.match(production.stderr, /disabled in production/);
-  } finally {
-    await rm(folder, { recursive: true, force: true });
-  }
+  } finally { await rm(folder, { recursive: true, force: true }); }
 });
-
 test("local migration runner also blocks production NODE_ENV", async () => {
   const result = spawnSync(process.execPath, ["--experimental-sqlite", runner.pathname], {
-    encoding: "utf8",
-    env: { ...process.env, APP_ENV: "development", NODE_ENV: "production" }
+    encoding: "utf8", env: { ...process.env, APP_ENV: "development", NODE_ENV: "production" }
   });
   assert.notEqual(result.status, 0);
   assert.match(result.stderr, /disabled in production/);
