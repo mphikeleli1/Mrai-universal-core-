@@ -14,10 +14,13 @@ function greenApiMessage(body) {
   const kind=type==="imageMessage"?"photo":type==="documentMessage"?"document":"voice";
   return {id,sender,content:{type:kind,mediaRef:data.fileMessageData?.downloadUrl??data.fileMessageData?.fileName??id,mimeType:data.fileMessageData?.mimeType,sizeBytes:data.fileMessageData?.fileSize,fileName:data.fileMessageData?.fileName}};
  }
- if(type==="buttonsMessage") return {id,sender,content:{type:"button_reply",choiceId:data.buttonsMessage?.buttons?.buttonId,title:data.buttonsMessage?.buttons?.buttonText}};
- if(type==="listMessage") {
-  const row=data.listMessage?.sections?.flatMap(section=>section.rows??[]).find(item=>item.rowId===data.listMessage?.selectedRowId)??data.listMessage?.sections?.[0]?.rows?.[0];
-  return {id,sender,content:{type:"list_reply",choiceId:row?.rowId,title:row?.title}};
+ if(type==="buttonsResponseMessage" || type==="buttonsMessage") {
+  const choice=data.buttonsResponseMessage??data.buttonsMessage?.buttons??{};
+  if(typeof choice.buttonId==="string") return {id,sender,content:{type:"button_reply",choiceId:choice.buttonId,title:choice.buttonText}};
+ }
+ if(type==="listResponseMessage" || type==="listMessage") {
+  const choice=data.listResponseMessage??data.listMessage??{};
+  if(typeof choice.selectedRowId==="string") return {id,sender,content:{type:"list_reply",choiceId:choice.selectedRowId,title:choice.title??null}};
  }
  if(type==="quotedMessage"&&data.extendedTextMessageData?.text) return {id,sender,content:{type:"text",text:data.extendedTextMessageData.text}};
  return {id,sender,content:{type:"unsupported"}};
