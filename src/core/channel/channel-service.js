@@ -35,6 +35,8 @@ export function createChannelService({repository,deduplicator,normalizer,payload
  return {
   async receive(raw) {
    const canonical=greenApiMessage(raw),normalized=normalizer.normalize(canonical.content),now=clock.now();
+   const prior=await repository.getInboundByProvider(provider,canonical.id);
+   if(prior) return {status:"duplicate",inboundEventId:prior.inbound_event_id,pending:prior.status==="received"||prior.status==="processing"};
    const identity=await repository.findOrCreateChannelIdentity({provider,externalId:canonical.sender,now,idGenerator,identityService,lookupKeyId});
    const conversation=await repository.findOrCreateConversation({userId:identity.userId,channel:"whatsapp",now,idGenerator});
    const eventId=idGenerator.next();
