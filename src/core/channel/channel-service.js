@@ -9,7 +9,11 @@ function greenApiMessage(body) {
  const data=body.messageData??{},type=data.typeMessage,id=body.idMessage??data.idMessage;
  const sender=normalizeSender(body.senderData?.sender??body.senderData?.chatId);
  if(typeof id!=="string"||!id||!sender) throw Object.assign(new Error("Missing provider message identity"),{code:"INVALID_WEBHOOK_EVENT"});
- if(type==="textMessage"||type==="extendedTextMessage") return {id,sender,content:{type:"text",text:data.textMessageData?.textMessage??data.extendedTextMessageData?.text??""}};
+ if(type==="textMessage"||type==="extendedTextMessage") {
+  const text=data.textMessageData?.textMessage??data.extendedTextMessageData?.text??"";
+  if(/^https?:\/\/\S+$/i.test(text.trim())) return {id,sender,content:{type:"link",url:text.trim()}};
+  return {id,sender,content:{type:"text",text}};
+ }
  if(type==="imageMessage"||type==="documentMessage"||type==="audioMessage"||type==="voiceMessage") {
   const kind=type==="imageMessage"?"photo":type==="documentMessage"?"document":"voice";
   return {id,sender,content:{type:kind,mediaRef:data.fileMessageData?.downloadUrl??data.fileMessageData?.fileName??id,mimeType:data.fileMessageData?.mimeType,sizeBytes:data.fileMessageData?.fileSize,fileName:data.fileMessageData?.fileName}};
