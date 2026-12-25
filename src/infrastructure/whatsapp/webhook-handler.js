@@ -8,7 +8,9 @@ export function createGreenApiWebhookHandler({webhookToken,channelService,header
     if(request.method!=="POST") return new Response("Method not allowed",{status:405});
     if(!constantTimeEqual(request.headers.get(headerName),webhookToken)) return new Response("Unauthorized",{status:401});
     let body; try { body=await request.json(); } catch { return new Response("Bad request",{status:400}); }
-    if(!body || typeof body!=="object" || Array.isArray(body) || typeof body.typeWebhook!=="string" || !body.senderData || !body.messageData) return new Response("Bad request",{status:400});
+    if(!body || typeof body!=="object" || Array.isArray(body) || typeof body.typeWebhook!=="string") return new Response("Bad request",{status:400});
+    if(body.typeWebhook!=="incomingMessageReceived") return new Response(JSON.stringify({accepted:true,status:"ignored"}),{status:200,headers:{"content-type":"application/json"}});
+    if(!body.senderData || !body.messageData) return new Response("Bad request",{status:400});
     try {
       const accepted=await channelService.receive(body);
       if(accepted.inboundEventId && accepted.pending) {
