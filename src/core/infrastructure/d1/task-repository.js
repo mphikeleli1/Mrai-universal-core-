@@ -161,8 +161,9 @@ export function createD1TaskRepository(db) {
       }
       if (updated === 0 && recorded === 0 &&
           (!decision || approvalChanges === 0) && (!pause || pauseChanges === 0)) {
-        const replay = await db.prepare("SELECT task_id FROM core_task_events WHERE transition_id=?")
-          .bind(transitionId).first();
+        const replay = await db.prepare(`SELECT task_id FROM core_task_events
+          WHERE transition_id=? AND task_id=? AND event_type=? AND sequence_no=? AND integrity_hash=?`)
+          .bind(transitionId, taskId, `TASK_${to}`, expectedVersion + 1, nextHeadHash).first();
         if (replay) return { status: "already_applied", transitionId };
         throw Object.assign(new Error("Task is stale, approval is invalid, or transition is not permitted"), {
           code: "STALE_OR_ILLEGAL_TRANSITION"
