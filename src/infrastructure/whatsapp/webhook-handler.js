@@ -2,7 +2,7 @@ function constantTimeEqual(a,b) {
   if(typeof a!=="string" || typeof b!=="string" || a.length!==b.length) return false;
   let diff=0; for(let i=0;i<a.length;i++) diff|=a.charCodeAt(i)^b.charCodeAt(i); return diff===0;
 }
-export function createGreenApiWebhookHandler({webhookToken,channelService,headerName="x-webhook-token"}) {
+export function createGreenApiWebhookHandler({webhookToken,channelService,headerName="authorization"}) {
   if(!webhookToken || !channelService || typeof channelService.receive!=="function" || typeof channelService.process!=="function") throw new TypeError("Webhook configuration is incomplete");
   return async function handle(request,_env,context) {
     if(request.method!=="POST") return new Response("Method not allowed",{status:405});
