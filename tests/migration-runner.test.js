@@ -27,7 +27,7 @@ test("local migration runner applies and records every migration exactly once", 
       assert.deepEqual(rows.map(row => row.migration_name), [
         "0001_core_foundation.sql", "0002_core_batch_a.sql"
       ]);
-      assert.equal(db.prepare("SELECT COUNT(*) AS n FROM allowed_transitions").get().n, 44);
+      assert.equal(db.prepare("SELECT COUNT(*) AS n FROM allowed_transitions").get().n, 45);
       assert.equal(db.prepare("PRAGMA foreign_key_check").all().length, 0);
     } finally { db.close(); }
   } finally { await rm(folder, { recursive: true, force: true }); }
