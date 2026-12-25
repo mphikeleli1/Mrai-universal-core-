@@ -49,8 +49,8 @@ export function createD1MessageRepository(db) {
       }
       return {conversationId:id,userId,status:"open",currentTaskId:null};
     },
-    async getConversationIdentity(conversationId) {
-      return first("SELECT i.external_id,i.provider,i.channel_identity_id FROM channel_identities i JOIN channel_conversations c ON c.user_id=i.user_id WHERE c.conversation_id=? AND i.revoked_at IS NULL ORDER BY i.created_at DESC LIMIT 1",[conversationId]);
+    async getConversationIdentity(channelIdentityId) {
+      return first("SELECT external_id,provider,channel_identity_id FROM channel_identities WHERE channel_identity_id=? AND revoked_at IS NULL",[channelIdentityId]);
     },
     async insertInbound({event,payloadRecord}) {
       const payloadHash=payloadRecord?await sha256Hex(payloadRecord.ciphertextB64):null;
