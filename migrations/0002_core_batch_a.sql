@@ -42,7 +42,7 @@ END;
 CREATE TRIGGER core_task_transition_event AFTER UPDATE OF version ON core_tasks WHEN NEW.version=OLD.version+1 BEGIN
  SELECT CASE WHEN NEW.transition_event_id IS NULL OR NEW.transition_type IS NULL OR NEW.transition_actor IS NULL OR NEW.transition_payload_json IS NULL OR NEW.transition_integrity_hash IS NULL THEN RAISE(ABORT,'transition event metadata required') END;
  INSERT INTO core_task_events(event_id,task_id,event_type,occurred_at,payload_json,integrity_hash,sequence_no,actor,previous_hash)
- VALUES(NEW.transition_event_id,NEW.task_id,NEW.transition_type,NEW.updated_at,NEW.transition_payload_json,NEW.transition_integrity_hash,NEW.version,NEW.transition_actor,(SELECT integrity_hash FROM core_task_events WHERE task_id=NEW.task_id ORDER BY sequence_no DESC LIMIT 1));
+ VALUES(NEW.transition_event_id,NEW.task_id,NEW.transition_type,NEW.updated_at,NEW.transition_payload_json,NEW.transition_integrity_hash,NEW.version,NEW.transition_actor,(SELECT integrity_hash FROM core_task_events WHERE task_id=NEW.task_id AND sequence_no IS NOT NULL ORDER BY sequence_no DESC LIMIT 1));
 END;
 CREATE TRIGGER approval_owner_matches_task BEFORE INSERT ON approvals WHEN NOT EXISTS(SELECT 1 FROM core_tasks WHERE task_id=NEW.task_id AND owner_user_id=NEW.owner_user_id) BEGIN SELECT RAISE(ABORT,'approval owner does not own task'); END;
 CREATE TRIGGER approval_owner_update_matches_task BEFORE UPDATE OF task_id,owner_user_id ON approvals WHEN NOT EXISTS(SELECT 1 FROM core_tasks WHERE task_id=NEW.task_id AND owner_user_id=NEW.owner_user_id) BEGIN SELECT RAISE(ABORT,'approval owner does not own task'); END;
