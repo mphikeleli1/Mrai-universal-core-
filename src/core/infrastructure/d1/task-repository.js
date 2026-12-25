@@ -144,12 +144,17 @@ export function createD1TaskRepository(db, { now = () => new Date() } = {}) {
             SELECT 1 FROM reconciliation_records r WHERE r.task_id=core_tasks.task_id
               AND r.outcome='NOT_OCCURRED'
           ))
+          AND (NOT (?='PAUSED' AND lifecycle_status IN ('AWAITING_APPROVAL','APPROVED')) OR EXISTS (
+            SELECT 1 FROM approvals a WHERE a.task_id=core_tasks.task_id
+              AND a.owner_user_id=core_tasks.owner_user_id AND a.status='superseded'
+              AND a.decided_at=?
+          ))
       `).bind(LEGACY_STATUS[to], to, occurredAt, transitionId, nextHeadHash, planHash ?? null,
         taskId, ownerUserId, expectedVersion, from, expectedHeadHash, from, to, transitionId,
         to, from, approval?.approvalId ?? null, transitionId,
         to, from, approval?.approvalId ?? null, transitionId,
         to, from, approval?.approvalId ?? null, approval?.requestNonce ?? null, authorizationAt,
-        to, from);
+        to, from, to, occurredAt);
       statements.push(update);
 
       const insert = db.prepare(`
@@ -173,7 +178,7 @@ export function createD1TaskRepository(db, { now = () => new Date() } = {}) {
       const recorded = changes(results[eventIndex]);
       const approvalChanges = decisionIndex === null ? null : changes(results[decisionIndex]);
       const pauseChanges = pauseIndex === null ? null : changes(results[pauseIndex]);
-      if ((!decision || approvalChanges === 1) && updated === 1 && recorded === 1) {
+      if ((!decision || approvalChanges === 1) && (!pause || pauseChanges === 1) && updated === 1 && recorded === 1) {
         return { status: "applied", version: expectedVersion + 1, transitionId };
       }
       if (updated === 0 && recorded === 0 &&
