@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createRequire } from "node:module";
-import { existsSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { delimiter, dirname, join, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
@@ -29,10 +29,11 @@ if (typeof getPlatformProxy !== "function") {
 
 const root = resolve(new URL("../..", import.meta.url).pathname);
 const localRoot = join(root, ".local");
+mkdirSync(localRoot, { recursive: true });
 const runRoot = mkdtempSync(join(localRoot, "batch-a-d1-"));
 const configPath = join(runRoot, "wrangler.jsonc");
 const persistPath = join(runRoot, "state");
-const migrationPath = relative(runRoot, join(root, "migrations")).split("\\\\").join("/");
+const migrationPath = relative(runRoot, join(root, "migrations")).split("\\").join("/");
 writeFileSync(configPath, JSON.stringify({
   name: "mrai-batch-a-d1-test",
   compatibility_date: "2026-12-25",
