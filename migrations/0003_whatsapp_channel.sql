@@ -101,3 +101,28 @@ BEGIN SELECT RAISE(ABORT,'media metadata is immutable'); END;
 CREATE TRIGGER channel_media_no_delete
 BEFORE DELETE ON channel_media
 BEGIN SELECT RAISE(ABORT,'media metadata is immutable'); END;
+
+-- Append-only per-conversation audit chain. Content is represented only by protected references/hashes.
+CREATE TABLE channel_audit_heads (
+  conversation_id TEXT PRIMARY KEY REFERENCES channel_conversations(conversation_id),
+  sequence_no INTEGER NOT NULL DEFAULT 0 CHECK(sequence_no >= 0),
+  head_hash TEXT
+);
+CREATE TABLE channel_audit_events (
+  audit_event_id TEXT PRIMARY KEY,
+  conversation_id TEXT NOT NULL REFERENCES channel_conversations(conversation_id),
+  sequence_no INTEGER NOT NULL CHECK(sequence_no > 0),
+  event_type TEXT NOT NULL CHECK(event_type IN ('INBOUND_RECEIVED','OUTBOUND_QUEUED','OUTBOUND_SENT','OUTBOUND_FAILED','OUTBOUND_OUTCOME_UNKNOWN','OUTBOUND_RECONCILED')),
+  occurred_at TEXT NOT NULL,
+  subject_id TEXT NOT NULL,
+  payload_hash TEXT,
+  previous_hash TEXT,
+  integrity_hash TEXT NOT NULL,
+  UNIQUE(conversation_id, sequence_no),
+  UNIQUE(conversation_id, subject_id, event_type)
+);
+CREATE INDEX idx_channel_audit_conversation_sequence ON channel_audit_events(conversation_id, sequence_no);
+CREATE TRIGGER channel_audit_events_no_update BEFORE UPDATE ON channel_audit_events
+BEGIN SELECT RAISE(ABORT,'channel audit events are immutable'); END;
+CREATE TRIGGER channel_audit_events_no_delete BEFORE DELETE ON channel_audit_events
+BEGIN SELECT RAISE(ABORT,'channel audit events are immutable'); END;
