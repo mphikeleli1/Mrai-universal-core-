@@ -1,18 +1,25 @@
 # Batch A — Universal Core foundation
 
-Batch A introduces strict identity, task, intent-proposal, rulebook, capability and approval contracts; explicit Core ports; identity lookup using HMAC digests; a universal task lifecycle; approval checks bound to the current plan; canonical WebCrypto plan hashing; expiring assurance checks; AES-256-GCM protected-payload primitives; idempotency leases; audit-chain verification; and D1 repositories for tasks, identities, approvals, idempotency and protected payloads.
+Batch A implements Core contracts, ports, identity, task lifecycle, approvals, idempotency, protected payloads, audit verification, and D1 persistence.
 
-## Integrity and security
+## Atomic lifecycle writes
+- The caller supplies a deterministic transition ID.
+- One D1 batch performs the guarded task update and inserts its immutable event only when that exact update is visible at the expected version, transition ID, and new head hash.
+- D1 batch errors roll back the complete group. A unique event or transition collision cannot leave a task update behind.
+- Both task-update and event-insert change counts must be one for success. Both zero means replay or stale/illegal transition; the repository checks the transition ID to distinguish replay. Mixed counts are an invariant failure.
+- Approval decisions update the approval row only when task, owner identity, plan hash, nonce, pending status, expiry, expected version, and state match. The task transition and event are in the same D1 batch.
+- APPROVED to EXECUTING additionally requires the same live approval, owner, nonce, and current plan hash.
+- OUTCOME_UNKNOWN to FAILED_RETRYABLE requires a reconciliation record proving NOT_OCCURRED.
+- Pausing an approval-waiting or approved task supersedes its approval. Resuming from PAUSED returns to READY_FOR_REVIEW and requires fresh approval.
+
+## Security
 - AI interpretation is not authorization and does not execute actions.
-- Tasks start in RECEIVED and move only through the declared state graph.
-- APPROVED → EXECUTING requires an unexpired approval matching the current plan hash.
-- OUTCOME_UNKNOWN → FAILED_RETRYABLE requires reconciliation proving NOT_OCCURRED.
-- Protected payload keys are injected, never stored in D1. AES-GCM associated data binds owner, payload ID and purpose.
+- Protected payload keys are injected and never stored in D1. AES-256-GCM associated data binds owner, payload ID, and purpose.
 - Identity lookup stores an HMAC digest and key ID, not the external subject.
-- SQL triggers insert each transition event as part of the same statement as the task version update. Missing event metadata or a non-unit version increment aborts the update.
-- Migration 0001 remains unchanged; Batch A schema is additive in 0002.
+- UTC timestamps use the exact YYYY-MM-DDTHH:mm:ss.sssZ format.
+- Migration transition edges are seeded from the same state table and tested for exact equality.
 
 ## Excluded from this batch
-WhatsApp, AI providers, destination journeys, external adapters, uploads, malware scanning, proactive messaging, knowledge pipelines, dashboards and production configuration.
+WhatsApp, AI providers, destination journeys, external adapters, uploads, malware scanning, proactive messaging, knowledge pipelines, dashboards, and production configuration.
 
-D1 repositories accept a Cloudflare D1 binding. Clock, IDs, HMAC and encryption keys are injected. No production binding or deployment is configured.
+No production binding, remote migration, merge, or deployment is included.
