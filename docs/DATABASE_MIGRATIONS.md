@@ -10,3 +10,10 @@
 - Wrangler configuration is local-test-only and uses a placeholder database ID. No remote D1 binding or deploy target is configured.
 - The two existing Cloudflare databases belong to the abandoned project and remain untouched. Do not connect this Core to either one.
 - Do not claim real Cloudflare D1 verification until the local Wrangler D1 tests have passed and a separate, explicitly authorized new Core D1 environment has been configured and verified.
+
+## Batch B migration
+
+- `0003_whatsapp_channel.sql` adds WhatsApp channel identities, conversations, inbound and outbound message records, media metadata only, and an append-only per-conversation audit chain.
+- It does not modify migration 0001. The media table stores provider references and metadata only; it has no blob storage.
+- Inbound deduplication tombstones are retained in the unique provider/message record; no timed deletion job is created.
+- Outbound client message IDs are unique. Queue records and protected payload rows are inserted atomically before provider sends.
