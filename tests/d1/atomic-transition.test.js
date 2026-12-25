@@ -34,7 +34,7 @@ before(async () => {
     { cwd: root, stdio: "inherit", env: { ...process.env, CLOUDFLARE_SEND_METRICS: "false" } });
   proxy = await wrangler.getPlatformProxy({ configPath, persist: { path: persistPath }, remoteBindings: false });
   db = proxy.env.DB;
-  repository = createD1TaskRepository(db);
+  repository = createD1TaskRepository(db, { now: () => new Date(now) });
   await db.prepare("INSERT INTO identities(user_id,lookup_hash,lookup_key_id,status,created_at,updated_at) VALUES(?,?,?,?,?,?)")
     .bind("user-1","lookup-user-1","key-1","active",now,now).run();
   await db.prepare("INSERT INTO identities(user_id,lookup_hash,lookup_key_id,status,created_at,updated_at) VALUES(?,?,?,?,?,?)")
@@ -99,7 +99,7 @@ function transition({taskId,ownerUserId="user-1",from="RECEIVED",to="CLARIFYING"
       {owner:"user-2",plan:"plan-1",nonce:"nonce-1",expiry:"2026-12-26T10:00:00.000Z",suppliedOwner:"user-1",suppliedPlan:"plan-1",suppliedNonce:"nonce-1"},
       {owner:"user-1",plan:"other-plan",nonce:"nonce-2",expiry:"2026-12-26T10:00:00.000Z",suppliedOwner:"user-1",suppliedPlan:"other-plan",suppliedNonce:"nonce-2"},
       {owner:"user-1",plan:"plan-1",nonce:"actual-nonce",expiry:"2026-12-26T10:00:00.000Z",suppliedOwner:"user-1",suppliedPlan:"plan-1",suppliedNonce:"wrong-nonce"},
-      {owner:"user-1",plan:"plan-1",nonce:"nonce-4",expiry:"2026-12-25T09:00:00.000Z",suppliedOwner:"user-1",suppliedPlan:"plan-1",suppliedNonce:"nonce-4"}
+      {owner:"user-1",plan:"plan-1",nonce:"nonce-4",expiry:"2026-12-25T09:00:00.000Z",suppliedOwner:"user-1",suppliedPlan:"plan-1",suppliedNonce:"nonce-4",backdate:true}
     ];
     for(let i=0;i<cases.length;i++){
       const c=cases[i],taskId="bad-approval-"+i,approvalId="approval-"+i;
@@ -109,7 +109,7 @@ function transition({taskId,ownerUserId="user-1",from="RECEIVED",to="CLARIFYING"
       await assert.rejects(repository.transition({
         taskId,ownerUserId:c.suppliedOwner,expectedVersion:2,expectedHeadHash:null,
         from:"AWAITING_APPROVAL",to:"APPROVED",transitionId:"bad-proof-"+i,
-        occurredAt:"2026-12-25T10:00:01.000Z",actor:"user",payload:{},nextHeadHash:"bad-hash-"+i,
+        occurredAt:c.backdate?"2026-12-25T08:00:00.000Z":"2026-12-25T10:00:01.000Z",actor:"user",payload:{},nextHeadHash:"bad-hash-"+i,
         planHash:c.suppliedPlan,approval:{approvalId,planHash:c.suppliedPlan,requestNonce:c.suppliedNonce}
       }),{code:"STALE_OR_ILLEGAL_TRANSITION"});
       const task=await db.prepare("SELECT lifecycle_status,version FROM core_tasks WHERE task_id=?").bind(taskId).first();
