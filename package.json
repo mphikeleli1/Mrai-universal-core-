@@ -5,7 +5,7 @@
   "type": "module",
   "engines": { "node": ">=22" },
   "scripts": {
-    "test": "node --test",
+    "test": "node --experimental-sqlite --test",
     "validate:migrations": "node scripts/validate-migrations.js",
     "check": "npm test && npm run validate:migrations"
   }
