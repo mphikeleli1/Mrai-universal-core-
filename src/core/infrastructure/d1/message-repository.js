@@ -76,9 +76,11 @@ export function createD1MessageRepository(db) {
     },
     async getInbound(id) { return first("SELECT e.*,c.user_id FROM channel_inbound_events e JOIN channel_conversations c ON c.conversation_id=e.conversation_id WHERE e.inbound_event_id=?",[id]); },
     async getInboundByProvider(provider,id) { return first("SELECT * FROM channel_inbound_events WHERE provider=? AND provider_message_id=?",[provider,id]); },
-    async markProcessing(id) {
-      const r=await db.prepare("UPDATE channel_inbound_events SET status='processing' WHERE inbound_event_id=? AND status='received'").bind(id).run();
-      if(r.meta?.changes!==1) throw Object.assign(new Error("Inbound event is not in received state"),{code:"INBOUND_STATE_CONFLICT"});
+    async markProcessing(id,now,leaseSeconds=60) {
+      const staleBefore=new Date(Date.parse(now)-leaseSeconds*1000).toISOString();
+      const r=await db.prepare("UPDATE channel_inbound_events SET status='processing',processing_started_at=?,processing_attempts=processing_attempts+1 WHERE inbound_event_id=? AND (status='received' OR (status='processing' AND processing_started_at<?))")
+        .bind(now,id,staleBefore).run();
+      if(r.meta?.changes!==1) throw Object.assign(new Error("Inbound event is already being processed"),{code:"INBOUND_STATE_CONFLICT"});
     },
     async markProcessed(id,failureCode=null) {
       const r=await db.prepare("UPDATE channel_inbound_events SET status=?,failure_code=COALESCE(?,failure_code) WHERE inbound_event_id=? AND status='processing'").bind(failureCode?"unsupported":"processed",failureCode,id).run();
