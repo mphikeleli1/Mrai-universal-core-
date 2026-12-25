@@ -10,6 +10,9 @@ export function requirePlainObject(value, label = "input") {
 }
 
 export function requireNonEmptyString(value, label = "value", maxLength = 4096) {
+  if (!Number.isSafeInteger(maxLength) || maxLength < 1) {
+    throw new TypeError("maxLength must be a positive safe integer");
+  }
   if (typeof value !== "string" || value.trim().length === 0 || value.length > maxLength) {
     throw new TypeError(`${label} must be a non-empty string within the allowed length`);
   }
