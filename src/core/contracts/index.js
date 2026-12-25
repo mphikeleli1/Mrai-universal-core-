@@ -1,4 +1,3 @@
-import { REASON_CODES } from "./reason-codes.js";
 export { REASON_CODES } from "./reason-codes.js";
 
 export const CONTRACT_VERSION = 1;
@@ -14,7 +13,7 @@ export const RULEBOOK_STATUSES = Object.freeze(["active","draft","retired"]);
 export const CAPABILITY_STATUSES = Object.freeze(["available","preparation_only","not_configured","retired"]);
 export const UTC_TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
 export function assertUtcTimestamp(value, label="timestamp") {
-  if (typeof value !== "string" || !UTC_TIMESTAMP.test(value) || !Number.isFinite(Date.parse(value))) {
+  if (typeof value !== "string" || !UTC_TIMESTAMP.test(value) || !Number.isFinite(Date.parse(value)) || new Date(Date.parse(value)).toISOString() !== value) {
     throw new TypeError(label + " must be a valid UTC timestamp with milliseconds");
   }
   return value;
