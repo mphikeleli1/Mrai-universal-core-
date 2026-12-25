@@ -1,6 +1,6 @@
 # Batch B — WhatsApp Communication, Conversations, and Deduplication
 
-**Status:** Frozen specification; implementation not yet started.  
+**Status:** Frozen specification; implementation in progress. Validation and acceptance checks are not yet complete.  
 **Base branch:** `batch-a-claude-exact`  
 **Batch branch:** `stage-b-whatsapp-channel`  
 **Merge gate:** Batch B must not be merged until Batch A has been formally accepted and merged. Batch A and Batch B must merge in that order. No merge or deployment without separate explicit approval.
