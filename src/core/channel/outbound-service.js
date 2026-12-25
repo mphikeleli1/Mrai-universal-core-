@@ -15,7 +15,8 @@ export function createOutboundService({repository,providerClient,formatAdapter,p
       try {
         const recipient=input.recipient??await resolveRecipient(input.conversationId);
         let result;
-        if(formatted.type==="text" || formatted.type==="template") result=await providerClient.sendText({chatId:recipient,message:formatted.text});
+        if(formatted.type==="text") result=await providerClient.sendText({chatId:recipient,message:formatted.text});
+        else if(formatted.type==="template") result=await providerClient.sendTemplate({chatId:recipient,templateId:formatted.templateId,params:formatted.params});
         else if(formatted.type==="buttons") result=await providerClient.sendButtons({chatId:recipient,message:formatted.text,buttons:formatted.buttons});
         else if(formatted.type==="list") result=await providerClient.sendList({chatId:recipient,message:formatted.text,rows:formatted.rows});
         else throw Object.assign(new Error("Unsupported provider send type"),{code:"UNSUPPORTED_SEND_TYPE"});
