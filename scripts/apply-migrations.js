@@ -24,7 +24,7 @@ try {
   )`);
 
   for (const name of names) {
-    if (!/^\\d{4}_[a-z0-9_]+\\.sql$/.test(name)) {
+    if (!/^\d{4}_[a-z0-9_]+\.sql$/.test(name)) {
       throw new Error(`Invalid migration filename: ${name}`);
     }
     const sql = await readFile(new URL(name, migrationsPath), "utf8");
@@ -48,7 +48,7 @@ try {
         "INSERT INTO mrai_schema_migrations (migration_name, checksum_sha256, applied_at) VALUES (?, ?, ?)"
       ).run(name, checksum, new Date().toISOString());
       db.exec("COMMIT");
-      process.stdout.write(`Applied ${name}\\n`);
+      process.stdout.write(`Applied ${name}\n`);
     } catch (error) {
       db.exec("ROLLBACK");
       throw error;
@@ -57,7 +57,7 @@ try {
 
   const violations = db.prepare("PRAGMA foreign_key_check").all();
   if (violations.length > 0) throw new Error("Foreign-key integrity check failed");
-  process.stdout.write("Local database migrations are current.\\n");
+  process.stdout.write("Local database migrations are current.\n");
 } finally {
   db.close();
 }
