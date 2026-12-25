@@ -141,7 +141,7 @@ export function createD1MessageRepository(db) {
     async markOutboundFailed({clientMessageId,errorCode,occurredAt}) {
       const row=await first("SELECT conversation_id,outbound_message_id FROM channel_outbound_messages WHERE client_message_id=?",[clientMessageId]);
       if(!row) throw new Error("Outbound message not found");
-      const audit=await auditStatements(db,{conversationId:row.conversation_id,eventType:"OUTBOUND_FAILED",occurredAt,subjectId:row.outbound_message_id+":OUTBOUND_FAILED",guardSql:"EXISTS (SELECT 1 FROM channel_outbound_messages WHERE client_message_id=? AND status='queued')",guardValues:[clientMessageId]});
+      const audit=await auditStatements(db,{conversationId:row.conversation_id,eventType:"OUTBOUND_FAILED",occurredAt,subjectId:row.outbound_message_id+":OUTBOUND_FAILED",guardSql:"EXISTS (SELECT 1 FROM channel_outbound_messages WHERE client_message_id=? AND status='queued' AND provider_attempt_started_at IS NOT NULL)",guardValues:[clientMessageId]});
       const aid="audit:"+row.outbound_message_id+":OUTBOUND_FAILED";
       const results=await db.batch([...audit.statements,db.prepare("UPDATE channel_outbound_messages SET status='failed',last_error_code=? WHERE client_message_id=? AND status='queued' AND provider_attempt_started_at IS NOT NULL AND EXISTS (SELECT 1 FROM channel_audit_events WHERE audit_event_id=?)").bind(errorCode??"PROVIDER_SEND_FAILED",clientMessageId,aid)]);
       if(results.some(x=>x?.meta?.changes!==1)) throw Object.assign(new Error("Outbound state/audit conflict"),{code:"OUTBOUND_STATE_CONFLICT"});
