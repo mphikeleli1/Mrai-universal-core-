@@ -17,7 +17,20 @@ Stages are completed and verified in order. Do not begin a dependent stage until
 13. Full platform verification.
 14. Controlled production launch.
 
+## Stage 1 foundation verification
+
+Run the same checks locally and in the Cloudflare build environment:
+
+```sh
+npm ci
+npm run check
+npm run test:d1
+```
+
+`npm run check` runs the complete Node test suite and migration validation. `npm run test:d1` separately verifies the migrations and atomic database guarantees against Wrangler's local D1 runtime. The Wrangler D1 test must use local state only; it must never enable remote bindings or target production.
+
 ## Working rules
+
 - No destination-specific engines.
 - No shortcuts around the AI gate or Core.
 - Batch related work sensibly; avoid speculative features and broad refactors.
