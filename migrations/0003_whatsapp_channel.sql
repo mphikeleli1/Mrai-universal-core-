@@ -64,6 +64,8 @@ CREATE TABLE channel_outbound_messages (
   message_type TEXT NOT NULL CHECK(message_type IN ('text','buttons','list','file','template')),
   payload_ref TEXT REFERENCES protected_payloads(payload_id),
   provider_message_id TEXT,
+  request_hash TEXT NOT NULL,
+  provider_attempt_started_at TEXT,
   status TEXT NOT NULL CHECK(status IN ('queued','sent','delivered','read','failed','outcome_unknown')),
   reconciliation_attempts INTEGER NOT NULL DEFAULT 0 CHECK(reconciliation_attempts >= 0),
   reconciled_at TEXT,
