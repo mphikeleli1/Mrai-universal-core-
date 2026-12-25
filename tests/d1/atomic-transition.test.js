@@ -1,4 +1,4 @@
-import test from "node:test";
+import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createRequire } from "node:module";
@@ -26,32 +26,37 @@ const localDir = join(root, ".local");
 mkdirSync(localDir, { recursive: true });
 const persistPath = mkdtempSync(join(localDir, "d1-atomic-"));
 const configPath = join(root, "wrangler.jsonc");
-let proxy;
-try {
+let proxy, db, repository;
+const now = "2026-12-25T10:00:00.000Z";
+
+before(async () => {
   execFileSync("wrangler", ["d1","migrations","apply","mrai-core-local-tests","--local","--config",configPath,"--persist-to",persistPath],
     { cwd: root, stdio: "inherit", env: { ...process.env, CLOUDFLARE_SEND_METRICS: "false" } });
   proxy = await wrangler.getPlatformProxy({ configPath, persist: { path: persistPath }, remoteBindings: false });
-  const db = proxy.env.DB;
-  const repository = createD1TaskRepository(db);
-  const now = "2026-12-25T10:00:00.000Z";
-  async function seedIdentity(userId) {
-    await db.prepare("INSERT INTO identities(user_id,lookup_hash,lookup_key_id,status,created_at,updated_at) VALUES(?,?,?,?,?,?)")
-      .bind(userId,"lookup-"+userId,"key-1","active",now,now).run();
-  }
-  async function seedTask(taskId, owner="user-1", state="RECEIVED", version=1, planHash=null) {
-    await db.prepare("INSERT INTO core_tasks(task_id,status,lifecycle_status,created_at,updated_at,version,owner_user_id,plan_hash) VALUES(?,?,?,?,?,?,?,?)")
-      .bind(taskId,state==="RECEIVED"?"received":"proposed",state,now,now,version,owner,planHash).run();
-  }
-  function transition({taskId,ownerUserId="user-1",from="RECEIVED",to="CLARIFYING",version=1,
-    transitionId,headHash=null,approval=null}) {
-    return repository.transition({
-      taskId,ownerUserId,expectedVersion:version,expectedHeadHash:headHash,from,to,transitionId,
-      occurredAt:"2026-12-25T10:00:01.000Z",actor:"user",payload:{source:"d1-test"},
-      nextHeadHash:"hash-"+transitionId,planHash:approval?.planHash??null,approval
-    });
-  }
-  await seedIdentity("user-1");
-  await seedIdentity("user-2");
+  db = proxy.env.DB;
+  repository = createD1TaskRepository(db);
+  await db.prepare("INSERT INTO identities(user_id,lookup_hash,lookup_key_id,status,created_at,updated_at) VALUES(?,?,?,?,?,?)")
+    .bind("user-1","lookup-user-1","key-1","active",now,now).run();
+  await db.prepare("INSERT INTO identities(user_id,lookup_hash,lookup_key_id,status,created_at,updated_at) VALUES(?,?,?,?,?,?)")
+    .bind("user-2","lookup-user-2","key-1","active",now,now).run();
+});
+after(async () => {
+  await proxy?.dispose?.();
+  rmSync(persistPath,{recursive:true,force:true});
+});
+
+async function seedTask(taskId, owner="user-1", state="RECEIVED", version=1, planHash=null) {
+  await db.prepare("INSERT INTO core_tasks(task_id,status,lifecycle_status,created_at,updated_at,version,owner_user_id,plan_hash) VALUES(?,?,?,?,?,?,?,?)")
+    .bind(taskId,state==="RECEIVED"?"received":"proposed",state,now,now,version,owner,planHash).run();
+}
+function transition({taskId,ownerUserId="user-1",from="RECEIVED",to="CLARIFYING",version=1,
+  transitionId,headHash=null,approval=null}) {
+  return repository.transition({
+    taskId,ownerUserId,expectedVersion:version,expectedHeadHash:headHash,from,to,transitionId,
+    occurredAt:"2026-12-25T10:00:01.000Z",actor:"user",payload:{source:"d1-test"},
+    nextHeadHash:"hash-"+transitionId,planHash:approval?.planHash??null,approval
+  });
+}
 
   test("D1 batch permits one concurrent transition and safely replays its ID", async () => {
     await seedTask("race-task");
