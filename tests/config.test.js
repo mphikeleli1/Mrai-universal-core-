@@ -13,3 +13,12 @@ test("unknown environments are rejected", () => {
 test("invalid log levels are rejected", () => {
   assert.throws(() => readEnvironment({ LOG_LEVEL: "trace" }), /LOG_LEVEL/);
 });
+
+test("production requires explicit and consistent environment configuration", () => {
+  assert.throws(() => readEnvironment({ NODE_ENV: "production" }), /explicitly set/);
+  assert.throws(() => readEnvironment({ NODE_ENV: "production", APP_ENV: "preview" }), /must be production/);
+  assert.deepEqual(
+    readEnvironment({ NODE_ENV: "production", APP_ENV: "production" }),
+    { appEnv: "production", logLevel: "info" }
+  );
+});
