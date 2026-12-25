@@ -3,12 +3,17 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "engines": { "node": ">=22" },
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
     "test": "node --experimental-sqlite --test tests/*.test.js",
     "apply:migrations:local": "node --experimental-sqlite scripts/apply-migrations.js",
     "validate:migrations": "node scripts/validate-migrations.js",
     "check": "npm test && npm run validate:migrations",
-    "test:d1": "npx --yes --package=wrangler@4.177.0 --call \"node tests/d1/atomic-transition.test.js\""
+    "test:d1": "wrangler d1 migrations apply mrai-core-local-tests --local --config wrangler.jsonc && node tests/d1/atomic-transition.test.js"
+  },
+  "devDependencies": {
+    "wrangler": "4.177.0"
   }
 }
