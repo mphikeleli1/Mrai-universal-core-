@@ -149,6 +149,16 @@ export function createD1MessageRepository(db) {
       const results=await db.batch([...audit.statements,db.prepare("UPDATE channel_outbound_messages SET status=?,provider_message_id=COALESCE(?,provider_message_id),reconciliation_attempts=reconciliation_attempts+1,reconciled_at=? WHERE client_message_id=? AND status='outcome_unknown' AND EXISTS (SELECT 1 FROM channel_audit_events WHERE audit_event_id=?)").bind(status,providerMessageId??null,reconciledAt,clientMessageId,aid)]);
       if(results.some(x=>x?.meta?.changes!==1)) throw Object.assign(new Error("Outbound reconciliation conflict"),{code:"RECONCILIATION_CONFLICT"});
     },
+    async listChannelAuditEvents(conversationId) {
+      const result=await db.prepare("SELECT * FROM channel_audit_events WHERE conversation_id=? ORDER BY sequence_no ASC").bind(conversationId).all();
+      return (result.results??[]).map(row=>({auditEventId:row.audit_event_id,conversationId:row.conversation_id,sequenceNo:row.sequence_no,
+        eventType:row.event_type,occurredAt:row.occurred_at,subjectId:row.subject_id,payloadHash:row.payload_hash,
+        previousHash:row.previous_hash,integrityHash:row.integrity_hash}));
+    },
+    async getChannelAuditHead(conversationId) {
+      const row=await first("SELECT sequence_no,head_hash FROM channel_audit_heads WHERE conversation_id=?",[conversationId]);
+      return row?{sequenceNo:row.sequence_no,headHash:row.head_hash}:null;
+    },
     async updateDelivery({providerMessageId,status}) {
       if(!["delivered","read","failed"].includes(status)) throw new TypeError("Invalid delivery status");
       const r=await db.prepare("UPDATE channel_outbound_messages SET status=? WHERE provider_message_id=? AND status IN ('sent','delivered','read')").bind(status,providerMessageId).run();
