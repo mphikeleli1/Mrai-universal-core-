@@ -1,27 +1,77 @@
--- Batch A schema. This is additive to the minimal 0001 foundation.
+-- Forward rebuild for databases where 0001_core_foundation.sql is already applied.
+-- SAFE_TABLE_REBUILD: copy both parent and child rows before dropping the constrained legacy tables.
 PRAGMA foreign_keys = ON;
 
-ALTER TABLE core_tasks ADD COLUMN owner_user_id TEXT;
-ALTER TABLE core_tasks ADD COLUMN plan_hash TEXT;
-ALTER TABLE core_tasks ADD COLUMN lifecycle_status TEXT NOT NULL DEFAULT 'RECEIVED'
-  CHECK (lifecycle_status IN ('RECEIVED','CLARIFYING','READY_FOR_REVIEW','AWAITING_APPROVAL','APPROVED','EXECUTING','PAUSED','OUTCOME_UNKNOWN','FAILED_RETRYABLE','NEEDS_HUMAN','COMPLETED','REJECTED','FAILED_FINAL','CANCELLED','EXPIRED'));
-ALTER TABLE core_tasks ADD COLUMN last_transition_id TEXT;
-ALTER TABLE core_tasks ADD COLUMN head_hash TEXT;
-
-ALTER TABLE core_task_events ADD COLUMN sequence_no INTEGER;
-ALTER TABLE core_task_events ADD COLUMN actor TEXT;
-ALTER TABLE core_task_events ADD COLUMN previous_hash TEXT;
-ALTER TABLE core_task_events ADD COLUMN transition_id TEXT;
-
-CREATE UNIQUE INDEX idx_core_task_events_transition ON core_task_events(transition_id) WHERE transition_id IS NOT NULL;
-CREATE UNIQUE INDEX idx_core_task_events_task_sequence ON core_task_events(task_id, sequence_no) WHERE sequence_no IS NOT NULL;
-
-CREATE TABLE allowed_transitions (
-  from_state TEXT NOT NULL,
-  to_state TEXT NOT NULL,
-  PRIMARY KEY (from_state, to_state)
+CREATE TABLE identities (
+  user_id TEXT PRIMARY KEY,
+  lookup_hash TEXT NOT NULL UNIQUE,
+  lookup_key_id TEXT NOT NULL,
+  status TEXT NOT NULL CHECK(status IN ('active','suspended','closed')),
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  version INTEGER NOT NULL DEFAULT 1 CHECK(version > 0)
 );
 
+CREATE TABLE core_tasks_new (
+  task_id TEXT PRIMARY KEY,
+  status TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  version INTEGER NOT NULL DEFAULT 1 CHECK(version > 0),
+  owner_user_id TEXT REFERENCES identities(user_id),
+  plan_hash TEXT,
+  lifecycle_status TEXT NOT NULL CHECK(lifecycle_status IN (
+    'RECEIVED','CLARIFYING','READY_FOR_REVIEW','AWAITING_APPROVAL','APPROVED',
+    'EXECUTING','PAUSED','OUTCOME_UNKNOWN','FAILED_RETRYABLE','NEEDS_HUMAN',
+    'COMPLETED','REJECTED','FAILED_FINAL','CANCELLED','EXPIRED'
+  )),
+  last_transition_id TEXT,
+  head_hash TEXT
+);
+INSERT INTO core_tasks_new
+  (task_id,status,created_at,updated_at,version,owner_user_id,plan_hash,lifecycle_status,last_transition_id,head_hash)
+SELECT task_id,status,created_at,updated_at,version,NULL,NULL,
+  CASE status
+    WHEN 'received' THEN 'RECEIVED'
+    WHEN 'clarifying' THEN 'CLARIFYING'
+    WHEN 'proposed' THEN 'READY_FOR_REVIEW'
+    WHEN 'approved' THEN 'APPROVED'
+    WHEN 'executing' THEN 'EXECUTING'
+    WHEN 'completed' THEN 'COMPLETED'
+    WHEN 'failed' THEN 'FAILED_FINAL'
+    WHEN 'cancelled' THEN 'CANCELLED'
+    ELSE 'NEEDS_HUMAN'
+  END,
+  NULL,NULL
+FROM core_tasks;
+
+CREATE TABLE core_task_events_new (
+  event_id TEXT PRIMARY KEY,
+  task_id TEXT NOT NULL REFERENCES core_tasks_new(task_id),
+  event_type TEXT NOT NULL,
+  occurred_at TEXT NOT NULL,
+  payload_json TEXT NOT NULL DEFAULT '{}',
+  integrity_hash TEXT,
+  sequence_no INTEGER,
+  actor TEXT,
+  previous_hash TEXT,
+  transition_id TEXT
+);
+INSERT INTO core_task_events_new
+  (event_id,task_id,event_type,occurred_at,payload_json,integrity_hash,sequence_no,actor,previous_hash,transition_id)
+SELECT event_id,task_id,event_type,occurred_at,payload_json,integrity_hash,NULL,NULL,NULL,NULL
+FROM core_task_events;
+
+DROP TABLE core_task_events;
+DROP TABLE core_tasks;
+ALTER TABLE core_tasks_new RENAME TO core_tasks;
+ALTER TABLE core_task_events_new RENAME TO core_task_events;
+
+CREATE INDEX idx_core_task_events_task_time ON core_task_events(task_id,occurred_at);
+CREATE UNIQUE INDEX idx_core_task_events_transition ON core_task_events(transition_id) WHERE transition_id IS NOT NULL;
+CREATE UNIQUE INDEX idx_core_task_events_task_sequence ON core_task_events(task_id,sequence_no) WHERE sequence_no IS NOT NULL;
+
+CREATE TABLE allowed_transitions (from_state TEXT NOT NULL,to_state TEXT NOT NULL,PRIMARY KEY(from_state,to_state));
 INSERT INTO allowed_transitions(from_state,to_state) VALUES
 ('RECEIVED','CLARIFYING'),('RECEIVED','READY_FOR_REVIEW'),('RECEIVED','CANCELLED'),
 ('CLARIFYING','CLARIFYING'),('CLARIFYING','READY_FOR_REVIEW'),('CLARIFYING','PAUSED'),('CLARIFYING','CANCELLED'),('CLARIFYING','EXPIRED'),
@@ -34,22 +84,12 @@ INSERT INTO allowed_transitions(from_state,to_state) VALUES
 ('FAILED_RETRYABLE','EXECUTING'),('FAILED_RETRYABLE','NEEDS_HUMAN'),('FAILED_RETRYABLE','FAILED_FINAL'),('FAILED_RETRYABLE','CANCELLED'),
 ('NEEDS_HUMAN','COMPLETED'),('NEEDS_HUMAN','FAILED_RETRYABLE'),('NEEDS_HUMAN','FAILED_FINAL'),('NEEDS_HUMAN','CANCELLED');
 
-CREATE TABLE identities (
-  user_id TEXT PRIMARY KEY,
-  lookup_hash TEXT NOT NULL UNIQUE,
-  lookup_key_id TEXT NOT NULL,
-  status TEXT NOT NULL CHECK(status IN ('active','suspended','closed')),
-  created_at TEXT NOT NULL,
-  updated_at TEXT NOT NULL,
-  version INTEGER NOT NULL DEFAULT 1 CHECK(version > 0)
-);
-
 CREATE TABLE protected_payloads (
   payload_id TEXT PRIMARY KEY,
   owner_user_id TEXT NOT NULL REFERENCES identities(user_id),
   purpose TEXT NOT NULL,
   key_id TEXT NOT NULL,
-  algorithm TEXT NOT NULL CHECK(algorithm = 'AES-256-GCM'),
+  algorithm TEXT NOT NULL CHECK(algorithm='AES-256-GCM'),
   nonce_b64 TEXT NOT NULL,
   ciphertext_b64 TEXT NOT NULL,
   auth_tag_b64 TEXT NOT NULL,
@@ -106,14 +146,6 @@ CREATE TABLE reconciliation_records (
   reconciled_at TEXT NOT NULL
 );
 
-CREATE TRIGGER core_task_owner_insert BEFORE INSERT ON core_tasks
-WHEN NEW.owner_user_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM identities WHERE user_id=NEW.owner_user_id)
-BEGIN SELECT RAISE(ABORT,'task owner identity missing'); END;
-CREATE TRIGGER core_task_owner_update BEFORE UPDATE OF owner_user_id ON core_tasks
-WHEN NEW.owner_user_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM identities WHERE user_id=NEW.owner_user_id)
-BEGIN SELECT RAISE(ABORT,'task owner identity missing'); END;
-
--- Evidence and encrypted payloads are append-only.
 CREATE TRIGGER core_task_events_no_update BEFORE UPDATE ON core_task_events
 BEGIN SELECT RAISE(ABORT,'task events are immutable'); END;
 CREATE TRIGGER core_task_events_no_delete BEFORE DELETE ON core_task_events
