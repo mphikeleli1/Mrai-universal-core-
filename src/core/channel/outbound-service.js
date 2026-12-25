@@ -24,10 +24,10 @@ export function createOutboundService({repository,providerClient,formatAdapter,p
         return {status:"sent",providerMessageId:result.providerMessageId};
       } catch(error) {
         if(error?.status && error.status>=400 && error.status<500) {
-          await repository.markOutboundFailed({clientMessageId:input.clientMessageId,errorCode:error.code});
+          await repository.markOutboundFailed({clientMessageId:input.clientMessageId,errorCode:error.code,occurredAt:clock.now()});
           return {status:"failed"};
         }
-        await repository.markOutboundOutcomeUnknown({clientMessageId:input.clientMessageId,errorCode:error.code});
+        await repository.markOutboundOutcomeUnknown({clientMessageId:input.clientMessageId,errorCode:error.code,occurredAt:clock.now()});
         return {status:"outcome_unknown"};
       }
     },
