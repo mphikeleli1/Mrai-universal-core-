@@ -45,6 +45,7 @@ export function createD1MessageRepository(db) {
       }
       return {status:"new",inboundEventId:event.inboundEventId};
     },
+    async getInbound(id) { return first("SELECT e.*,c.user_id FROM channel_inbound_events e JOIN channel_conversations c ON c.conversation_id=e.conversation_id WHERE e.inbound_event_id=?",[id]); },
     async markProcessing(id) {
       const r=await db.prepare("UPDATE channel_inbound_events SET status='processing' WHERE inbound_event_id=? AND status='received'").bind(id).run();
       if(r.meta?.changes!==1) throw Object.assign(new Error("Inbound event is not in received state"),{code:"INBOUND_STATE_CONFLICT"});
@@ -55,11 +56,13 @@ export function createD1MessageRepository(db) {
       if(r.meta?.changes!==1) throw Object.assign(new Error("Inbound event processing state changed"),{code:"INBOUND_STATE_CONFLICT"});
     },
     async insertOutbound(message) {
-      try {
-        await db.prepare("INSERT INTO channel_outbound_messages(outbound_message_id,client_message_id,conversation_id,task_id,message_type,payload_ref,status,reconciliation_attempts,created_at) VALUES(?,?,?,?,?,?,'queued',0,?)")
-          .bind(message.outboundMessageId,message.clientMessageId,message.conversationId,message.taskId??null,message.messageType,message.payloadRef,message.createdAt).run();
-        return {status:"queued"};
-      } catch(error) {
+      const statements=[];
+      if(message.payloadRecord) statements.push(db.prepare("INSERT INTO protected_payloads(payload_id,owner_user_id,purpose,key_id,algorithm,nonce_b64,ciphertext_b64,auth_tag_b64,created_at,expires_at) VALUES(?,?,?,?,?,?,?,?,?,?)")
+        .bind(message.payloadRecord.payloadId,message.payloadRecord.ownerUserId,message.payloadRecord.purpose,message.payloadRecord.keyId,message.payloadRecord.algorithm,message.payloadRecord.nonceB64,message.payloadRecord.ciphertextB64,message.payloadRecord.authTagB64,message.createdAt,null));
+      statements.push(db.prepare("INSERT INTO channel_outbound_messages(outbound_message_id,client_message_id,conversation_id,task_id,message_type,payload_ref,status,reconciliation_attempts,created_at) VALUES(?,?,?,?,?,?,'queued',0,?)")
+        .bind(message.outboundMessageId,message.clientMessageId,message.conversationId,message.taskId??null,message.messageType,message.payloadRef,message.createdAt));
+      try { await db.batch(statements); return {status:"queued"}; }
+      catch(error) {
         const row=await first("SELECT * FROM channel_outbound_messages WHERE client_message_id=?",[message.clientMessageId]);
         if(row) return {status:"duplicate",row};
         throw error;
@@ -71,12 +74,14 @@ export function createD1MessageRepository(db) {
       if(r.meta?.changes!==1) throw Object.assign(new Error("Outbound send state is uncertain"),{code:"OUTBOUND_STATE_CONFLICT"});
     },
     async markOutboundOutcomeUnknown({clientMessageId,errorCode}) {
-      await db.prepare("UPDATE channel_outbound_messages SET status='outcome_unknown',last_error_code=? WHERE client_message_id=? AND status='queued'")
+      const r=await db.prepare("UPDATE channel_outbound_messages SET status='outcome_unknown',last_error_code=? WHERE client_message_id=? AND status='queued'")
         .bind(errorCode??"PROVIDER_OUTCOME_UNKNOWN",clientMessageId).run();
+      if(r.meta?.changes!==1) throw Object.assign(new Error("Outbound state changed during uncertain send"),{code:"OUTBOUND_STATE_CONFLICT"});
     },
     async markOutboundFailed({clientMessageId,errorCode}) {
-      await db.prepare("UPDATE channel_outbound_messages SET status='failed',last_error_code=? WHERE client_message_id=? AND status='queued'")
+      const r=await db.prepare("UPDATE channel_outbound_messages SET status='failed',last_error_code=? WHERE client_message_id=? AND status='queued'")
         .bind(errorCode??"PROVIDER_SEND_FAILED",clientMessageId).run();
+      if(r.meta?.changes!==1) throw Object.assign(new Error("Outbound state changed during failed send"),{code:"OUTBOUND_STATE_CONFLICT"});
     },
     async getOutbound(clientMessageId) { return first("SELECT * FROM channel_outbound_messages WHERE client_message_id=?",[clientMessageId]); },
     async recordReconciliation({clientMessageId,status,providerMessageId,reconciledAt}) {
