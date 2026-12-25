@@ -2,25 +2,22 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readdir, readFile } from "node:fs/promises";
 
-test("migration history is ordered, uniquely numbered, and reviewed rebuilds preserve both tables", async () => {
+test("new Core starts from one clean immutable foundation migration", async () => {
   const directory = new URL("../migrations/", import.meta.url);
   const names = (await readdir(directory)).filter(name => name.endsWith(".sql")).sort();
-  assert.deepEqual(names, ["0001_core_foundation.sql","0002_core_batch_a.sql"]);
-  assert.equal(new Set(names.map(name => name.slice(0,4))).size,names.length);
-  for (const name of names) {
-    const sql = await readFile(new URL(name,directory),"utf8");
-    assert.ok(sql.trim().length>0,name);
-    if (/\bDROP\s+TABLE\b/i.test(sql)) {
-      const dropEvents=sql.indexOf("DROP TABLE core_task_events;");
-      const dropTasks=sql.indexOf("DROP TABLE core_tasks;");
-      assert.match(sql,/-- SAFE_TABLE_REBUILD:/);
-      assert.ok(sql.indexOf("INSERT INTO core_tasks_new")<dropTasks);
-      assert.ok(sql.indexOf("INSERT INTO core_task_events_new")<dropEvents);
-      assert.ok(dropEvents>=0 && dropTasks>dropEvents);
-      assert.ok(dropTasks<sql.indexOf("ALTER TABLE core_tasks_new RENAME TO core_tasks"));
-    }
+  assert.deepEqual(names, ["0001_core_foundation.sql"]);
+  const sql = await readFile(new URL(names[0], directory), "utf8");
+  assert.ok(sql.trim().length > 0);
+  for (const table of ["identities","core_tasks","core_task_events","allowed_transitions",
+    "protected_payloads","approvals","idempotency_records","assurance_grants","reconciliation_records"]) {
+    assert.match(sql, new RegExp("CREATE TABLE " + table + "\\b"), table);
   }
+  assert.doesNotMatch(sql, /DROP\\s+TABLE|DROP\\s+COLUMN|TRUNCATE/i);
+  assert.match(sql, /CREATE UNIQUE INDEX idx_core_task_events_transition/);
+  assert.match(sql, /CREATE TRIGGER core_task_events_no_update/);
+  assert.match(sql, /CREATE TRIGGER protected_payloads_no_delete/);
 });
+
 test("local Wrangler configuration cannot target a remote or production worker", async () => {
   const config=JSON.parse(await readFile(new URL("../wrangler.jsonc",import.meta.url),"utf8"));
   assert.equal(config.workers_dev,false);
