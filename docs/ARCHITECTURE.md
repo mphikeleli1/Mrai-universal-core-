@@ -40,3 +40,13 @@ mrAI is a WhatsApp-native personal execution platform. The person is the client.
 
 ## Stage 1 implementation boundary
 This stage establishes repository conventions, safe configuration, a minimal D1-compatible migration foundation, and automated checks. It does not connect production resources, deploy, or implement destination workflows.
+
+## Batch B — communication boundary
+
+- WhatsApp webhooks are accepted only after signature/token validation and a durable D1 write.
+- Inbound provider message IDs are protected by a database unique constraint; duplicate events do not create a second Core call, reply, or audit event.
+- Message content is encrypted into protected payload storage. D1 stores only opaque references and metadata.
+- Media is metadata-only until Batch F provides the shared malware scanner: no download, fetch, quarantine, file storage, transcription, OCR, analysis, or forwarding.
+- Outbound messages are durably queued with a unique client idempotency key before provider send. Ambiguous provider outcomes become `OUTCOME_UNKNOWN`; no blind retry is allowed.
+- Batch B's Core stub is temporary test scaffolding only. It is not production-ready and must be replaced by the single AI interpretation gate in Batch C before production activation.
+- The Green API adapter fails closed for provider features currently unavailable in the standard Green API product; it does not pretend list/template messages were sent.
