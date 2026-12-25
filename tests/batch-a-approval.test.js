@@ -1,2 +1,40 @@
-import test from "node:test";import assert from "node:assert/strict";import {createApprovalService} from "../src/core/approvals/approval-service.js";
-test("approval is nonce-, summary-, plan-, expiry- and single-use bound",async()=>{let stored=null,now="2026-12-25T10:00:00.000Z";const repo={supersedeForTask:async()=>{},create:async a=>{stored=a;},get:async()=>stored,decide:async x=>{if(stored.status!=="pending")throw Object.assign(new Error("used"),{code:"APPROVAL_EXPIRED"});stored={...stored,status:x.decision};return stored;}};const service=createApprovalService({repository:repo,clock:{now:()=>now},idGenerator:{next:(()=>{let n=0;return()=>String(++n);})()},hash:{digest:async s=>"hash:"+s}});const a=await service.request({taskId:"t",ownerUserId:"u",planHash:"p1",presentedSummary:"Send invoice"});await assert.rejects(()=>service.decide({approvalId:a.approvalId,ownerUserId:"u",requestNonce:a.requestNonce,presentedSummaryHash:"wrong",decision:"approved",currentPlanHash:"p1"}),{code:"NOT_AUTHORIZED"});await assert.rejects(()=>service.decide({approvalId:a.approvalId,ownerUserId:"u",requestNonce:a.requestNonce,presentedSummaryHash:a.presentedSummaryHash,decision:"approved",currentPlanHash:"p2"}),{code:"PLAN_CHANGED"});const result=await service.decide({approvalId:a.approvalId,ownerUserId:"u",requestNonce:a.requestNonce,presentedSummaryHash:a.presentedSummaryHash,decision:"approved",currentPlanHash:"p1"});assert.equal(result.status,"approved");await assert.rejects(()=>service.decide({approvalId:a.approvalId,ownerUserId:"u",requestNonce:a.requestNonce,presentedSummaryHash:a.presentedSummaryHash,decision:"approved",currentPlanHash:"p1"}),{code:"APPROVAL_EXPIRED"});const b=await service.request({taskId:"t",ownerUserId:"u",planHash:"p1",presentedSummary:"Second"});now="2026-12-25T10:11:00.000Z";await assert.rejects(()=>service.decide({approvalId:b.approvalId,ownerUserId:"u",requestNonce:b.requestNonce,presentedSummaryHash:b.presentedSummaryHash,decision:"approved",currentPlanHash:"p1"}),{code:"APPROVAL_EXPIRED"});});
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createApprovalService } from "../src/core/approvals/approval-service.js";
+
+test("approval evidence is nonce-, summary-, plan- and expiry-bound without a separate persistence write", async () => {
+  let stored = null;
+  let now = "2026-12-25T10:00:00.000Z";
+  const repository = {
+    supersedeForTask: async () => {},
+    create: async approval => { stored = approval; },
+    get: async () => stored
+  };
+  const service = createApprovalService({
+    repository, clock: { now: () => now },
+    idGenerator: { next: (() => { let n = 0; return () => String(++n); })() },
+    hash: { digest: async value => "hash:" + value }
+  });
+  const approval = await service.request({
+    taskId: "task", ownerUserId: "user", planHash: "plan-1", presentedSummary: "Send invoice"
+  });
+  await assert.rejects(() => service.decide({
+    approvalId: approval.approvalId, ownerUserId: "user", requestNonce: approval.requestNonce,
+    presentedSummaryHash: "wrong", decision: "approved", currentPlanHash: "plan-1"
+  }), { code: "NOT_AUTHORIZED" });
+  await assert.rejects(() => service.decide({
+    approvalId: approval.approvalId, ownerUserId: "user", requestNonce: approval.requestNonce,
+    presentedSummaryHash: approval.presentedSummaryHash, decision: "approved", currentPlanHash: "changed"
+  }), { code: "PLAN_CHANGED" });
+  const evidence = await service.decide({
+    approvalId: approval.approvalId, ownerUserId: "user", requestNonce: approval.requestNonce,
+    presentedSummaryHash: approval.presentedSummaryHash, decision: "approved", currentPlanHash: "plan-1"
+  });
+  assert.equal(evidence.status, "approved");
+  assert.equal(stored.status, "pending", "approval is persisted only with the task transition");
+  now = "2026-12-25T10:11:00.000Z";
+  await assert.rejects(() => service.decide({
+    approvalId: approval.approvalId, ownerUserId: "user", requestNonce: approval.requestNonce,
+    presentedSummaryHash: approval.presentedSummaryHash, decision: "approved", currentPlanHash: "plan-1"
+  }), { code: "APPROVAL_EXPIRED" });
+});
