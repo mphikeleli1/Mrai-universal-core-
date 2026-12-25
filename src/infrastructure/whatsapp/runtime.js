@@ -38,7 +38,7 @@ export function createWhatsAppChannelRuntime({db,env,keyProvider,clock={now:()=>
   const channelService=createChannelService({repository:messageRepository,deduplicator:createInboundDeduplicator({repository:messageRepository}),
     normalizer:createMessageNormalizer(),payloadService,coreStub,outboundService,idGenerator,clock,identityService,
     lookupKeyId:env.IDENTITY_LOOKUP_KEY_ID,provider:"green-api"});
-  const webhook=createGreenApiWebhookHandler({webhookToken:env.GREEN_API_WEBHOOK_TOKEN,channelService});
+  const webhook=createGreenApiWebhookHandler({webhookToken:"Bearer "+env.GREEN_API_WEBHOOK_TOKEN,headerName:"authorization",channelService});
   return {
     async fetch(request,context) {
       const url=new URL(request.url);
