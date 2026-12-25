@@ -106,7 +106,7 @@ function transition({taskId,ownerUserId="user-1",from="RECEIVED",to="CLARIFYING"
         taskId,ownerUserId:c.suppliedOwner,expectedVersion:2,expectedHeadHash:null,
         from:"AWAITING_APPROVAL",to:"APPROVED",transitionId:"bad-proof-"+i,
         occurredAt:"2026-12-25T10:00:01.000Z",actor:"user",payload:{},nextHeadHash:"bad-hash-"+i,
-        planHash:"plan-1",approval:{approvalId,planHash:c.suppliedPlan,requestNonce:c.suppliedNonce}
+        planHash:c.suppliedPlan,approval:{approvalId,planHash:c.suppliedPlan,requestNonce:c.suppliedNonce}
       }),{code:"STALE_OR_ILLEGAL_TRANSITION"});
       const task=await db.prepare("SELECT lifecycle_status,version FROM core_tasks WHERE task_id=?").bind(taskId).first();
       const approval=await db.prepare("SELECT status FROM approvals WHERE approval_id=?").bind(approvalId).first();
@@ -133,3 +133,51 @@ function transition({taskId,ownerUserId="user-1",from="RECEIVED",to="CLARIFYING"
     const task=await db.prepare("SELECT lifecycle_status,version FROM core_tasks WHERE task_id=?").bind(taskId).first();
     assert.equal(task.lifecycle_status,"EXECUTING"); assert.equal(task.version,4);
   });
+
+test("pausing supersedes approvals and resuming forces review", async () => {
+  await seedTask("pause-pending","user-1","AWAITING_APPROVAL",2,"plan-pending");
+  await db.prepare("INSERT INTO approvals(approval_id,task_id,owner_user_id,plan_hash,request_nonce,presented_summary_hash,status,created_at,expires_at) VALUES(?,?,?,?,?,?,?,?,?)")
+    .bind("pause-pending-approval","pause-pending","user-1","plan-pending","nonce-pending","summary","pending",now,"2026-12-26T10:00:00.000Z").run();
+  await repository.transition({
+    taskId:"pause-pending",ownerUserId:"user-1",expectedVersion:2,from:"AWAITING_APPROVAL",to:"PAUSED",
+    transitionId:"pause-pending-transition",occurredAt:"2026-12-25T10:00:01.000Z",actor:"user",
+    payload:{},nextHeadHash:"hash-pause-pending",planHash:"plan-pending"
+  });
+  let approval=await db.prepare("SELECT status FROM approvals WHERE approval_id='pause-pending-approval'").first();
+  assert.equal(approval.status,"superseded");
+  await repository.transition({
+    taskId:"pause-pending",ownerUserId:"user-1",expectedVersion:3,expectedHeadHash:"hash-pause-pending",
+    from:"PAUSED",to:"READY_FOR_REVIEW",transitionId:"resume-pending-transition",
+    occurredAt:"2026-12-25T10:00:02.000Z",actor:"user",payload:{},nextHeadHash:"hash-resume-pending",planHash:"plan-pending"
+  });
+  const task=await db.prepare("SELECT lifecycle_status FROM core_tasks WHERE task_id='pause-pending'").first();
+  assert.equal(task.lifecycle_status,"READY_FOR_REVIEW");
+
+  await seedTask("pause-approved","user-1","APPROVED",3,"plan-approved");
+  await db.prepare("INSERT INTO approvals(approval_id,task_id,owner_user_id,plan_hash,request_nonce,presented_summary_hash,status,created_at,expires_at) VALUES(?,?,?,?,?,?,?,?,?)")
+    .bind("pause-approved-approval","pause-approved","user-1","plan-approved","nonce-approved","summary","approved",now,"2026-12-26T10:00:00.000Z").run();
+  await repository.transition({
+    taskId:"pause-approved",ownerUserId:"user-1",expectedVersion:3,from:"APPROVED",to:"PAUSED",
+    transitionId:"pause-approved-transition",occurredAt:"2026-12-25T10:00:03.000Z",actor:"user",
+    payload:{},nextHeadHash:"hash-pause-approved",planHash:"plan-approved"
+  });
+  approval=await db.prepare("SELECT status FROM approvals WHERE approval_id='pause-approved-approval'").first();
+  assert.equal(approval.status,"superseded");
+});
+
+test("OUTCOME_UNKNOWN can retry only after recorded NOT_OCCURRED reconciliation", async () => {
+  await seedTask("reconcile-task","user-1","OUTCOME_UNKNOWN",2);
+  await assert.rejects(repository.transition({
+    taskId:"reconcile-task",ownerUserId:"user-1",expectedVersion:2,from:"OUTCOME_UNKNOWN",to:"FAILED_RETRYABLE",
+    transitionId:"retry-without-proof",occurredAt:"2026-12-25T10:00:01.000Z",actor:"system",
+    payload:{},nextHeadHash:"hash-no-proof",planHash:null
+  }),{code:"STALE_OR_ILLEGAL_TRANSITION"});
+  await db.prepare("INSERT INTO reconciliation_records(reconciliation_id,task_id,outcome,reconciled_by,reconciled_at) VALUES(?,?,?,?,?)")
+    .bind("reconcile-1","reconcile-task","NOT_OCCURRED","reviewer","2026-12-25T10:00:01.000Z").run();
+  const result=await repository.transition({
+    taskId:"reconcile-task",ownerUserId:"user-1",expectedVersion:2,from:"OUTCOME_UNKNOWN",to:"FAILED_RETRYABLE",
+    transitionId:"retry-after-proof",occurredAt:"2026-12-25T10:00:02.000Z",actor:"system",
+    payload:{},nextHeadHash:"hash-with-proof",planHash:null
+  });
+  assert.equal(result.status,"applied");
+});
