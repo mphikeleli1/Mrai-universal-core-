@@ -17,7 +17,7 @@ const mapTask = row => row && ({
   planHash: row.plan_hash, headHash: row.head_hash, lastTransitionId: row.last_transition_id
 });
 
-export function createD1TaskRepository(db) {
+export function createD1TaskRepository(db, { now = () => new Date() } = {}) {
   if (!db?.prepare || !db?.batch) throw new TypeError("D1 binding with batch support required");
   return {
     async create(task) {
@@ -71,6 +71,7 @@ export function createD1TaskRepository(db) {
           !isUtcTimestamp(occurredAt) || !canTransition(from, to)) {
         throw Object.assign(new Error("Transition input is invalid"), { code: "INVALID_TRANSITION_INPUT" });
       }
+      const authorizationAt = new Date(now()).toISOString();
       const decision = from === "AWAITING_APPROVAL" && ["APPROVED", "REJECTED"].includes(to);
       const executing = from === "APPROVED" && to === "EXECUTING";
       if ((decision || executing) && (!approval?.approvalId || !approval?.planHash || !approval?.requestNonce)) {
@@ -89,6 +90,7 @@ export function createD1TaskRepository(db) {
           UPDATE approvals SET status=?, decided_at=?, transition_id=?
           WHERE approval_id=? AND task_id=? AND owner_user_id=? AND plan_hash=?
             AND request_nonce=? AND status='pending' AND expires_at>?
+            AND NOT EXISTS (SELECT 1 FROM core_task_events e WHERE e.transition_id=?)
             AND EXISTS (SELECT 1 FROM core_tasks t WHERE t.task_id=approvals.task_id
               AND t.owner_user_id=approvals.owner_user_id AND t.version=?
               AND t.plan_hash=approvals.plan_hash AND t.lifecycle_status='AWAITING_APPROVAL'
@@ -97,7 +99,7 @@ export function createD1TaskRepository(db) {
                 WHERE from_state='AWAITING_APPROVAL' AND to_state=?))
         `).bind(to === "APPROVED" ? "approved" : "rejected", occurredAt, transitionId,
           approval.approvalId, taskId, ownerUserId, approval.planHash, approval.requestNonce,
-          occurredAt, expectedVersion, expectedHeadHash, to));
+          authorizationAt, transitionId, expectedVersion, expectedHeadHash, to));
       }
       const pause = to === "PAUSED" && ["AWAITING_APPROVAL", "APPROVED"].includes(from);
       if (pause) {
@@ -109,9 +111,10 @@ export function createD1TaskRepository(db) {
               AND t.owner_user_id=approvals.owner_user_id AND t.version=?
               AND t.lifecycle_status=? AND COALESCE(t.head_hash,'')=COALESCE(?, '')
               AND EXISTS (SELECT 1 FROM allowed_transitions
-                WHERE from_state=? AND to_state='PAUSED'))
+                WHERE from_state=? AND to_state='PAUSED')
+            AND NOT EXISTS (SELECT 1 FROM core_task_events e WHERE e.transition_id=?))
         `).bind(occurredAt, taskId, ownerUserId, expectedVersion, from,
-          expectedHeadHash, from));
+          expectedHeadHash, from, transitionId));
       }
 
       const update = db.prepare(`
@@ -145,7 +148,7 @@ export function createD1TaskRepository(db) {
         taskId, ownerUserId, expectedVersion, from, expectedHeadHash, from, to, transitionId,
         to, from, approval?.approvalId ?? null, transitionId,
         to, from, approval?.approvalId ?? null, transitionId,
-        to, from, approval?.approvalId ?? null, approval?.requestNonce ?? null, occurredAt,
+        to, from, approval?.approvalId ?? null, approval?.requestNonce ?? null, authorizationAt,
         to, from);
       statements.push(update);
 
