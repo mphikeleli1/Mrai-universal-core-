@@ -2,6 +2,8 @@ import { canTransition } from "../../tasks/task-state.js";
 
 const changes = result => Number(result?.meta?.changes ?? result?.changes ?? 0);
 const UTC_MILLIS = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
+const isUtcTimestamp = value => typeof value === "string" && UTC_MILLIS.test(value) &&
+  Number.isFinite(Date.parse(value)) && new Date(Date.parse(value)).toISOString() === value;
 const LEGACY_STATUS = Object.freeze({
   RECEIVED: "received", CLARIFYING: "clarifying", READY_FOR_REVIEW: "proposed",
   AWAITING_APPROVAL: "proposed", APPROVED: "approved", EXECUTING: "executing",
@@ -19,8 +21,8 @@ export function createD1TaskRepository(db) {
   if (!db?.prepare || !db?.batch) throw new TypeError("D1 binding with batch support required");
   return {
     async create(task) {
-      if (!task?.taskId || !task.ownerUserId || !UTC_MILLIS.test(task.createdAt ?? "") ||
-          !UTC_MILLIS.test(task.updatedAt ?? "") || task.version !== 1) throw new TypeError("Invalid task");
+      if (!task?.taskId || !task.ownerUserId || !isUtcTimestamp(task.createdAt) ||
+          !isUtcTimestamp(task.updatedAt) || task.version !== 1) throw new TypeError("Invalid task");
       await db.prepare(`
         INSERT INTO core_tasks(task_id,status,lifecycle_status,created_at,updated_at,version,owner_user_id,plan_hash)
         VALUES(?,?,?,?,?,?,?,?)
@@ -66,7 +68,7 @@ export function createD1TaskRepository(db) {
         approval = null } = input ?? {};
       if (!taskId || !ownerUserId || !transitionId || !actor || !nextHeadHash ||
           !Number.isSafeInteger(expectedVersion) || expectedVersion < 1 ||
-          !UTC_MILLIS.test(occurredAt ?? "") || !canTransition(from, to)) {
+          !isUtcTimestamp(occurredAt) || !canTransition(from, to)) {
         throw Object.assign(new Error("Transition input is invalid"), { code: "INVALID_TRANSITION_INPUT" });
       }
       const decision = from === "AWAITING_APPROVAL" && ["APPROVED", "REJECTED"].includes(to);
