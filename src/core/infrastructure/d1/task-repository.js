@@ -37,6 +37,18 @@ export function createD1TaskRepository(db) {
         .bind(taskId).first();
       return row?.head_hash ?? null;
     },
+    async findTransition(transitionId, taskId) {
+      const row = await db.prepare(`SELECT event_id,task_id,event_type,occurred_at,payload_json,
+        integrity_hash,sequence_no,actor,previous_hash,transition_id
+        FROM core_task_events WHERE transition_id=? AND task_id=?`)
+        .bind(transitionId, taskId).first();
+      return row && {
+        eventId:row.event_id,taskId:row.task_id,eventType:row.event_type,
+        occurredAt:row.occurred_at,payload:JSON.parse(row.payload_json),
+        integrityHash:row.integrity_hash,sequenceNo:row.sequence_no,
+        actor:row.actor,previousHash:row.previous_hash,transitionId:row.transition_id
+      };
+    },
     async listEvents(taskId) {
       const result = await db.prepare(`
         SELECT * FROM core_task_events WHERE task_id=? AND sequence_no IS NOT NULL ORDER BY sequence_no
