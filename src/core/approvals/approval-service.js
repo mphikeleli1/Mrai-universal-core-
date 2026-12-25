@@ -1,3 +1,4 @@
+import { utcTimestamp } from "../ports/index.js";
 export function createApprovalService({ repository, clock, idGenerator, hash }) {
   if (!repository?.create || !repository?.get || !repository?.supersedeForTask ||
       !clock?.now || !idGenerator?.next || !hash?.digest) throw new TypeError("Approval service ports missing");
@@ -6,7 +7,7 @@ export function createApprovalService({ repository, clock, idGenerator, hash }) 
       if (!taskId || !ownerUserId || !planHash || typeof presentedSummary !== "string" || !presentedSummary.trim()) {
         throw new TypeError("Approval request incomplete");
       }
-      const now = clock.now();
+      const now = utcTimestamp(clock);
       await repository.supersedeForTask(taskId, ownerUserId, now);
       const approval = {
         approvalId: idGenerator.next(), taskId, ownerUserId, planHash,
@@ -18,8 +19,9 @@ export function createApprovalService({ repository, clock, idGenerator, hash }) 
       return approval;
     },
     async decide({ approvalId, ownerUserId, requestNonce, presentedSummaryHash, decision, currentPlanHash }) {
+      const now = utcTimestamp(clock);
       const approval = await repository.get(approvalId, ownerUserId);
-      if (!approval || approval.status !== "pending" || Date.parse(approval.expiresAt) <= Date.parse(clock.now())) {
+      if (!approval || approval.status !== "pending" || Date.parse(approval.expiresAt) <= Date.parse(now)) {
         throw Object.assign(new Error("Approval is no longer pending or has expired"), { code: "APPROVAL_EXPIRED" });
       }
       if (approval.requestNonce !== requestNonce || approval.presentedSummaryHash !== presentedSummaryHash) {
@@ -29,9 +31,7 @@ export function createApprovalService({ repository, clock, idGenerator, hash }) 
         throw Object.assign(new Error("The plan changed; review it again"), { code: "PLAN_CHANGED" });
       }
       if (!["approved", "rejected"].includes(decision)) throw new TypeError("Decision must be explicit");
-      // This is evidence for the Core transition. Persistence happens only in the
-      // same D1 batch as the task state change and immutable event insert.
-      return { ...approval, status: decision, decisionAt: clock.now() };
+      return { ...approval, status: decision, decisionAt: now };
     }
   };
 }
