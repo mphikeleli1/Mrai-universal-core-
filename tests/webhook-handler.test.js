@@ -8,7 +8,7 @@ test("webhook validates token, durably accepts before scheduling Core work",asyn
   async process(){order.push("process");}};
  const handler=createGreenApiWebhookHandler({webhookToken:"secret",channelService:service});
  const request=new Request("https://worker.example/webhooks/whatsapp/green-api",{method:"POST",
-  headers:{"x-webhook-token":"secret","content-type":"application/json"},
+  headers:{"authorization":"Bearer secret","content-type":"application/json"},
   body:JSON.stringify({typeWebhook:"incomingMessageReceived",senderData:{sender:"27821234567@c.us"},messageData:{typeMessage:"textMessage"}})});
  const response=await handler(request,{}, {waitUntil(promise){order.push("scheduled");promise;}});
  assert.equal(response.status,200);
@@ -17,12 +17,12 @@ test("webhook validates token, durably accepts before scheduling Core work",asyn
 test("invalid webhook token is rejected before parsing or processing",async()=>{
  let calls=0;
  const handler=createGreenApiWebhookHandler({webhookToken:"secret",channelService:{receive:async()=>{calls++;},process:async()=>{calls++;}}});
- const response=await handler(new Request("https://worker.example",{method:"POST",headers:{"x-webhook-token":"wrong"},body:"{}"}));
+ const response=await handler(new Request("https://worker.example",{method:"POST",headers:{"authorization":"Bearer wrong"},body:"{}"}));
  assert.equal(response.status,401);assert.equal(calls,0);
 });
 test("non-inbound provider events are acknowledged but ignored",async()=>{
  let calls=0;
  const handler=createGreenApiWebhookHandler({webhookToken:"secret",channelService:{receive:async()=>{calls++;},process:async()=>{calls++;}}});
- const response=await handler(new Request("https://worker.example",{method:"POST",headers:{"x-webhook-token":"secret","content-type":"application/json"},body:JSON.stringify({typeWebhook:"stateInstanceChanged"})}));
+ const response=await handler(new Request("https://worker.example",{method:"POST",headers:{"authorization":"Bearer secret","content-type":"application/json"},body:JSON.stringify({typeWebhook:"stateInstanceChanged"})}));
  assert.equal(response.status,200);assert.equal(calls,0);
 });
