@@ -67,7 +67,10 @@ export function createD1TaskRepository(db) {
       }
 
       const statements = [];
+      let decisionIndex = null;
+      let pauseIndex = null;
       if (decision) {
+        decisionIndex = statements.length;
         statements.push(db.prepare(`
           UPDATE approvals SET status=?, decided_at=?, transition_id=?
           WHERE approval_id=? AND task_id=? AND owner_user_id=? AND plan_hash=?
@@ -84,6 +87,7 @@ export function createD1TaskRepository(db) {
       }
       const pause = to === "PAUSED" && ["AWAITING_APPROVAL", "APPROVED"].includes(from);
       if (pause) {
+        pauseIndex = statements.length;
         statements.push(db.prepare(`
           UPDATE approvals SET status='superseded', decided_at=?
           WHERE task_id=? AND owner_user_id=? AND status IN ('pending','approved')
@@ -148,8 +152,13 @@ export function createD1TaskRepository(db) {
       const eventIndex = statements.length - 1;
       const updated = changes(results[updateIndex]);
       const recorded = changes(results[eventIndex]);
-      if (updated === 1 && recorded === 1) return { status: "applied", version: expectedVersion + 1, transitionId };
-      if (updated === 0 && recorded === 0) {
+      const approvalChanges = decisionIndex === null ? null : changes(results[decisionIndex]);
+      const pauseChanges = pauseIndex === null ? null : changes(results[pauseIndex]);
+      if ((!decision || approvalChanges === 1) && updated === 1 && recorded === 1) {
+        return { status: "applied", version: expectedVersion + 1, transitionId };
+      }
+      if (updated === 0 && recorded === 0 &&
+          (!decision || approvalChanges === 0) && (!pause || pauseChanges === 0)) {
         const replay = await db.prepare("SELECT task_id FROM core_task_events WHERE transition_id=?")
           .bind(transitionId).first();
         if (replay) return { status: "already_applied", transitionId };
@@ -158,7 +167,7 @@ export function createD1TaskRepository(db) {
         });
       }
       throw Object.assign(new Error("Atomic transition returned an impossible mixed result"), {
-        code: "ATOMIC_TRANSITION_AMBIGUOUS", updated, recorded
+        code: "ATOMIC_TRANSITION_AMBIGUOUS", approvalChanges, pauseChanges, updated, recorded
       });
     }
   };
