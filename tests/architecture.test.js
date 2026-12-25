@@ -11,6 +11,6 @@ test("repository has no destination-specific engine directories", async () => {
 test("architecture constitution requires one universal Core and AI gate", async () => {
   const doc = await readFile(new URL("../docs/ARCHITECTURE.md", import.meta.url), "utf8");
   assert.match(doc, /one universal Core engine/i);
-  assert.match(doc, /single AI interpretation gate/i);
+  assert.match(doc, /one AI interpretation gate/i);
   assert.match(doc, /fail closed/i);
 });
