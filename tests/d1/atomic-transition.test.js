@@ -133,7 +133,3 @@ function transition({taskId,ownerUserId="user-1",from="RECEIVED",to="CLARIFYING"
     const task=await db.prepare("SELECT lifecycle_status,version FROM core_tasks WHERE task_id=?").bind(taskId).first();
     assert.equal(task.lifecycle_status,"EXECUTING"); assert.equal(task.version,4);
   });
-} finally {
-  await proxy?.dispose?.();
-  rmSync(persistPath,{recursive:true,force:true});
-}
