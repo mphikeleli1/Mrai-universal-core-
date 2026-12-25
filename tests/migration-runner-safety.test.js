@@ -22,6 +22,31 @@ async function fixture(migrations) {
   return { folder, runner, database: join(folder, "test.sqlite") };
 }
 
+test("runner accepts the repository migration filename convention and rejects invalid names", async () => {
+  const valid = await fixture({
+    "0001_rollback_test.sql": "CREATE TABLE valid_marker (id TEXT PRIMARY KEY);"
+  });
+
+  try {
+    const accepted = run(valid.runner, valid.database);
+    assert.equal(accepted.status, 0, accepted.stderr);
+  } finally {
+    await rm(valid.folder, { recursive: true, force: true });
+  }
+
+  const invalid = await fixture({
+    "0001-Invalid-Name.sql": "CREATE TABLE invalid_marker (id TEXT PRIMARY KEY);"
+  });
+
+  try {
+    const rejected = run(invalid.runner, invalid.database);
+    assert.notEqual(rejected.status, 0);
+    assert.match(rejected.stderr, /Invalid migration filename/);
+  } finally {
+    await rm(invalid.folder, { recursive: true, force: true });
+  }
+});
+
 function run(runner, database) {
   return spawnSync(process.execPath, [
     "--experimental-sqlite", runner, database
