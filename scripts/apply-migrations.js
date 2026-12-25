@@ -35,7 +35,7 @@ try {
   }
 
   for (const name of names) {
-    if (!/^\\d{4}_[a-z0-9_]+\\.sql$/.test(name)) {
+    if (!/^\d{4}_[a-z0-9_]+\.sql$/.test(name)) {
       throw new Error(`Invalid migration filename: ${name}`);
     }
     const sql = await readFile(new URL(name, migrationsPath), "utf8");
