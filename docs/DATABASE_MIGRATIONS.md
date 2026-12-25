@@ -1,6 +1,7 @@
 # Database and Migrations
 
 - SQL migrations are numbered NNNN_description.sql and immutable after application.
+- Migration 0002 rebuilds the legacy task and event tables in one transaction, copying all rows before dropping the old constrained tables. It removes the legacy eight-value status check while retaining prior task and event records.
 - npm run validate:migrations checks naming, duplicate sequence numbers, empty files, and destructive statements.
 - npm run apply:migrations:local applies migrations to a local SQLite database only.
 - The local runner records checksums and refuses changed applied migrations; it refuses production environments and checks foreign-key integrity.
