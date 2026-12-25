@@ -6,6 +6,7 @@
   "engines": { "node": ">=22" },
   "scripts": {
     "test": "node --experimental-sqlite --test",
+    "apply:migrations:local": "node --experimental-sqlite scripts/apply-migrations.js",
     "validate:migrations": "node scripts/validate-migrations.js",
     "check": "npm test && npm run validate:migrations"
   }
