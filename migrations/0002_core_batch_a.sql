@@ -21,11 +21,27 @@ CREATE TABLE idempotency_records(idempotency_key TEXT PRIMARY KEY,owner_user_id 
 CREATE INDEX idx_idempotency_owner_operation ON idempotency_records(owner_user_id,operation);
 CREATE TABLE assurance_grants(grant_id TEXT PRIMARY KEY,owner_user_id TEXT NOT NULL REFERENCES identities(user_id),assurance_level TEXT NOT NULL CHECK(assurance_level IN ('vault_unlocked','high_risk_confirmed')),purpose TEXT NOT NULL,issued_at TEXT NOT NULL,expires_at TEXT NOT NULL,revoked_at TEXT);
 CREATE TABLE reconciliation_records(reconciliation_id TEXT PRIMARY KEY,task_id TEXT NOT NULL REFERENCES core_tasks(task_id),outcome TEXT NOT NULL CHECK(outcome IN ('NOT_OCCURRED','OCCURRED','UNKNOWN')),evidence_payload_id TEXT REFERENCES protected_payloads(payload_id),reconciled_by TEXT NOT NULL,reconciled_at TEXT NOT NULL);
+CREATE TRIGGER core_task_owner_insert BEFORE INSERT ON core_tasks WHEN NEW.owner_user_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM identities WHERE user_id=NEW.owner_user_id) BEGIN SELECT RAISE(ABORT,'task owner identity missing'); END;
+CREATE TRIGGER core_task_owner_update BEFORE UPDATE OF owner_user_id ON core_tasks WHEN NEW.owner_user_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM identities WHERE user_id=NEW.owner_user_id) BEGIN SELECT RAISE(ABORT,'task owner identity missing'); END;
 CREATE TRIGGER core_task_version_guard BEFORE UPDATE OF version ON core_tasks WHEN NEW.version<>OLD.version BEGIN
  SELECT CASE WHEN NEW.version<>OLD.version+1 THEN RAISE(ABORT,'task version must increase by exactly one') END;
+ SELECT CASE WHEN NEW.lifecycle_status=OLD.lifecycle_status THEN RAISE(ABORT,'task lifecycle status must change') END;
+ SELECT CASE WHEN NOT (
+ (OLD.lifecycle_status='RECEIVED' AND NEW.lifecycle_status IN ('CLARIFYING','READY_FOR_REVIEW','CANCELLED')) OR
+ (OLD.lifecycle_status='CLARIFYING' AND NEW.lifecycle_status IN ('CLARIFYING','READY_FOR_REVIEW','PAUSED','CANCELLED','EXPIRED')) OR
+ (OLD.lifecycle_status='READY_FOR_REVIEW' AND NEW.lifecycle_status IN ('AWAITING_APPROVAL','CLARIFYING','PAUSED','CANCELLED','EXPIRED')) OR
+ (OLD.lifecycle_status='AWAITING_APPROVAL' AND NEW.lifecycle_status IN ('APPROVED','REJECTED','READY_FOR_REVIEW','PAUSED','CANCELLED','EXPIRED')) OR
+ (OLD.lifecycle_status='APPROVED' AND NEW.lifecycle_status IN ('EXECUTING','READY_FOR_REVIEW','PAUSED','CANCELLED','EXPIRED')) OR
+ (OLD.lifecycle_status='EXECUTING' AND NEW.lifecycle_status IN ('COMPLETED','OUTCOME_UNKNOWN','FAILED_RETRYABLE','FAILED_FINAL','NEEDS_HUMAN')) OR
+ (OLD.lifecycle_status='PAUSED' AND NEW.lifecycle_status IN ('CLARIFYING','READY_FOR_REVIEW','CANCELLED','EXPIRED')) OR
+ (OLD.lifecycle_status='OUTCOME_UNKNOWN' AND NEW.lifecycle_status IN ('COMPLETED','FAILED_RETRYABLE','FAILED_FINAL','NEEDS_HUMAN')) OR
+ (OLD.lifecycle_status='FAILED_RETRYABLE' AND NEW.lifecycle_status IN ('EXECUTING','NEEDS_HUMAN','FAILED_FINAL','CANCELLED')) OR
+ (OLD.lifecycle_status='NEEDS_HUMAN' AND NEW.lifecycle_status IN ('COMPLETED','FAILED_RETRYABLE','FAILED_FINAL','CANCELLED'))
+ ) THEN RAISE(ABORT,'invalid task lifecycle transition') END;
 END;
 CREATE TRIGGER core_task_transition_event AFTER UPDATE OF version ON core_tasks WHEN NEW.version=OLD.version+1 BEGIN
  SELECT CASE WHEN NEW.transition_event_id IS NULL OR NEW.transition_type IS NULL OR NEW.transition_actor IS NULL OR NEW.transition_payload_json IS NULL OR NEW.transition_integrity_hash IS NULL THEN RAISE(ABORT,'transition event metadata required') END;
  INSERT INTO core_task_events(event_id,task_id,event_type,occurred_at,payload_json,integrity_hash,sequence_no,actor,previous_hash)
  VALUES(NEW.transition_event_id,NEW.task_id,NEW.transition_type,NEW.updated_at,NEW.transition_payload_json,NEW.transition_integrity_hash,NEW.version,NEW.transition_actor,(SELECT integrity_hash FROM core_task_events WHERE task_id=NEW.task_id ORDER BY sequence_no DESC LIMIT 1));
 END;
+CREATE TRIGGER approval_owner_matches_task BEFORE INSERT ON approvals WHEN NOT EXISTS(SELECT 1 FROM core_tasks WHERE task_id=NEW.task_id AND owner_user_id=NEW.owner_user_id) BEGIN SELECT RAISE(ABORT,'approval owner does not own task'); END;

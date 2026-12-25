@@ -8,6 +8,7 @@
     "test": "node --experimental-sqlite --test",
     "apply:migrations:local": "node --experimental-sqlite scripts/apply-migrations.js",
     "validate:migrations": "node scripts/validate-migrations.js",
-    "check": "npm test && npm run validate:migrations"
+    "check": "npm test && npm run validate:migrations",
+    "batch-a:verify": "npm test && npm run validate:migrations && npm run apply:migrations:local"
   }
 }
