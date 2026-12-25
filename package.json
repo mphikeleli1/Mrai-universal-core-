@@ -1,0 +1,19 @@
+{
+  "name": "mrai-universal-core",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "test": "node --experimental-sqlite --test tests/*.test.js",
+    "apply:migrations:local": "node --experimental-sqlite scripts/apply-migrations.js",
+    "validate:migrations": "node scripts/validate-migrations.js",
+    "check": "npm test && npm run validate:migrations",
+    "test:d1": "node tests/d1/atomic-transition.test.js"
+  },
+  "devDependencies": {
+    "wrangler": "4.177.0"
+  }
+}
