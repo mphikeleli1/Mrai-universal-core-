@@ -1,7 +1,7 @@
 import { canTransition } from "../../tasks/task-state.js";
 
 const changes = result => Number(result?.meta?.changes ?? result?.changes ?? 0);
-const UTC_MILLIS = /^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$/;
+const UTC_MILLIS = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\\.\d{3}Z$/;
 
 export function createD1TaskRepository(db) {
   if (!db?.prepare || !db?.batch) throw new TypeError("D1 binding with batch support required");
