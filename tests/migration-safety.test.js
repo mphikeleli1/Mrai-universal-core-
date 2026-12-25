@@ -12,7 +12,7 @@ test("new Core starts from one clean immutable foundation migration", async () =
     "protected_payloads","approvals","idempotency_records","assurance_grants","reconciliation_records"]) {
     assert.match(sql, new RegExp("CREATE TABLE " + table + "\\b"), table);
   }
-  assert.doesNotMatch(sql, /DROP\\s+TABLE|DROP\\s+COLUMN|TRUNCATE/i);
+  assert.doesNotMatch(sql, /DROP\s+TABLE|DROP\s+COLUMN|TRUNCATE/i);
   assert.match(sql, /CREATE UNIQUE INDEX idx_core_task_events_transition/);
   assert.match(sql, /CREATE TRIGGER core_task_events_no_update/);
   assert.match(sql, /CREATE TRIGGER protected_payloads_no_delete/);
