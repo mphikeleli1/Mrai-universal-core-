@@ -610,7 +610,7 @@ test("real D1 intake handles food and permit fixture packs through the same hand
   assert.ok(texts.includes("I'm still waiting on your answer about food delivery. Please answer that first."));
   assert.ok(texts.includes("I've recorded your request for permit application."));
   assert.ok(texts.includes("If you or someone else is in danger, call 10111 (police), 10177 (ambulance and fire) or 112 from a mobile phone."));
-  const contextProvider=createD1IntakeContextProvider({db,payloadSealer:food.sealer});
+  const contextProvider=createD1IntakeContextProvider({db,payloadSealer:food.sealer,capabilityRegistry:registry});
   const context=await contextProvider.getContext({ownerUserId:owner});
   assert.deepEqual(context,{
     openQuestion:"Which suburb should I use?",
@@ -688,6 +688,9 @@ test("24-hour clarification expiry uses the Batch A transition and hash chain; r
     transitionId:"intake-expiry-start",occurredAt:"2026-12-25T10:00:01.000Z",actor:"system",
     payload:{interpretationId:"prior-interpretation"},nextHeadHash:"hash-intake-expiry-start",planHash:null
   });
+  // Keep other test fixtures out of this global sweeper run; only this task is expired.
+  await db.prepare("UPDATE core_tasks SET updated_at=? WHERE lifecycle_status='CLARIFYING' AND task_id<>?")
+    .bind("2026-12-26T10:00:02.000Z",taskId).run();
   const sweeper=createIntakeSweeper({
     db,handler:{handlePending:async()=>({handled:0})},taskRepository:repository,
     clock:{now:()=>"2026-12-26T10:00:02.000Z"},
