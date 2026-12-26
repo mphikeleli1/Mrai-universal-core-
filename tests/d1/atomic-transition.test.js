@@ -387,7 +387,7 @@ test("D1 rolls back job, sealed payload and interpretation when the usage commit
   const sealer=createAesGcmSealer({keyProvider:{getEncryptionKey:()=>new Uint8Array(32).fill(11)}});
   await db.prepare(`INSERT INTO inbound_events
     (event_id,channel,provider_message_id,provider_event_type,provider_status,owner_user_id,conversation_id,payload_id,provider_timestamp,received_at,processing_status)
-    VALUES(?,'whatsapp',?,'incomingMessageReceived',NULL,'user-2','stale-conversation','stale-inbound-payload',1798192800,?,'RECEIVED_PENDING_INTERPRETATION')`)
+    VALUES(?,'whatsapp',?,'incomingMessageReceived',NULL,'user-1','interpretation-conversation','interpretation-inbound-payload',1798192800,?,'RECEIVED_PENDING_INTERPRETATION')`)
     .bind("commit-failure-event","provider-commit-failure",now).run();
   let id=0;
   const ids={next:()=> "commit-failure-id-"+(++id)};
@@ -397,7 +397,7 @@ test("D1 rolls back job, sealed payload and interpretation when the usage commit
   const candidate=await jobs.findNextPending();
   const job=await jobs.claim({jobId:candidate.job_id,generation:0,reservationId:"commit-fails",fencingToken:"commit-fence"});
   const result={kind:"informational",confidence:"low"};
-  const payload=await sealer.seal({ownerUserId:"user-2",payloadId:"commit-failure-result",purpose:"interpretation-result",
+  const payload=await sealer.seal({ownerUserId:"user-1",payloadId:"commit-failure-result",purpose:"interpretation-result",
     plaintext:JSON.stringify({v:1,kind:"informational",language:"en",summary:"rollback",capability_id:null,clarification:null,confidence:"low",flags:[]}),keyId:"seal-1"});
   await db.prepare(`CREATE TRIGGER fail_usage_commit BEFORE INSERT ON usage_commits
     WHEN NEW.reservation_id='commit-fails'
