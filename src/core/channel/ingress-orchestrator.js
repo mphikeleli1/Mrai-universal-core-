@@ -12,7 +12,7 @@ export function createChannelIngress({
     routeRepository: ["findActiveByLookupHashes"],
     conversationRepository: ["findOrCreateActive"],
     payloadSealer: ["seal"],
-    inboundRepository: ["insertMessage","insertStatus"]
+    inboundRepository: ["insertMessage","insertStatus","countRecentMessages"]
   })) {
     const target = ({ channelPort, hmac, routeRepository, conversationRepository, payloadSealer, inboundRepository })[name];
     if (!target || methods.some(method => typeof target[method] !== "function")) throw new TypeError("Incomplete " + name);
@@ -37,16 +37,22 @@ export function createChannelIngress({
       const lookupHashes = await Promise.all(lookupKeyIds.map(async keyId => ({ keyId, lookupHash: await hmac.digest(keyId, senderNumber) })));
       const route = await routeRepository.findActiveByLookupHashes(lookupHashes);
       if (!route || route.status !== "active") return Object.freeze({ status: "not_allowlisted" });
-      const normalized = normalizeChannelMessage(event);
+      const receivedAt = clock.now();
       const conversation = await conversationRepository.findOrCreateActive({
-        ownerUserId: route.ownerUserId, channel: "whatsapp", conversationId: idGenerator.next(), at: clock.now()
+        ownerUserId: route.ownerUserId, channel: "whatsapp", conversationId: idGenerator.next(), at: receivedAt
       });
+      const windowStart = new Date(Date.parse(receivedAt) - 60_000).toISOString();
+      const recentMessageCount = await inboundRepository.countRecentMessages({
+        conversationId: conversation.conversationId, since: windowStart
+      });
+      if (recentMessageCount >= 30) return Object.freeze({ status: "rate_limited" });
+
+      const normalized = normalizeChannelMessage(event);
       const payloadId = idGenerator.next();
       const sealed = await payloadSealer.seal({
         ownerUserId: route.ownerUserId, payloadId, purpose: "whatsapp-inbound",
         plaintext: JSON.stringify(normalized), keyId: activeSealKeyId
       });
-      const receivedAt = clock.now();
       const canonical = inboundEventContract({
         eventId: idGenerator.next(), channel: "whatsapp", provider: "GREEN_API",
         providerMessageId: event.providerMessageId, eventType: "incomingMessageReceived",
