@@ -20,10 +20,8 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Generate complete lockfile
-        run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
       - name: Install exact locked dependencies
-        run: npm ci --ignore-scripts --no-audit --no-fund
+        run: npm ci
       - name: Run core checks
         run: npm run check
       - name: Run isolated local D1 tests
