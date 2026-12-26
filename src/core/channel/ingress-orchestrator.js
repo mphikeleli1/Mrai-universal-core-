@@ -4,12 +4,12 @@ import { inboundDedupeKey } from "./dedupe-policy.js";
 
 export function createChannelIngress({
   channelPort, hmac, routeRepository, conversationRepository, payloadSealer,
-  inboundRepository, clock, idGenerator, lookupKeyId, acknowledgementEnabled = false
+  inboundRepository, clock, idGenerator, lookupKeyIds, activeSealKeyId, acknowledgementEnabled = false
 }) {
   for (const [name, methods] of Object.entries({
     channelPort: ["parseInbound"],
     hmac: ["digest"],
-    routeRepository: ["findActiveByLookupHash"],
+    routeRepository: ["findActiveByLookupHashes"],
     conversationRepository: ["findOrCreateActive"],
     payloadSealer: ["seal"],
     inboundRepository: ["insertMessage","insertStatus"]
@@ -17,7 +17,7 @@ export function createChannelIngress({
     const target = ({ channelPort, hmac, routeRepository, conversationRepository, payloadSealer, inboundRepository })[name];
     if (!target || methods.some(method => typeof target[method] !== "function")) throw new TypeError("Incomplete " + name);
   }
-  if (typeof clock?.now !== "function" || typeof idGenerator?.next !== "function" || typeof lookupKeyId !== "string" || !lookupKeyId) throw new TypeError("Clock, ID generator and lookup key ID are required");
+  if (typeof clock?.now !== "function" || typeof idGenerator?.next !== "function" || !Array.isArray(lookupKeyIds) || lookupKeyIds.length < 1 || lookupKeyIds.length > 3 || lookupKeyIds.some(id => typeof id !== "string" || !/^[a-z0-9][a-z0-9-]{2,31}$/.test(id)) || new Set(lookupKeyIds).size !== lookupKeyIds.length || typeof activeSealKeyId !== "string" || !/^[a-z0-9][a-z0-9-]{2,31}$/.test(activeSealKeyId)) throw new TypeError("Clock, ID generator, configured HMAC key IDs and active seal key ID are required");
 
   return Object.freeze({
     async receive(body) {
@@ -34,8 +34,8 @@ export function createChannelIngress({
       }
 
       const senderNumber = event.senderChatId.replace(/@c\.us$/, "");
-      const lookupHash = await hmac.digest(lookupKeyId, senderNumber);
-      const route = await routeRepository.findActiveByLookupHash(lookupHash);
+      const lookupHashes = await Promise.all(lookupKeyIds.map(async keyId => ({ keyId, lookupHash: await hmac.digest(keyId, senderNumber) })));
+      const route = await routeRepository.findActiveByLookupHashes(lookupHashes);
       if (!route || route.status !== "active") return Object.freeze({ status: "not_allowlisted" });
       const normalized = normalizeChannelMessage(event);
       const conversation = await conversationRepository.findOrCreateActive({
@@ -44,7 +44,7 @@ export function createChannelIngress({
       const payloadId = idGenerator.next();
       const sealed = await payloadSealer.seal({
         ownerUserId: route.ownerUserId, payloadId, purpose: "whatsapp-inbound",
-        plaintext: JSON.stringify(normalized), keyId: route.payloadKeyId
+        plaintext: JSON.stringify(normalized), keyId: activeSealKeyId
       });
       const receivedAt = clock.now();
       const canonical = inboundEventContract({
