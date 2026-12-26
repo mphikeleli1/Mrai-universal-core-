@@ -4,6 +4,21 @@ function isUniqueConflict(error) {
 
 export function createD1ChannelInboundRepository(db) {
   return Object.freeze({
+    async countRecentMessages({ conversationId, since }) {
+      if (typeof conversationId !== "string" || !conversationId ||
+          typeof since !== "string" || !Number.isFinite(Date.parse(since))) {
+        throw new TypeError("Conversation ID and valid rate-limit window are required");
+      }
+      const row = await db.prepare(`
+        SELECT COUNT(*) AS message_count
+        FROM inbound_events
+        WHERE conversation_id = ?
+          AND provider_event_type = 'incomingMessageReceived'
+          AND received_at > ?
+      `).bind(conversationId, since).first();
+      return Number(row?.message_count ?? 0);
+    },
+
     async insertMessage({ event, dedupeKey, sealed }) {
       try {
         const results = await db.batch([
