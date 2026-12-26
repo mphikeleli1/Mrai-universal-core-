@@ -63,7 +63,7 @@ export function createD1ChannelOutboxRepository(db) {
       const row = await db.prepare(`
         SELECT o.outbound_message_id, o.conversation_id, o.owner_user_id, o.payload_id,
                o.delivery_class, o.status, o.idempotency_key, o.fencing_token,
-               p.key_id, p.algorithm, p.nonce_b64, p.ciphertext_b64, p.auth_tag_b64
+               p.purpose, p.key_id, p.algorithm, p.nonce_b64, p.ciphertext_b64, p.auth_tag_b64
         FROM outbound_messages o
         JOIN protected_payloads p ON p.payload_id = o.payload_id AND p.owner_user_id = o.owner_user_id
         WHERE o.outbound_message_id = ? AND o.owner_user_id = ?
@@ -77,7 +77,7 @@ export function createD1ChannelOutboxRepository(db) {
         idempotencyKey: row.idempotency_key, fencingToken: row.fencing_token,
         sealed: {
           payloadId: row.payload_id, ownerUserId: row.owner_user_id,
-          purpose: "whatsapp-outbound", keyId: row.key_id, algorithm: row.algorithm,
+          purpose: row.purpose, keyId: row.key_id, algorithm: row.algorithm,
           nonceB64: row.nonce_b64, ciphertextB64: row.ciphertext_b64, authTagB64: row.auth_tag_b64
         }
       });
