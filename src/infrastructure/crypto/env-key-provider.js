@@ -11,14 +11,14 @@ function decodeBase64Url(value) {
   return bytes;
 }
 
-function parseKeyMap(serialized) {
+function parseKeyMap(serialized, maximumKeys = 3) {
   if (typeof serialized !== "string" || !serialized) throw new TypeError("Cryptographic key configuration is missing");
   let parsed;
   try { parsed = JSON.parse(serialized); } catch { throw new TypeError("Cryptographic key configuration is invalid"); }
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed) ||
       Object.getPrototypeOf(parsed) !== Object.prototype) throw new TypeError("Cryptographic key map must be an object");
   const entries = Object.entries(parsed);
-  if (!entries.length || entries.length > 3) throw new TypeError("Each key map must contain one to three keys");
+  if (!entries.length || entries.length > maximumKeys) throw new TypeError("Cryptographic key map has an invalid number of keys");
   const result = new Map();
   for (const [keyId, encoded] of entries) {
     if (!/^[a-z0-9][a-z0-9-]{2,31}$/.test(keyId)) throw new TypeError("Invalid cryptographic key ID");
@@ -31,7 +31,7 @@ export function createEnvKeyProvider(env) {
   if (!env || typeof env !== "object") throw new TypeError("Worker environment is required");
   let sealKeys;
   let hmacKeys;
-  function loadSealKeys() { if (!sealKeys) sealKeys = parseKeyMap(env.MRAI_SEAL_KEYS); return sealKeys; }
+  function loadSealKeys() { if (!sealKeys) sealKeys = parseKeyMap(env.MRAI_SEAL_KEYS, 100); return sealKeys; }
   function loadHmacKeys() { if (!hmacKeys) hmacKeys = parseKeyMap(env.MRAI_HMAC_KEYS); return hmacKeys; }
   function get(map, keyId, label) {
     const key = map.get(keyId);
