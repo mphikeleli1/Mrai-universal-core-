@@ -124,7 +124,9 @@ export function createGreenApiChannelPort({ config, fetchImpl = fetch, cryptoImp
       let url;
       try {
         const base = new URL(apiUrl);
-        if (base.protocol !== "https:" || base.username || base.password) return Object.freeze({ outcome: "rejected", reason: "INVALID_PROVIDER_URL" });
+        const hostname = base.hostname.toLowerCase();
+        const isIpLiteral = hostname.startsWith("[") || /^\\d{1,3}(?:\\.\\d{1,3}){3}$/.test(hostname);
+        if (base.protocol !== "https:" || base.username || base.password || isIpLiteral || hostname === "localhost" || hostname.endsWith(".localhost")) return Object.freeze({ outcome: "unknown", reason: "INVALID_PROVIDER_URL" });
         url = new URL(`/waInstance${encodeURIComponent(instanceId)}/sendMessage/${encodeURIComponent(apiToken)}`, base);
       } catch {
         return Object.freeze({ outcome: "rejected", reason: "INVALID_PROVIDER_URL" });
