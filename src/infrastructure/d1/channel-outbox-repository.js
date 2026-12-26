@@ -20,7 +20,7 @@ export function createD1ChannelOutboxRepository(db) {
       return Object.freeze({ queued: true, outboundMessageId: message.outboundMessageId });
     },
 
-    async claimPending({ leaseExpiresAt, fencingToken }) {
+    async claimPending({ now, leaseExpiresAt, fencingToken }) {
       return await db.prepare(`
         UPDATE outbound_messages
         SET status = 'SENDING', lease_expires_at = ?, fencing_token = ?,
@@ -32,7 +32,7 @@ export function createD1ChannelOutboxRepository(db) {
         RETURNING outbound_message_id, conversation_id, owner_user_id, payload_id,
                   delivery_class, status, idempotency_key, lease_expires_at,
                   fencing_token, attempt_count, version
-      `).bind(leaseExpiresAt, fencingToken, leaseExpiresAt).first();
+      `).bind(leaseExpiresAt, fencingToken, now).first();
     },
 
     async getClaimedPayload({ outboundMessageId, ownerUserId, fencingToken }) {
@@ -61,6 +61,9 @@ export function createD1ChannelOutboxRepository(db) {
 
     async settle({ outboundMessageId, fencingToken, attemptId, outcome, providerMessageId, attemptedAt }) {
       if (!["accepted","rejected","unknown"].includes(outcome)) throw new TypeError("Invalid provider outcome");
+      if (outcome === "accepted" && (typeof providerMessageId !== "string" || !providerMessageId)) {
+        throw new TypeError("Accepted provider outcome requires a provider message ID");
+      }
       const nextStatus = outcome === "accepted" ? "SENT_ACCEPTED" : outcome === "rejected" ? "FAILED_FINAL" : "UNKNOWN";
       const results = await db.batch([
         db.prepare(`INSERT INTO outbound_attempts
