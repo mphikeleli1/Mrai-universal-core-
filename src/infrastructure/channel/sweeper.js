@@ -19,7 +19,7 @@ export function createChannelSweeper({
   return Object.freeze({
     async run() {
       const now = clock.now();
-      const expired = await outboxRepository.markExpiredSendingUnknown(now);
+      const expired = await outboxRepository.markExpiredSendingUnknown(now, idGenerator);
       const reconciledStatuses = await inboundRepository.reconcileUnmatchedStatuses({
         limit: 10, matchedAt: now, idGenerator
       });
