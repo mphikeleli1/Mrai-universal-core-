@@ -74,7 +74,7 @@ export function createD1UsageGate({
   function releaseBranch(reservation,kind,at) {
     const id=reservation.reservationId;
     const branch=kind==="SAFE"
-      ? "j.status='PENDING' AND j.generation=r.generation AND j.current_reservation_id IS NULL"
+      ? "(j.status='PENDING' OR j.status='FAILED_FINAL') AND j.generation=r.generation AND j.current_reservation_id IS NULL"
       : kind==="KNOWN"
         ? "j.status IN ('FAILED_FINAL','DONE') AND j.generation=r.generation AND j.current_reservation_id=r.reservation_id"
         : "((j.status='RUNNING' AND j.current_reservation_id=r.reservation_id AND j.lease_expires_at<=?) OR j.generation>r.generation)";
@@ -305,7 +305,7 @@ export function createD1UsageGate({
       const candidates=await db.prepare(`SELECT r.reservation_id FROM usage_reservations r
         JOIN interpretation_jobs j ON j.job_id=r.job_id
         WHERE r.status='HELD' AND r.created_at<=? AND
-          (j.status='PENDING' OR (j.status='RUNNING' AND j.lease_expires_at<=?) OR j.generation>r.generation)
+          (j.status IN ('PENDING','FAILED_FINAL') AND j.current_reservation_id IS NULL OR (j.status='RUNNING' AND j.lease_expires_at<=?) OR j.generation>r.generation)
         ORDER BY r.created_at LIMIT 100`).bind(stale,at).all();
       let expired=0;
       for(const row of candidates.results||[]) {
