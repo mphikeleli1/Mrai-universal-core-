@@ -17,7 +17,7 @@ export const unmeteredGate = Object.freeze({
 export function selectUsageGate({ configuredGate, appEnv, enforcement }) {
   if (enforcement !== "enforce" && enforcement !== "off") return denyAllGate;
   if (configuredGate && isUsageGate(configuredGate)) return configuredGate;
-  if (enforcement === "off" && appEnv === "development") return unmeteredGate;
+  if (enforcement === "off" && (appEnv === "development" || appEnv === "test")) return unmeteredGate;
   return denyAllGate;
 }
 
