@@ -4,7 +4,7 @@ import { inboundDedupeKey } from "./dedupe-policy.js";
 
 export function createChannelIngress({
   channelPort, hmac, routeRepository, conversationRepository, payloadSealer,
-  inboundRepository, payloadRepository, clock, idGenerator, acknowledgementEnabled = false
+  inboundRepository, clock, idGenerator, lookupKeyId, acknowledgementEnabled = false
 }) {
   for (const [name, methods] of Object.entries({
     channelPort: ["parseInbound"],
@@ -12,13 +12,12 @@ export function createChannelIngress({
     routeRepository: ["findActiveByLookupHash"],
     conversationRepository: ["findOrCreateActive"],
     payloadSealer: ["seal"],
-    inboundRepository: ["insertMessage","insertStatus"],
-    payloadRepository: ["insert"]
+    inboundRepository: ["insertMessage","insertStatus"]
   })) {
     const target = ({ channelPort, hmac, routeRepository, conversationRepository, payloadSealer, inboundRepository, payloadRepository })[name];
     if (!target || methods.some(method => typeof target[method] !== "function")) throw new TypeError("Incomplete " + name);
   }
-  if (typeof clock?.now !== "function" || typeof idGenerator?.next !== "function") throw new TypeError("Clock and ID generator are required");
+  if (typeof clock?.now !== "function" || typeof idGenerator?.next !== "function" || typeof lookupKeyId !== "string" || !lookupKeyId) throw new TypeError("Clock, ID generator and lookup key ID are required");
 
   return Object.freeze({
     async receive(body) {
@@ -34,7 +33,7 @@ export function createChannelIngress({
         return Object.freeze({ status: "status_recorded" });
       }
 
-      const lookupHash = await hmac.digest("channel-route-v1", event.senderChatId);
+      const lookupHash = await hmac.digest(lookupKeyId, event.senderChatId);
       const route = await routeRepository.findActiveByLookupHash(lookupHash);
       if (!route || route.status !== "active") return Object.freeze({ status: "not_allowlisted" });
       const normalized = normalizeChannelMessage(event);
@@ -56,7 +55,6 @@ export function createChannelIngress({
       });
       const inserted = await inboundRepository.insertMessage({ event: canonical, dedupeKey: inboundDedupeKey(event), sealed });
       if (!inserted.inserted) return Object.freeze({ status: "duplicate" });
-      await payloadRepository.insert(sealed, receivedAt);
       return Object.freeze({
         status: "received",
         ownerUserId: route.ownerUserId,
