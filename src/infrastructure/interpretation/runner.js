@@ -1,0 +1,156 @@
+import { measureInput } from "../../core/interpretation/input-measure.js";
+import { validateInterpretation } from "../../core/interpretation/output-schema.js";
+import { nextAttempt, ATTEMPT_SEQUENCE } from "../../core/interpretation/attempt-policy.js";
+import { PROMPT_VERSION, PROMPT_SHA256, buildPrompt } from "../../core/interpretation/prompts/v1.js";
+import { isInterpreterPort, isUsageGate } from "../../core/ports/interpretation.js";
+
+export const LOCAL_UNSUPPORTED_RESULT = Object.freeze({
+  v:1,kind:"unsupported",language:"und",summary:"Unsupported content type",
+  capability_id:null,clarification:null,confidence:"high",flags:Object.freeze([])
+});
+
+function reasonForValidation(reason) {
+  return ["UNKNOWN_CAPABILITY","PROPOSE_WITHOUT_CAPABILITY","CLARIFY_WITHOUT_QUESTION"].includes(reason) ? reason : "SCHEMA_INVALID";
+}
+function parseRaw(raw) {
+  if (typeof raw !== "string" || !raw.trim()) return { valid:false, reason:"SCHEMA_INVALID" };
+  let parsed;
+  try { parsed=JSON.parse(raw); } catch { return { valid:false, reason:"SCHEMA_INVALID" }; }
+  const checked=validateInterpretation(parsed);
+  return checked.valid ? checked : { valid:false, reason:reasonForValidation(checked.reason) };
+}
+function timeoutCall(promise, ms) {
+  return new Promise((resolve,reject)=>{
+    const timer=setTimeout(()=>resolve({outcome:"error",reason:"TIMEOUT"}),ms);
+    Promise.resolve(promise).then(value=>{clearTimeout(timer);resolve(value);},error=>{clearTimeout(timer);reject(error);});
+  });
+}
+
+export function createInterpretationRunner({
+  jobRepository, interpreterPort, usageGate, payloadSealer, activeSealKeyId,
+  clock, idGenerator, appEnv="production", enforcement="enforce", enabled
+}) {
+  if (!jobRepository || typeof jobRepository.findNextPending!=="function" ||
+      typeof jobRepository.claim!=="function" || typeof jobRepository.loadInbound!=="function" ||
+      typeof jobRepository.complete!=="function" || typeof jobRepository.failFinal!=="function") {
+    throw new TypeError("Interpretation job repository is incomplete");
+  }
+  if (!payloadSealer || typeof payloadSealer.open!=="function" || typeof payloadSealer.seal!=="function" ||
+      typeof clock?.now!=="function" || typeof idGenerator?.next!=="function" ||
+      typeof activeSealKeyId!=="string" || !activeSealKeyId) throw new TypeError("Sealer, key ID, clock and ID generator are required");
+  return Object.freeze({
+    async runOne() {
+      if (enabled !== "on") return Object.freeze({status:"disabled",reason:"DISABLED"});
+      const candidate=await jobRepository.findNextPending();
+      if (!candidate) return Object.freeze({status:"empty"});
+      if (!isUsageGate(usageGate)) return Object.freeze({status:"denied",reason:"GATE_DENIED"});
+      let reservation;
+      try {
+        reservation=await usageGate.reserve({
+          jobId:candidate.job_id,generation:candidate.generation,
+          idempotencyKey:"interp:"+candidate.job_id+":"+candidate.generation,
+          ownerUserId:candidate.owner_user_id
+        });
+      } catch {
+        return Object.freeze({status:"denied",reason:"GATE_DENIED"});
+      }
+      if (!reservation || reservation.allowed !== true || typeof reservation.reservationId!=="string") {
+        return Object.freeze({status:"denied",reason:"GATE_DENIED"});
+      }
+      const fencingToken=idGenerator.next();
+      const job=await jobRepository.claim({
+        jobId:candidate.job_id,generation:candidate.generation,
+        reservationId:reservation.reservationId,fencingToken
+      });
+      if (!job) {
+        try {
+          const release=usageGate.prepareRelease(reservation);
+          if (Array.isArray(release) && release.length) await jobRepository.db?.batch?.(release);
+        } catch {}
+        return Object.freeze({status:"claim_lost"});
+      }
+
+      let inbound;
+      try { inbound=await jobRepository.loadInbound(job.job_id); }
+      catch { return await jobRepository.failFinal({job,reason:"PAYLOAD_INVALID",reservation,gate:usageGate}); }
+      if (!inbound || inbound.payload_owner!==job.owner_user_id || inbound.purpose!=="whatsapp-inbound") {
+        return await jobRepository.failFinal({job,reason:"PAYLOAD_INVALID",reservation,gate:usageGate});
+      }
+      let body;
+      try {
+        body=JSON.parse(await payloadSealer.open({
+          payloadId:inbound.payload_id,ownerUserId:inbound.payload_owner,purpose:inbound.purpose,
+          keyId:inbound.key_id,algorithm:inbound.algorithm,nonceB64:inbound.nonce_b64,
+          ciphertextB64:inbound.ciphertext_b64,authTagB64:inbound.auth_tag_b64
+        }));
+      } catch {
+        return await jobRepository.failFinal({job,reason:"PAYLOAD_INVALID",reservation,gate:usageGate});
+      }
+
+      let result, localReason=null;
+      if (body?.type==="location" || body?.type==="unsupported") {
+        result=LOCAL_UNSUPPORTED_RESULT;
+        localReason=body.type==="location" ? "LOCATION_NOT_INTERPRETED" : "UNSUPPORTED_CONTENT_TYPE";
+        await jobRepository.appendAttempt({
+          attemptId:idGenerator.next(),jobId:job.job_id,attemptNumber:1,fencingToken:job.fencing_token,
+          modelRole:"none",modelId:"none",promptVersion:PROMPT_VERSION,promptSha256:PROMPT_SHA256,
+          outcome:"local",reasonCode:localReason,attemptedAt:clock.now()
+        });
+      } else if (body?.type==="text" && typeof body.text==="string") {
+        const measured=measureInput(body.text);
+        if (!measured.ok) return await jobRepository.failFinal({job,reason:measured.reason,reservation,gate:usageGate});
+        if (!isInterpreterPort(interpreterPort)) return await jobRepository.failFinal({job,reason:"PROVIDER_ERROR",reservation,gate:usageGate});
+        let completed=false;
+        for (let index=0;index<ATTEMPT_SEQUENCE.length;index++) {
+          const role=ATTEMPT_SEQUENCE[index];
+          let response;
+          try {
+            response=await timeoutCall(interpreterPort.interpret({
+              prompt:buildPrompt(measured.text),modelRole:role,maxOutputTokens:400,timeoutMs:20000
+            }),20000);
+          } catch { response={outcome:"error",reason:"TRANSPORT"}; }
+          let validation=null, attemptOutcome, reasonCode=null;
+          if (response?.outcome==="ok") {
+            validation=parseRaw(response.raw);
+            if (validation.valid) { attemptOutcome="valid"; result=validation.value; }
+            else { attemptOutcome="invalid"; reasonCode=validation.reason; }
+          } else {
+            const reason=response?.reason;
+            attemptOutcome=({TIMEOUT:"timeout",TRANSPORT:"transport",PROVIDER_5XX:"provider_5xx",PROVIDER_4XX:"provider_4xx",EMPTY:"empty"})[reason] || "transport";
+            reasonCode=reason==="TIMEOUT" ? "PROVIDER_TIMEOUT" : reason==="PROVIDER_4XX" ? "PROVIDER_ERROR" : reason==="EMPTY" ? "SCHEMA_INVALID" : "PROVIDER_ERROR";
+          }
+          await jobRepository.appendAttempt({
+            attemptId:idGenerator.next(),jobId:job.job_id,attemptNumber:index+1,
+            fencingToken:job.fencing_token,modelRole:role,modelId:String(interpreterPort.modelId || "fake"),
+            promptVersion:PROMPT_VERSION,promptSha256:PROMPT_SHA256,outcome:attemptOutcome,
+            reasonCode,attemptedAt:clock.now()
+          });
+          const decision=nextAttempt({
+            outcome:attemptOutcome==="valid" ? "valid" : "error",
+            reason:validation?.valid ? null : (validation?.reason || response?.reason),
+            attemptIndex:index
+          });
+          if (decision.action==="done") { completed=true; break; }
+          if (decision.action==="fail") return await jobRepository.failFinal({
+            job,reason:decision.reason,reservation,gate:usageGate
+          });
+        }
+        if (!completed) return await jobRepository.failFinal({job,reason:"ATTEMPTS_EXHAUSTED",reservation,gate:usageGate});
+      } else {
+        return await jobRepository.failFinal({job,reason:"UNSUPPORTED_CONTENT_TYPE",reservation,gate:usageGate});
+      }
+
+      const payloadId=idGenerator.next();
+      let sealed;
+      try {
+        sealed=await payloadSealer.seal({
+          ownerUserId:job.owner_user_id,payloadId,purpose:"interpretation-result",
+          plaintext:JSON.stringify(result),keyId:activeSealKeyId
+        });
+      } catch { return await jobRepository.failFinal({job,reason:"PAYLOAD_INVALID",reservation,gate:usageGate}); }
+      return await jobRepository.complete({
+        job,interpretationId:idGenerator.next(),payload:sealed,result,reservation,gate:usageGate
+      });
+    }
+  });
+}
