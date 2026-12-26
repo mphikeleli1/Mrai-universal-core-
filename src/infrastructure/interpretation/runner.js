@@ -4,6 +4,7 @@ import { nextAttempt, ATTEMPT_SEQUENCE } from "../../core/interpretation/attempt
 import { PROMPT_VERSION, PROMPT_SHA256, buildPrompt } from "../../core/interpretation/prompts/v1.js";
 import { PROMPT_VERSION as PROMPT_V2_VERSION, PROMPT_SHA256 as PROMPT_V2_SHA256, buildPromptV2 } from "../../core/interpretation/prompts/v2.js";
 import { isInterpreterPort, isUsageGate } from "../../core/ports/interpretation.js";
+import { CAPABILITY_REGISTRY } from "../../core/capabilities/registry.js";
 
 export const LOCAL_UNSUPPORTED_RESULT = Object.freeze({
   v:1,kind:"unsupported",language:"und",summary:"Unsupported content type",
@@ -12,11 +13,11 @@ export const LOCAL_UNSUPPORTED_RESULT = Object.freeze({
 function reasonForValidation(reason) {
   return ["UNKNOWN_CAPABILITY","PROPOSE_WITHOUT_CAPABILITY","CLARIFY_WITHOUT_QUESTION"].includes(reason) ? reason : "SCHEMA_INVALID";
 }
-function parseRaw(raw) {
+function parseRaw(raw, registry) {
   if (typeof raw !== "string" || !raw.trim()) return { valid:false, reason:"SCHEMA_INVALID" };
   let parsed;
   try { parsed=JSON.parse(raw); } catch { return { valid:false, reason:"SCHEMA_INVALID" }; }
-  const checked=validateInterpretation(parsed);
+  const checked=validateInterpretation(parsed,{registry});
   return checked.valid ? checked : { valid:false, reason:reasonForValidation(checked.reason) };
 }
 function timeoutCall(promise, ms) {
@@ -28,7 +29,7 @@ function timeoutCall(promise, ms) {
 
 export function createInterpretationRunner({
   jobRepository, interpreterPort, usageGate, payloadSealer, activeSealKeyId,
-  clock, idGenerator, contextProvider=null, appEnv="production", enforcement="enforce", enabled
+  clock, idGenerator, contextProvider=null, capabilityRegistry=CAPABILITY_REGISTRY, appEnv="production", enforcement="enforce", enabled
 }) {
   if (!jobRepository || typeof jobRepository.findNextPending!=="function" ||
       typeof jobRepository.claim!=="function" || typeof jobRepository.loadInbound!=="function" ||
@@ -117,7 +118,7 @@ export function createInterpretationRunner({
           } catch { response={outcome:"error",reason:"TRANSPORT"}; }
           let validation=null, attemptOutcome, reasonCode=null;
           if (response?.outcome==="ok") {
-            validation=parseRaw(response.raw);
+            validation=parseRaw(response.raw,capabilityRegistry);
             if (validation.valid) { attemptOutcome="valid"; result=validation.value; }
             else { attemptOutcome="invalid"; reasonCode=validation.reason; }
           } else {
@@ -144,7 +145,7 @@ export function createInterpretationRunner({
       } else {
         return await jobRepository.failFinal({job,reason:"UNSUPPORTED_CONTENT_TYPE",reservation,gate:usageGate,operationType});
       }
-      const checked=validateInterpretation(result);
+      const checked=validateInterpretation(result,{registry:capabilityRegistry});
       if (!checked.valid) return await jobRepository.failFinal({job,reason:checked.reason,reservation,gate:usageGate,operationType});
       const payloadId=idGenerator.next();
       let sealed;
