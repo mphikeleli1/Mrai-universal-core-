@@ -97,14 +97,41 @@ export function createD1ChannelOutboxRepository(db) {
       return Object.freeze({ applied: attemptChanges === 1 && messageChanges === 1, status: nextStatus });
     },
 
-    async markExpiredSendingUnknown(now) {
-      const result = await db.prepare(`
-        UPDATE outbound_messages
-        SET status = 'UNKNOWN', lease_expires_at = NULL, fencing_token = NULL,
-            updated_at = ?, version = version + 1
+    async markExpiredSendingUnknown(now, idGenerator) {
+      if (typeof now !== "string" || !Number.isFinite(Date.parse(now)) ||
+          typeof idGenerator?.next !== "function") throw new TypeError("Valid expiry time and ID generator are required");
+      const rows = await db.prepare(`
+        SELECT outbound_message_id, attempt_count, fencing_token
+        FROM outbound_messages
         WHERE status = 'SENDING' AND lease_expires_at <= ?
-      `).bind(now, now).run();
-      return result?.meta?.changes ?? 0;
+        ORDER BY lease_expires_at, outbound_message_id
+      `).bind(now).all();
+      const expired = rows.results || [];
+      if (!expired.length) return 0;
+      const statements = [];
+      for (const row of expired) {
+        statements.push(db.prepare(`
+          INSERT INTO outbound_attempts
+            (attempt_id,outbound_message_id,attempt_number,fencing_token,outcome,provider_message_id,attempted_at)
+          SELECT ?, outbound_message_id, attempt_count, fencing_token, 'unknown', NULL, ?
+          FROM outbound_messages
+          WHERE outbound_message_id = ? AND status = 'SENDING'
+            AND fencing_token = ? AND lease_expires_at <= ?
+        `).bind(idGenerator.next(), now, row.outbound_message_id, row.fencing_token, now));
+        statements.push(db.prepare(`
+          UPDATE outbound_messages
+          SET status = 'UNKNOWN', lease_expires_at = NULL, fencing_token = NULL,
+              updated_at = ?, version = version + 1
+          WHERE outbound_message_id = ? AND status = 'SENDING'
+            AND fencing_token = ? AND lease_expires_at <= ?
+        `).bind(now, row.outbound_message_id, row.fencing_token, now));
+      }
+      const results = await db.batch(statements);
+      let updated = 0;
+      for (let index = 1; index < results.length; index += 2) {
+        updated += results[index]?.meta?.changes ?? 0;
+      }
+      return updated;
     },
 
     async findByProviderMessageId(providerMessageId) {
