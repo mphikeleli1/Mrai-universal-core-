@@ -24,12 +24,20 @@ export function createChannelIngress({
       const event = channelPort.parseInbound(body);
       if (!event) return Object.freeze({ status: "ignored" });
       if (event.kind === "status") {
+        const receivedAt = clock.now();
+        const canonical = inboundEventContract({
+          eventId: idGenerator.next(), channel: "whatsapp", provider: "GREEN_API",
+          providerMessageId: event.providerMessageId, eventType: "outgoingMessageStatus",
+          providerStatus: event.providerStatus, ownerUserId: null,
+          conversationId: null, payloadId: null,
+          providerTimestamp: event.providerTimestamp, receivedAt
+        });
         const evidence = {
           evidenceId: idGenerator.next(), channel: "whatsapp",
           providerMessageId: event.providerMessageId, providerStatus: event.providerStatus,
-          receivedAt: clock.now()
+          receivedAt
         };
-        await inboundRepository.insertStatus({ event, evidence });
+        await inboundRepository.insertStatus({ event: canonical, evidence });
         return Object.freeze({ status: "status_recorded" });
       }
 
