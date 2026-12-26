@@ -683,10 +683,14 @@ test("24-hour clarification expiry uses the Batch A transition and hash chain; r
   await ensureIdentity(owner);
   const taskId="intake-expiry-task";
   await seedTask(taskId,owner);
+  const initialEvent={eventId:"intake-expiry-start",taskId,eventType:"TASK_CLARIFYING",
+    occurredAt:"2026-12-25T10:00:01.000Z",actor:"system",
+    payload:{interpretationId:"prior-interpretation"},previousHash:null};
+  const initialHash=await sha256Hex(initialEvent);
   await repository.transition({
     taskId,ownerUserId:owner,expectedVersion:1,expectedHeadHash:null,from:"RECEIVED",to:"CLARIFYING",
-    transitionId:"intake-expiry-start",occurredAt:"2026-12-25T10:00:01.000Z",actor:"system",
-    payload:{interpretationId:"prior-interpretation"},nextHeadHash:"hash-intake-expiry-start",planHash:null
+    transitionId:initialEvent.eventId,occurredAt:initialEvent.occurredAt,actor:initialEvent.actor,
+    payload:initialEvent.payload,nextHeadHash:initialHash,planHash:null
   });
   // Keep other test fixtures out of this global sweeper run; only this task is expired.
   await db.prepare("UPDATE core_tasks SET updated_at=? WHERE lifecycle_status='CLARIFYING' AND task_id<>?")
