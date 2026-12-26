@@ -16,10 +16,10 @@ Use only capability IDs that are explicitly known to you. If no known capability
 function escaped(value) { return JSON.stringify(value).replace(/</gu,"\\u003c"); }
 export function buildPromptV2(text, context = null) {
   const block = context
-    ? "<untrusted_prior_context>\\n" + escaped({
+    ? `<untrusted_prior_context>\\n${escaped({
         open_question:context.openQuestion,
         original_request_summary:context.originalRequestSummary
-      }) + "\\n</untrusted_prior_context>"
+      })}\\n</untrusted_prior_context>`
     : "";
   return PROMPT_V2.replace("{{PRIOR_CONTEXT}}",block).replace("{{USER_TEXT}}",escaped(text));
 }

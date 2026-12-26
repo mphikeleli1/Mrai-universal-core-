@@ -9,7 +9,7 @@ export function createIntakeSweeper({db,handler,taskRepository,clock,idGenerator
       if (enabled!=="on") return Object.freeze({handled:0,expired:0,disabled:true});
       const now=clock.now();
       const cutoff=new Date(Date.parse(now)-86400000).toISOString();
-      const rows=await db.prepare(`SELECT task_id,owner_user_id,version,head_hash
+      const rows=await db.prepare(`SELECT task_id,owner_user_id,version,head_hash,plan_hash
         FROM core_tasks WHERE lifecycle_status='CLARIFYING' AND updated_at<=?
         ORDER BY updated_at,task_id LIMIT 10`).bind(cutoff).all();
       let expired=0;
@@ -23,7 +23,7 @@ export function createIntakeSweeper({db,handler,taskRepository,clock,idGenerator
           const result=await taskRepository.transition({
             taskId:row.task_id,ownerUserId:row.owner_user_id,expectedVersion:row.version,
             expectedHeadHash:row.head_hash??null,from:"CLARIFYING",to:"EXPIRED",
-            transitionId,occurredAt:now,actor:"system",payload,nextHeadHash,planHash:null
+            transitionId,occurredAt:now,actor:"system",payload,nextHeadHash,planHash:row.plan_hash??null
           });
           if(result.status==="applied"||result.status==="already_applied") expired++;
         } catch(error) {

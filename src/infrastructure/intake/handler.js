@@ -10,7 +10,7 @@ function unsafeClarification(text) {
   if (/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/iu.test(text)) return "EMAIL";
   if (/(?:\+?\d[\d\s().-]{6,}\d)/u.test(text)) return "PHONE";
   if (/\d{4,}/u.test(text)) return "DIGIT_RUN";
-  if (/\b(password|passcode|passphrase|pin|otp|one[- ]time code|verification code|cvv|cvc|card number|contrase(?:ña|na)|mot de passe|senha|wachtwoord|parola|пароль|密码|密碼|رمز|كلمة المرور)\b/iu.test(text)) return "CREDENTIAL_TERM";
+  if (/\b(password|passcode|passphrase|pin|otp|one[- ]time code|verification code|security code|cvv|cvc|card number|contrase(?:ña|na)|mot de passe|senha|wachtwoord|parola|пароль|密码|密碼|رمز|كلمة المرور|पासवर्ड|पासकोड|mật khẩu|รหัสผ่าน|비밀번호|암호|パスワード|暗証番号|كلمة السر)\b/iu.test(text)) return "CREDENTIAL_TERM";
   return null;
 }
 function safeClarification(text) {

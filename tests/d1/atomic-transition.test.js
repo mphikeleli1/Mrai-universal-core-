@@ -79,6 +79,14 @@ function transition({taskId,ownerUserId="user-1",from="RECEIVED",to="CLARIFYING"
     const current = await db.prepare("SELECT lifecycle_status,version FROM core_tasks WHERE task_id='race-task'").first();
     assert.equal((await transition({taskId:"race-task",from:"RECEIVED",to:current.lifecycle_status,transitionId:event.transition_id})).status,"already_applied");
     assert.equal(current.version,2);
+    if (current.lifecycle_status==="CLARIFYING") {
+      await repository.transition({
+        taskId:"race-task",ownerUserId:"user-1",expectedVersion:2,expectedHeadHash:"hash-"+event.transition_id,
+        from:"CLARIFYING",to:"READY_FOR_REVIEW",transitionId:"race-cleanup",
+        occurredAt:"2026-12-25T10:00:02.000Z",actor:"system",payload:{cleanup:true},
+        nextHeadHash:"hash-race-cleanup",planHash:null
+      });
+    }
   });
 
   test("D1 rejects illegal transition edges before writing", async () => {
