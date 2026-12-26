@@ -35,6 +35,25 @@ export function createD1ChannelRouteRepository(db) {
         }),
         status: row.status
       });
+    },
+
+    async getActiveAddressForOwner(ownerUserId) {
+      if (typeof ownerUserId !== "string" || !ownerUserId) throw new TypeError("Owner identity is required");
+      const row = await db.prepare(`
+        SELECT p.payload_id, p.owner_user_id, p.purpose, p.key_id, p.algorithm,
+               p.nonce_b64, p.ciphertext_b64, p.auth_tag_b64
+        FROM channel_routes r
+        JOIN protected_payloads p ON p.payload_id = r.address_payload_id
+          AND p.owner_user_id = r.owner_user_id
+        WHERE r.channel = 'whatsapp' AND r.owner_user_id = ? AND r.status = 'active'
+        LIMIT 1
+      `).bind(ownerUserId).first();
+      return row && Object.freeze({
+        payloadId: row.payload_id, ownerUserId: row.owner_user_id,
+        purpose: row.purpose, keyId: row.key_id, algorithm: row.algorithm,
+        nonceB64: row.nonce_b64, ciphertextB64: row.ciphertext_b64,
+        authTagB64: row.auth_tag_b64
+      });
     }
   });
 }
