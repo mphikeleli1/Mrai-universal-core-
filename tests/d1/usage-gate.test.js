@@ -321,12 +321,17 @@ test("usage configuration cannot be updated or deleted",async()=>{
 
 test("platform day and month ceilings deny combined worst-case reservations",async()=>{
   await seedCostConfig();
-  clockValue="2026-12-26T21:00:01.000Z";
+  clockValue="2026-12-26T21:00:02.000Z";
+  for(const role of ["primary","primary_retry","fallback"]) await db.prepare(`INSERT OR IGNORE INTO operation_cost_bounds
+    (op_type,model_role,max_input_tokens,max_output_tokens,input_price_micro_zar_per_mtok,
+     output_price_micro_zar_per_mtok,worst_case_cost_micro_zar,currency,effective_from)
+    VALUES('interpretation_text',?,21008,400,1,1,1,'ZAR',?)`).bind(role,now()).run();
+  clockValue="2026-12-26T21:00:03.000Z";
   await db.batch([
     db.prepare("INSERT INTO platform_limits(kind,limit_cost_micro_zar,currency,effective_from) VALUES('day',1,'ZAR',?)").bind(now()),
     db.prepare("INSERT INTO platform_limits(kind,limit_cost_micro_zar,currency,effective_from) VALUES('month',1,'ZAR',?)").bind(now())
   ]);
-  clockValue="2026-12-26T21:00:02.000Z";
+  clockValue="2026-12-26T21:00:04.000Z";
   await seedJob("platform-ceiling-owner","platform-ceiling-job");
   const result=await reserve("platform-ceiling-owner","platform-ceiling-job");
   assert.equal(result.allowed,false);
