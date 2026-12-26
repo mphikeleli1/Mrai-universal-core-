@@ -1,18 +1,39 @@
 export function createD1ChannelRouteRepository(db) {
   return Object.freeze({
-    async findActiveByLookupHash(lookupHash) {
+    async findActiveByLookupHashes(lookupHashes) {
+      if (!Array.isArray(lookupHashes) || lookupHashes.length < 1 || lookupHashes.length > 3) {
+        throw new TypeError("One to three HMAC lookup hashes are required");
+      }
+      const hashes = lookupHashes.map(item => {
+        if (!item || typeof item.lookupHash !== "string" || !item.lookupHash ||
+            typeof item.keyId !== "string" || !/^[a-z0-9][a-z0-9-]{2,31}$/.test(item.keyId)) {
+          throw new TypeError("Invalid HMAC lookup hash");
+        }
+        return item.lookupHash;
+      });
+      const placeholders = hashes.map(() => "?").join(",");
       const row = await db.prepare(`
         SELECT r.route_id, r.owner_user_id, r.lookup_hash, r.lookup_key_id,
-               p.key_id AS payload_key_id, r.status
+               p.payload_id AS address_payload_id, p.key_id AS payload_key_id,
+               p.purpose AS address_purpose, p.algorithm, p.nonce_b64,
+               p.ciphertext_b64, p.auth_tag_b64, r.status
         FROM channel_routes r
         JOIN protected_payloads p ON p.payload_id = r.address_payload_id
-        WHERE r.channel = 'whatsapp' AND r.lookup_hash = ? AND r.status = 'active'
+          AND p.owner_user_id = r.owner_user_id
+        WHERE r.channel = 'whatsapp' AND r.lookup_hash IN (${placeholders})
+          AND r.status = 'active'
         LIMIT 1
-      `).bind(lookupHash).first();
+      `).bind(...hashes).first();
       return row && Object.freeze({
         routeId: row.route_id, ownerUserId: row.owner_user_id,
         lookupHash: row.lookup_hash, lookupKeyId: row.lookup_key_id,
-        payloadKeyId: row.payload_key_id, status: row.status
+        addressPayload: Object.freeze({
+          payloadId: row.address_payload_id, ownerUserId: row.owner_user_id,
+          purpose: row.address_purpose, keyId: row.payload_key_id,
+          algorithm: row.algorithm, nonceB64: row.nonce_b64,
+          ciphertextB64: row.ciphertext_b64, authTagB64: row.auth_tag_b64
+        }),
+        status: row.status
       });
     }
   });
