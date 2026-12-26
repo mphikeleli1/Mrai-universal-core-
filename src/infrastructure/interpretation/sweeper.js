@@ -5,9 +5,9 @@ export function createInterpretationSweeper({ jobRepository, runner, usageGate, 
       typeof runner?.runOne!=="function") throw new TypeError("Interpretation sweeper dependencies are incomplete");
   return Object.freeze({
     async run() {
+      if (enabled!=="on") return Object.freeze({created:0,recovered:0,expired:0,processed:0,disabled:true});
       const recovered=await jobRepository.recoverExpiredRunning({gate:usageGate});
       const expired=await jobRepository.expireOldPending();
-      if (enabled!=="on") return Object.freeze({created:0,recovered,expired,processed:0,disabled:true});
       const created=await jobRepository.createRecentJobs({limit:10});
       let processed=0;
       for(let index=0;index<5;index++){
