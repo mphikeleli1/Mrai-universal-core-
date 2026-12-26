@@ -53,7 +53,7 @@ CREATE TABLE config_audit (
   actor TEXT NOT NULL,
   table_name TEXT NOT NULL,
   before_hash TEXT,
-  after_hash TEXT NOT NULL,
+  after_hash TEXT NOT NULL CHECK(length(after_hash)=64 AND after_hash NOT GLOB '*[^0-9a-f]*'),
   reason TEXT NOT NULL,
   effective_at TEXT NOT NULL
 );
@@ -155,6 +155,9 @@ CREATE TRIGGER platform_limits_no_delete BEFORE DELETE ON platform_limits BEGIN 
 CREATE TRIGGER config_audit_no_update BEFORE UPDATE ON config_audit BEGIN SELECT RAISE(ABORT,'configuration audit is append-only'); END;
 CREATE TRIGGER config_audit_no_delete BEFORE DELETE ON config_audit BEGIN SELECT RAISE(ABORT,'configuration audit is append-only'); END;
 CREATE TRIGGER usage_cost_reconciliations_no_update BEFORE UPDATE ON usage_cost_reconciliations BEGIN SELECT RAISE(ABORT,'cost reconciliation is append-only'); END;
+CREATE TRIGGER usage_cost_reconciliation_within_reservation BEFORE INSERT ON usage_cost_reconciliations
+WHEN NEW.reconciled_actual_micro_zar > (SELECT est_cost_micro_zar FROM usage_reservations WHERE reservation_id=NEW.reservation_id)
+BEGIN SELECT RAISE(ABORT,'reconciled cost exceeds reserved upper bound'); END;
 CREATE TRIGGER usage_cost_reconciliations_no_delete BEFORE DELETE ON usage_cost_reconciliations BEGIN SELECT RAISE(ABORT,'cost reconciliation is append-only'); END;
 CREATE TRIGGER usage_ledger_no_update BEFORE UPDATE ON usage_ledger BEGIN SELECT RAISE(ABORT,'usage ledger is append-only'); END;
 CREATE TRIGGER usage_ledger_retention_delete BEFORE DELETE ON usage_ledger
