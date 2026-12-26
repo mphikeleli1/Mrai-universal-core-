@@ -2,6 +2,7 @@ import { measureInput } from "../../core/interpretation/input-measure.js";
 import { validateInterpretation } from "../../core/interpretation/output-schema.js";
 import { nextAttempt, ATTEMPT_SEQUENCE } from "../../core/interpretation/attempt-policy.js";
 import { PROMPT_VERSION, PROMPT_SHA256, buildPrompt } from "../../core/interpretation/prompts/v1.js";
+import { PROMPT_VERSION as PROMPT_V2_VERSION, PROMPT_SHA256 as PROMPT_V2_SHA256, buildPromptV2 } from "../../core/interpretation/prompts/v2.js";
 import { isInterpreterPort, isUsageGate } from "../../core/ports/interpretation.js";
 
 export const LOCAL_UNSUPPORTED_RESULT = Object.freeze({
@@ -27,7 +28,7 @@ function timeoutCall(promise, ms) {
 
 export function createInterpretationRunner({
   jobRepository, interpreterPort, usageGate, payloadSealer, activeSealKeyId,
-  clock, idGenerator, appEnv="production", enforcement="enforce", enabled
+  clock, idGenerator, contextProvider=null, appEnv="production", enforcement="enforce", enabled
 }) {
   if (!jobRepository || typeof jobRepository.findNextPending!=="function" ||
       typeof jobRepository.claim!=="function" || typeof jobRepository.loadInbound!=="function" ||
@@ -96,13 +97,22 @@ export function createInterpretationRunner({
         const measured=measureInput(body.text);
         if (!measured.ok) return await jobRepository.failFinal({job,reason:measured.reason,reservation,gate:usageGate,operationType});
         if (!isInterpreterPort(interpreterPort)) return await jobRepository.failFinal({job,reason:"PROVIDER_ERROR",reservation,gate:usageGate,operationType});
+        let promptContext=null;
+        if (typeof contextProvider?.getContext==="function") {
+          try { promptContext=await contextProvider.getContext({ownerUserId:job.owner_user_id}); } catch { promptContext=null; }
+        }
+        const promptVersion=promptContext?PROMPT_V2_VERSION:PROMPT_VERSION;
+        const promptSha256=promptContext?PROMPT_V2_SHA256:PROMPT_SHA256;
+        const makePrompt=promptContext
+          ? text=>buildPromptV2(text,promptContext)
+          : buildPrompt;
         let completed=false;
         for (let index=0;index<ATTEMPT_SEQUENCE.length;index++) {
           const role=ATTEMPT_SEQUENCE[index];
           let response;
           try {
             response=await timeoutCall(interpreterPort.interpret({
-              prompt:buildPrompt(measured.text),modelRole:role,maxOutputTokens:400,timeoutMs:20000
+              prompt:makePrompt(measured.text),modelRole:role,maxOutputTokens:400,timeoutMs:20000
             }),20000);
           } catch { response={outcome:"error",reason:"TRANSPORT"}; }
           let validation=null, attemptOutcome, reasonCode=null;
@@ -118,7 +128,7 @@ export function createInterpretationRunner({
           await jobRepository.appendAttempt({
             attemptId:idGenerator.next(),jobId:job.job_id,attemptNumber:job.attempt_count+index+1,
             fencingToken:job.fencing_token,modelRole:role,modelId:String(interpreterPort.modelId || "fake"),
-            promptVersion:PROMPT_VERSION,promptSha256:PROMPT_SHA256,outcome:attemptOutcome,
+            promptVersion,promptSha256,outcome:attemptOutcome,
             reasonCode,attemptedAt:clock.now()
           });
           const decision=nextAttempt({
