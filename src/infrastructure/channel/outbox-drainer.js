@@ -56,7 +56,7 @@ export function createChannelOutboxDrainer({
       const claim = await outboxRepository.claimPending({ now, leaseExpiresAt, fencingToken });
       if (!claim) break;
 
-      let outcome = "rejected";
+      let outcome = "unknown";
       let providerMessageId = null;
       try {
         const stored = await outboxRepository.getClaimedPayload({
@@ -81,13 +81,13 @@ export function createChannelOutboxDrainer({
         if (sent?.outcome === "accepted" && typeof sent.providerMessageId === "string" && sent.providerMessageId) {
           outcome = "accepted";
           providerMessageId = sent.providerMessageId;
-        } else if (sent?.outcome === "unknown") {
-          outcome = "unknown";
-        } else {
+        } else if (sent?.outcome === "rejected" && Number.isInteger(sent.httpStatus) && sent.httpStatus >= 400 && sent.httpStatus < 500) {
           outcome = "rejected";
+        } else {
+          outcome = "unknown";
         }
       } catch {
-        outcome = "rejected";
+        outcome = "unknown";
       }
 
       await outboxRepository.settle({
