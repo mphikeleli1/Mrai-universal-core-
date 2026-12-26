@@ -52,6 +52,10 @@ export function createD1ChannelInboundRepository(db) {
     },
 
     async insertMessage({ event, dedupeKey, sealed }) {
+      if (!event || !sealed || event.ownerUserId !== sealed.ownerUserId ||
+          event.payloadId !== sealed.payloadId || sealed.purpose !== "whatsapp-inbound") {
+        throw new TypeError("Inbound payload ownership, ID or purpose mismatch");
+      }
       try {
         const results = await db.batch([
           db.prepare(`INSERT INTO protected_payloads
