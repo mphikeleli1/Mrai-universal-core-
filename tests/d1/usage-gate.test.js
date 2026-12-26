@@ -332,3 +332,42 @@ test("platform day and month ceilings deny combined worst-case reservations",asy
   assert.equal(result.allowed,false);
   assert.equal(result.reason,"COST_CEILING_REACHED");
 });
+
+
+test("usage warnings enqueue the exact 80 and 100 percent notices once by idempotency key",async()=>{
+  await seedCostConfig();
+  await seedJob("warning-owner","warning-job");
+  const base=gate(),reservation=await reserve("warning-owner","warning-job",base);
+  assert.equal(reservation.allowed,true);
+  await db.prepare("UPDATE usage_periods SET used_milli=120000,reserved_milli=0 WHERE user_id='warning-owner'").run();
+  const queued=new Map(),sealedTexts=[];
+  const warningGate=createD1UsageGate({
+    db,clock,idGenerator:ids,warningsEnabled:"on",
+    payloadSealer:{seal:async value=>{
+      sealedTexts.push(JSON.parse(value.plaintext).text);
+      return {payloadId:value.payloadId,ownerUserId:value.ownerUserId,purpose:value.purpose,
+        keyId:value.keyId,algorithm:"AES-256-GCM",nonceB64:"n",ciphertextB64:"c",authTagB64:"t"};
+    }},
+    activeSealKeyId:"seal-active",
+    outboxRepository:{enqueue:async({message})=>{
+      if(queued.has(message.idempotencyKey)) return {queued:false,duplicate:true};
+      queued.set(message.idempotencyKey,message);
+      return {queued:true};
+    }}
+  });
+  const first=await warningGate.sweep();
+  assert.equal(first.warnings,1);
+  assert.deepEqual(sealedTexts,["You have used 80% of your free monthly interpretations."]);
+  await db.prepare("UPDATE usage_periods SET used_milli=150000 WHERE user_id='warning-owner'").run();
+  const second=await warningGate.sweep();
+  assert.equal(second.warnings,1);
+  assert.equal(queued.size,2);
+  assert.deepEqual(sealedTexts.slice(-2),[
+    "You have used 80% of your free monthly interpretations.",
+    "You have used all of your free monthly interpretations for this month."
+  ]);
+  await warningGate.sweep();
+  assert.equal(queued.size,2);
+  assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM usage_warnings_sent WHERE period_id=?")
+    .bind(reservation.periodId).first()).n,2);
+});
