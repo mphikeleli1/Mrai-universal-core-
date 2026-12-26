@@ -113,7 +113,6 @@ BEGIN SELECT RAISE(ABORT,'outbound attempts are append-only'); END;
 CREATE TRIGGER outbound_attempts_no_delete BEFORE DELETE ON outbound_attempts
 BEGIN SELECT RAISE(ABORT,'outbound attempts are append-only'); END;
 CREATE TRIGGER delivery_evidence_no_update BEFORE UPDATE ON delivery_evidence
-WHEN OLD.outbound_message_id IS NOT NULL
-BEGIN SELECT RAISE(ABORT,'matched delivery evidence is immutable'); END;
+BEGIN SELECT RAISE(ABORT,'delivery evidence is append-only'); END;
 CREATE TRIGGER delivery_evidence_no_delete BEFORE DELETE ON delivery_evidence
 BEGIN SELECT RAISE(ABORT,'delivery evidence is append-only'); END;
