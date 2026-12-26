@@ -14,7 +14,7 @@ export function createChannelIngress({
     payloadSealer: ["seal"],
     inboundRepository: ["insertMessage","insertStatus"]
   })) {
-    const target = ({ channelPort, hmac, routeRepository, conversationRepository, payloadSealer, inboundRepository, payloadRepository })[name];
+    const target = ({ channelPort, hmac, routeRepository, conversationRepository, payloadSealer, inboundRepository })[name];
     if (!target || methods.some(method => typeof target[method] !== "function")) throw new TypeError("Incomplete " + name);
   }
   if (typeof clock?.now !== "function" || typeof idGenerator?.next !== "function" || typeof lookupKeyId !== "string" || !lookupKeyId) throw new TypeError("Clock, ID generator and lookup key ID are required");
