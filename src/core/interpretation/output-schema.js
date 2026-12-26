@@ -19,7 +19,7 @@ export function validateInterpretation(value) {
         CONTROL.test(value.clarification) || /[\r\n]/u.test(value.clarification)) return fail("CLARIFY_WITHOUT_QUESTION");
   } else if (value.clarification !== null) return fail("SCHEMA_INVALID");
   if (!Array.isArray(value.flags) || value.flags.length > 4 ||
-      value.flags.some(flag => !FLAGS.has(flag)) || new Set(value.flags).size !== value.flags.length) return fail("SCHEMA_INVALID");
+      value.flags.some(flag => !FLAGS.has(flag))) return fail("SCHEMA_INVALID");
   return Object.freeze({ valid: true, value: Object.freeze({
     v: 1, kind: value.kind, language: value.language, summary: value.summary,
     capability_id: null, clarification: value.clarification,
