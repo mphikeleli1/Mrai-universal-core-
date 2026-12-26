@@ -263,3 +263,23 @@ test("a provider timeout becomes UNKNOWN and is never automatically resent", asy
     database.close();
   }
 });
+
+
+test("temporary acknowledgement is disabled by default and for every value except on", async () => {
+  const { database, env } = await fixture({ ack: "anything-else" });
+  const originalFetch = globalThis.fetch;
+  let sends = 0;
+  try {
+    globalThis.fetch = async () => {
+      sends++;
+      return new Response(JSON.stringify({ idMessage: "should-not-send" }), { status: 200 });
+    };
+    assert.equal((await fetchWorker(env, messageBody("inbound-ack-off"))).status, 200);
+    assert.equal(database.prepare("SELECT COUNT(*) AS n FROM inbound_events WHERE provider_event_type='incomingMessageReceived'").get().n, 1);
+    assert.equal(database.prepare("SELECT COUNT(*) AS n FROM outbound_messages").get().n, 0);
+    assert.equal(sends, 0);
+  } finally {
+    globalThis.fetch = originalFetch;
+    database.close();
+  }
+});
