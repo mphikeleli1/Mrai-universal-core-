@@ -32,7 +32,7 @@ const now = "2026-12-25T10:00:00.000Z";
 before(async () => {
   execFileSync("wrangler", ["d1","migrations","apply","mrai-core-local-tests","--local","--config",configPath,"--persist-to",persistPath],
     { cwd: root, stdio: "inherit", env: { ...process.env, CLOUDFLARE_SEND_METRICS: "false" } });
-  proxy = await wrangler.getPlatformProxy({ configPath, persist: { path: persistPath }, remoteBindings: false });
+  proxy = await wrangler.getPlatformProxy({ configPath, persist: { path: join(persistPath, "v3") }, remoteBindings: false });
   db = proxy.env.DB;
   repository = createD1TaskRepository(db, { now: () => new Date(now) });
   await db.prepare("INSERT INTO identities(user_id,lookup_hash,lookup_key_id,status,created_at,updated_at) VALUES(?,?,?,?,?,?)")
