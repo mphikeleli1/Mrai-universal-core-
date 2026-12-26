@@ -10,6 +10,7 @@ import { PROMPT_V1, PROMPT_SHA256, PROMPT_VERSION, buildPrompt } from "../src/co
 import { createFakeInterpreter } from "../src/infrastructure/interpretation/fake-interpreter.js";
 import { createInterpretationRunner, LOCAL_UNSUPPORTED_RESULT } from "../src/infrastructure/interpretation/runner.js";
 import { selectUsageGate, denyAllGate, unmeteredGate, assertRealAdapterAllowed } from "../src/infrastructure/interpretation/usage-gates.js";
+import { createInterpretationSweeper } from "../src/infrastructure/interpretation/sweeper.js";
 
 const valid = Object.freeze({
   v:1,kind:"informational",language:"en",summary:"A safe summary",
@@ -179,4 +180,20 @@ test("Batch C infrastructure imports no real model provider SDK",async()=>{
     const source=await readFile(new URL(name,directory),"utf8");
     assert.doesNotMatch(source,/from\s+["'](?:openai|@anthropic-ai\/sdk|@google\/generative-ai|groq-sdk|@mistralai\/mistralai)/i,name);
   }
+});
+
+
+test("INTERPRETER_ENABLED off makes the sweeper perform no job creation, expiry or recovery",async()=>{
+  let calls=0;
+  const jobRepository={
+    async createRecentJobs(){calls++;return 0;},
+    async expireOldPending(){calls++;return 0;},
+    async recoverExpiredRunning(){calls++;return 0;}
+  };
+  const sweeper=createInterpretationSweeper({
+    jobRepository,runner:{runOne:async()=>{calls++;return {status:"done"};}},
+    usageGate:denyAllGate,enabled:"true"
+  });
+  assert.deepEqual(await sweeper.run(),{created:0,recovered:0,expired:0,processed:0,disabled:true});
+  assert.equal(calls,0);
 });
