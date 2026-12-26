@@ -136,20 +136,42 @@ export function createD1InterpretationJobRepository(db, { clock, idGenerator, le
     },
     async failFinal({ job, reason, reservation, gate }) {
       const now = nowUtc();
-      const statements = [db.prepare(`
-        UPDATE interpretation_jobs SET status='FAILED_FINAL',lease_expires_at=NULL,fencing_token=NULL,
-          updated_at=?,version=version+1
+      const current=await db.prepare(`
+        SELECT attempt_count FROM interpretation_jobs
         WHERE job_id=? AND status='RUNNING' AND fencing_token=?
-          AND (? IS NULL OR current_reservation_id=?)
-      `).bind(now,job.job_id,job.fencing_token,reservation?.reservationId ?? null,
-        reservation?.reservationId ?? null)];
+      `).bind(job.job_id,job.fencing_token).first();
+      if(!current) return Object.freeze({status:"rejected"});
+      const attemptNumber=Number(current.attempt_count)+1;
+      const statements = [
+        db.prepare(`
+          UPDATE interpretation_jobs SET status='FAILED_FINAL',lease_expires_at=NULL,fencing_token=NULL,
+            attempt_count=attempt_count+1,updated_at=?,version=version+1
+          WHERE job_id=? AND status='RUNNING' AND fencing_token=?
+            AND (? IS NULL OR current_reservation_id=?)
+        `).bind(now,job.job_id,job.fencing_token,reservation?.reservationId ?? null,
+          reservation?.reservationId ?? null),
+        db.prepare(`
+          INSERT INTO interpretation_attempts
+            (attempt_id,job_id,attempt_number,fencing_token,model_role,model_id,prompt_version,prompt_sha256,outcome,reason_code,attempted_at)
+          SELECT ?,?,?,?,'none','none',?,?,'local',?,?
+          WHERE EXISTS(SELECT 1 FROM interpretation_jobs
+            WHERE job_id=? AND status='FAILED_FINAL' AND attempt_count>=?)
+        `).bind(idGenerator.next(),job.job_id,attemptNumber,job.fencing_token,
+          PROMPT_VERSION,PROMPT_SHA256,reason,now,job.job_id,attemptNumber)
+      ];
       if (reservation) {
         const release = gate.prepareRelease(reservation);
         if (!Array.isArray(release)) throw new TypeError("UsageGate.prepareRelease must return prepared statements");
         statements.push(...release);
       }
       const results = await db.batch(statements);
-      if (Number(results?.[0]?.meta?.changes ?? results?.[0]?.changes ?? 0) !== 1) return Object.freeze({status:"rejected"});
+      const changes = (results || []).slice(0,2).map(item=>Number(item?.meta?.changes ?? item?.changes ?? 0));
+      if(changes.every(value=>value===0)) return Object.freeze({status:"rejected"});
+      if(changes.length!==2 || !changes.every(value=>value===1)){
+        const error=new Error("AMBIGUOUS interpretation failure settlement batch");
+        error.code="AMBIGUOUS";
+        throw error;
+      }
       return Object.freeze({status:"failed",reason});
     },
     async expireOldPending() {
