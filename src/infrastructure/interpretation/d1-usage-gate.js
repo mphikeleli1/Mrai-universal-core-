@@ -92,8 +92,8 @@ export function createD1UsageGate({
         .bind(id,...cp,id,id,id,...lease),
       db.prepare("UPDATE platform_cost_windows SET reserved_cost_micro_zar=reserved_cost_micro_zar-(SELECT est_cost_micro_zar FROM usage_reservations WHERE reservation_id=?), actual_cost_micro_zar=actual_cost_micro_zar+"+cost+" WHERE kind='month' AND window_start=(SELECT strftime('%Y-%m-01T00:00:00.000Z',created_at) FROM usage_reservations WHERE reservation_id=?) AND reserved_cost_micro_zar>=(SELECT est_cost_micro_zar FROM usage_reservations WHERE reservation_id=?) AND "+guard)
         .bind(id,...cp,id,id,id,...lease),
-      db.prepare("INSERT INTO usage_ledger (entry_id,reservation_id,generation,user_id,period_id,kind,units_milli,op_type,cost_micro_zar,idempotency_key,created_at) SELECT ?,r.reservation_id,r.generation,r.user_id,r.period_id,?,?,r.op_type,"+cost+",?,? FROM usage_reservations r WHERE r.reservation_id=? AND r.status='HELD' AND "+guard)
-        .bind(idGenerator.next(),ledgerKind,0,...cp,kind.toLowerCase()+":"+id,at,id,id,...lease),
+      db.prepare("INSERT INTO usage_ledger (entry_id,reservation_id,generation,user_id,period_id,kind,units_milli,op_type,cost_micro_zar,idempotency_key,created_at) SELECT ?,r.reservation_id,r.generation,r.user_id,r.period_id,?,r.weight_milli,r.op_type,"+cost+",?,? FROM usage_reservations r WHERE r.reservation_id=? AND r.status='HELD' AND "+guard)
+        .bind(idGenerator.next(),ledgerKind,...cp,kind.toLowerCase()+":"+id,at,id,id,...lease),
       db.prepare("UPDATE usage_reservations SET status=?,updated_at=? WHERE reservation_id=? AND status='HELD' AND "+guard)
         .bind(status,at,id,id,...lease),
       db.prepare("UPDATE usage_reservation_allocations SET status='RELEASED' WHERE reservation_id=? AND status='HELD' AND "+finalGuard)
@@ -339,7 +339,7 @@ export function createD1UsageGate({
         if(results.length===4 && results.every(item=>changes(item)===1)) reconciled++;
       }
       const pending=await db.prepare(`SELECT reservation_id,est_cost_micro_zar,created_at
-        FROM usage_reservations WHERE status='UNCERTAIN' AND created_at<=? LIMIT 100`).bind(old).all();
+        FROM usage_reservations WHERE status='UNCERTAIN' AND updated_at<=? LIMIT 100`).bind(old).all();
       let settled=0;
       for(const row of pending.results||[]) {
         const win=utcWindows(row.created_at);
