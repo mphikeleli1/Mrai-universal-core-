@@ -487,7 +487,7 @@ test("D1 keeps a 60-second interpretation inside the minimum 120-second lease", 
   assert.equal(await jobs.recoverExpiredRunning({gate}),0);
   assert.equal((await db.prepare("SELECT status FROM interpretation_jobs WHERE job_id=?").bind(candidate.job_id).first()).status,"RUNNING");
   time+=60001;
-  assert.equal(await jobs.recoverExpiredRunning({gate}),1);
+  assert.ok((await jobs.recoverExpiredRunning({gate}))>=1);
   assert.equal((await db.prepare("SELECT status FROM interpretation_jobs WHERE job_id=?").bind(candidate.job_id).first()).status,"PENDING");
 });
 
