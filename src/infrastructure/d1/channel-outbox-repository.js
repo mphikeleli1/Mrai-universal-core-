@@ -3,6 +3,10 @@ function isUniqueConflict(error) { return /unique constraint|constraint failed/i
 export function createD1ChannelOutboxRepository(db) {
   return Object.freeze({
     async enqueue({ message, sealed }) {
+      if (!message || !sealed || message.ownerUserId !== sealed.ownerUserId ||
+          message.payloadId !== sealed.payloadId || sealed.purpose !== "whatsapp-outbound") {
+        throw new TypeError("Outbound payload ownership, ID or purpose mismatch");
+      }
       try {
       await db.batch([
         db.prepare(`INSERT INTO protected_payloads
