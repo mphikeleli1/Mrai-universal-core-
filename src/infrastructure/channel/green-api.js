@@ -42,7 +42,7 @@ export function createGreenApiChannelPort({ config, fetchImpl = fetch, cryptoImp
       const type = envelope.typeWebhook;
       if (type !== "incomingMessageReceived" && type !== "outgoingMessageStatus") return null;
       const timestamp = providerTimestamp(envelope.timestamp);
-      if (!timestamp || timestamp < now() - MAX_EVENT_AGE_SECONDS || timestamp > now() + 300) return null;
+      if (!timestamp || timestamp < now() - MAX_EVENT_AGE_SECONDS) return null;
       const idMessage = typeof envelope.idMessage === "string" && envelope.idMessage.trim()
         ? envelope.idMessage.trim() : null;
       if (!idMessage) return null;
