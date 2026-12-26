@@ -64,7 +64,7 @@ CREATE TABLE usage_periods (
   period_start TEXT NOT NULL,
   period_end TEXT NOT NULL,
   policy_version_id TEXT NOT NULL REFERENCES usage_policy_versions(policy_version_id),
-  included_milli INTEGER NOT NULL CHECK(included_milli >= 0),
+  included_milli INTEGER NOT NULL CHECK(typeof(included_milli)='integer' AND included_milli >= 0),
   used_milli INTEGER NOT NULL DEFAULT 0 CHECK(typeof(used_milli)='integer' AND used_milli >= 0),
   reserved_milli INTEGER NOT NULL DEFAULT 0 CHECK(typeof(reserved_milli)='integer' AND reserved_milli >= 0),
   UNIQUE(user_id,period_start),
@@ -80,7 +80,7 @@ CREATE TABLE usage_reservations (
   idempotency_key TEXT NOT NULL UNIQUE
     CHECK(idempotency_key = 'interp:' || job_id || ':' || generation),
   weight_version TEXT NOT NULL,
-  weight_milli INTEGER NOT NULL CHECK(weight_milli >= 0),
+  weight_milli INTEGER NOT NULL CHECK(typeof(weight_milli)='integer' AND weight_milli >= 0),
   est_primary_micro_zar INTEGER NOT NULL CHECK(typeof(est_primary_micro_zar)='integer' AND est_primary_micro_zar >= 0),
   est_retry_micro_zar INTEGER NOT NULL CHECK(typeof(est_retry_micro_zar)='integer' AND est_retry_micro_zar >= 0),
   est_fallback_micro_zar INTEGER NOT NULL CHECK(typeof(est_fallback_micro_zar)='integer' AND est_fallback_micro_zar >= 0),
@@ -119,12 +119,12 @@ CREATE TABLE usage_cost_reconciliations (
 CREATE TABLE usage_ledger (
   entry_id TEXT PRIMARY KEY,
   reservation_id TEXT NOT NULL REFERENCES usage_reservations(reservation_id),
-  generation INTEGER NOT NULL CHECK(generation >= 0),
+  generation INTEGER NOT NULL CHECK(typeof(generation)='integer' AND generation >= 0),
   user_id TEXT NOT NULL REFERENCES identities(user_id),
   period_id TEXT NOT NULL REFERENCES usage_periods(period_id),
   kind TEXT NOT NULL CHECK(kind IN
     ('RESERVE','COMMIT','RELEASE','HOLD_UNCERTAIN','COST_SETTLED_UPPER_BOUND','COST_RECONCILED')),
-  units_milli INTEGER NOT NULL CHECK(units_milli >= 0),
+  units_milli INTEGER NOT NULL CHECK(typeof(units_milli)='integer' AND units_milli >= 0),
   op_type TEXT NOT NULL,
   cost_micro_zar INTEGER NOT NULL CHECK(typeof(cost_micro_zar)='integer' AND cost_micro_zar >= 0),
   idempotency_key TEXT NOT NULL UNIQUE,
@@ -133,7 +133,7 @@ CREATE TABLE usage_ledger (
 CREATE INDEX idx_usage_ledger_retention ON usage_ledger(created_at);
 CREATE TABLE usage_warnings_sent (
   period_id TEXT NOT NULL REFERENCES usage_periods(period_id),
-  threshold_pct INTEGER NOT NULL CHECK(threshold_pct BETWEEN 1 AND 100),
+  threshold_pct INTEGER NOT NULL CHECK(typeof(threshold_pct)='integer' AND threshold_pct BETWEEN 1 AND 100),
   created_at TEXT NOT NULL,
   UNIQUE(period_id,threshold_pct)
 );
