@@ -111,6 +111,35 @@ export function createD1ChannelInboundRepository(db) {
       }
     },
 
+    async reconcileUnmatchedStatuses({ limit = 10, matchedAt, idGenerator }) {
+      if (!Number.isSafeInteger(limit) || limit < 1 || limit > 50 ||
+          typeof matchedAt !== "string" || !Number.isFinite(Date.parse(matchedAt)) ||
+          typeof idGenerator?.next !== "function") {
+        throw new TypeError("Invalid unmatched-status reconciliation request");
+      }
+      const rows = await db.prepare(`
+        SELECT DISTINCT i.provider_message_id, o.outbound_message_id, o.conversation_id
+        FROM inbound_events i
+        JOIN outbound_messages o ON o.provider_message_id = i.provider_message_id
+        WHERE i.channel = 'whatsapp'
+          AND i.provider_event_type = 'outgoingMessageStatus'
+          AND i.processing_status = 'STATUS_UNMATCHED'
+        ORDER BY i.provider_message_id
+        LIMIT ?
+      `).bind(limit).all();
+      let matched = 0;
+      for (const row of rows.results || []) {
+        matched += await this.matchUnmatchedStatuses({
+          providerMessageId: row.provider_message_id,
+          outboundMessageId: row.outbound_message_id,
+          conversationId: row.conversation_id,
+          matchedAt,
+          idGenerator
+        });
+      }
+      return matched;
+    },
+
     async matchUnmatchedStatuses({ providerMessageId, outboundMessageId, conversationId, matchedAt, idGenerator }) {
       const rows = await db.prepare(`SELECT evidence_id, provider_status, received_at
         FROM delivery_evidence
