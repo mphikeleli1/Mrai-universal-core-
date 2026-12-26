@@ -7,7 +7,10 @@ export const denyAllGate = Object.freeze({
 });
 
 export const unmeteredGate = Object.freeze({
-  async reserve({ jobId, generation }) {
+  async reserve({ jobId, generation, appEnv, enforcement }) {
+    if (enforcement !== "off" || (appEnv !== "development" && appEnv !== "test")) {
+      return Object.freeze({ allowed: false, reason: "GATE_DENIED" });
+    }
     return Object.freeze({ allowed: true, reservationId: "unmetered:" + jobId + ":" + generation, unmetered: true });
   },
   prepareCommit() { return []; },
@@ -16,9 +19,10 @@ export const unmeteredGate = Object.freeze({
 
 export function selectUsageGate({ configuredGate, appEnv, enforcement }) {
   if (enforcement !== "enforce" && enforcement !== "off") return denyAllGate;
-  if (configuredGate && isUsageGate(configuredGate)) return configuredGate;
-  if (enforcement === "off" && (appEnv === "development" || appEnv === "test")) return unmeteredGate;
-  return denyAllGate;
+  if (enforcement === "off") {
+    return (appEnv === "development" || appEnv === "test") ? unmeteredGate : denyAllGate;
+  }
+  return configuredGate && isUsageGate(configuredGate) ? configuredGate : denyAllGate;
 }
 
 export function assertRealAdapterAllowed({ enforcement }) {
