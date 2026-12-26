@@ -76,7 +76,7 @@ export function createD1IntakeHandler({
             keyId:prior.key_id,algorithm:prior.algorithm,nonceB64:prior.nonce_b64,
             ciphertextB64:prior.ciphertext_b64,authTagB64:prior.auth_tag_b64
           }));
-          const checked=validateInterpretation(value);
+          const checked=validateInterpretation(value,{registry:capabilityRegistry});
           if (checked.valid) label=capabilityRegistry.get(checked.value.capability_id)?.label||label;
         }
       }
@@ -224,7 +224,7 @@ export function createD1IntakeHandler({
           ciphertextB64:record.ciphertext_b64,authTagB64:record.auth_tag_b64
         }));
       } catch { throw new Error("INTAKE_RESULT_UNAVAILABLE"); }
-      const checked=validateInterpretation(raw);
+      const checked=validateInterpretation(raw,{registry:capabilityRegistry});
       if (!checked.valid) throw new Error("INTAKE_RESULT_INVALID");
       const openClarification=checked.value.kind==="clarify"
         ? await loadOpenClarification(record.owner_user_id) : null;
