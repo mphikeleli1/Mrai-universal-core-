@@ -73,15 +73,21 @@ export function createD1InterpretationJobRepository(db, { clock, idGenerator, le
       `).bind(jobId).first();
     },
     async appendAttempt(attempt) {
-      await db.prepare(`
-        INSERT INTO interpretation_attempts
-          (attempt_id,job_id,attempt_number,fencing_token,model_role,model_id,prompt_version,prompt_sha256,outcome,reason_code,attempted_at)
-        SELECT ?,?,?,?,?,?,?,?,?,?,?
-        WHERE EXISTS(SELECT 1 FROM interpretation_jobs
-          WHERE job_id=? AND status='RUNNING' AND fencing_token=?)
-      `).bind(attempt.attemptId,attempt.jobId,attempt.attemptNumber,attempt.fencingToken,
-        attempt.modelRole,attempt.modelId,attempt.promptVersion,attempt.promptSha256,
-        attempt.outcome,attempt.reasonCode,attempt.attemptedAt,attempt.jobId,attempt.fencingToken).run();
+      const results=await db.batch([
+        db.prepare(`UPDATE interpretation_jobs SET attempt_count=attempt_count+1,updated_at=?
+          WHERE job_id=? AND status='RUNNING' AND fencing_token=?`)
+          .bind(attempt.attemptedAt,attempt.jobId,attempt.fencingToken),
+        db.prepare(`
+          INSERT INTO interpretation_attempts
+            (attempt_id,job_id,attempt_number,fencing_token,model_role,model_id,prompt_version,prompt_sha256,outcome,reason_code,attempted_at)
+          SELECT ?,?,?,?,?,?,?,?,?,?,?
+          WHERE EXISTS(SELECT 1 FROM interpretation_jobs
+            WHERE job_id=? AND status='RUNNING' AND fencing_token=? AND attempt_count>=?)
+        `).bind(attempt.attemptId,attempt.jobId,attempt.attemptNumber,attempt.fencingToken,
+          attempt.modelRole,attempt.modelId,attempt.promptVersion,attempt.promptSha256,
+          attempt.outcome,attempt.reasonCode,attempt.attemptedAt,attempt.jobId,attempt.fencingToken,attempt.attemptNumber)]);
+      const changes=Number(results?.[0]?.meta?.changes ?? results?.[0]?.changes ?? 0);
+      if(changes!==1) throw new Error("Stale interpretation attempt fence");
     },
     async complete({ job, interpretationId, payload, result, reservation, gate }) {
       const now = nowUtc();

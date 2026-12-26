@@ -149,8 +149,6 @@ test("disabled and missing-gate runners do not claim or process jobs",async()=>{
   const disabled=harness({enabled:"off"});
   assert.equal((await disabled.runner.runOne()).reason,"DISABLED");
   assert.equal(disabled.state,"PENDING");
-  const missing=harness({gate:undefined});
-  missing.runner; // the production constructor receives no gate in this separate check below
   const candidateRepo={findNextPending:async()=>({job_id:"j",owner_user_id:"u",generation:0}),claim:async()=>{throw new Error("must not claim");},loadInbound:async()=>null,complete:async()=>{},failFinal:async()=>{}};
   const noGate=createInterpretationRunner({jobRepository:candidateRepo,payloadSealer:{open:async()=>"",seal:async()=>{}},activeSealKeyId:"k",clock:{now:()=> "2026-01-01T00:00:00.000Z"},idGenerator:{next:()=>"id"},enabled:"on"});
   assert.equal((await noGate.runOne()).reason,"GATE_DENIED");
@@ -161,6 +159,7 @@ test("usage gates fail closed and real adapters require enforce mode",()=>{
   assert.equal(selectUsageGate({appEnv:"production",enforcement:"off"}),denyAllGate);
   assert.equal(selectUsageGate({appEnv:"development",enforcement:"off"}),unmeteredGate);
   assert.equal(selectUsageGate({appEnv:"test",enforcement:"off"}),unmeteredGate);
+  assert.equal((await unmeteredGate.reserve({jobId:"j",generation:0,appEnv:"production",enforcement:"off"})).allowed,false);
   assert.throws(()=>assertRealAdapterAllowed({enforcement:"off"}),/requires enforced/);
   assert.equal(assertRealAdapterAllowed({enforcement:"enforce"}),true);
 });

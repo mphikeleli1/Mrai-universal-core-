@@ -86,7 +86,7 @@ export function createInterpretationRunner({
         result=LOCAL_UNSUPPORTED_RESULT;
         const reason=body.type==="location" ? "LOCATION_NOT_INTERPRETED" : "UNSUPPORTED_CONTENT_TYPE";
         await jobRepository.appendAttempt({
-          attemptId:idGenerator.next(),jobId:job.job_id,attemptNumber:1,fencingToken:job.fencing_token,
+          attemptId:idGenerator.next(),jobId:job.job_id,attemptNumber:job.attempt_count+1,fencingToken:job.fencing_token,
           modelRole:"none",modelId:"none",promptVersion:PROMPT_VERSION,promptSha256:PROMPT_SHA256,
           outcome:"local",reasonCode:reason,attemptedAt:clock.now()
         });
@@ -97,9 +97,12 @@ export function createInterpretationRunner({
         let completed=false;
         for (let index=0;index<ATTEMPT_SEQUENCE.length;index++) {
           const role=ATTEMPT_SEQUENCE[index];
-          const response=await timeoutCall(interpreterPort.interpret({
-            prompt:buildPrompt(measured.text),modelRole:role,maxOutputTokens:400,timeoutMs:20000
-          }),20000);
+          let response;
+          try {
+            response=await timeoutCall(interpreterPort.interpret({
+              prompt:buildPrompt(measured.text),modelRole:role,maxOutputTokens:400,timeoutMs:20000
+            }),20000);
+          } catch { response={outcome:"error",reason:"TRANSPORT"}; }
           let validation=null, attemptOutcome, reasonCode=null;
           if (response?.outcome==="ok") {
             validation=parseRaw(response.raw);
@@ -111,7 +114,7 @@ export function createInterpretationRunner({
             reasonCode=reason==="TIMEOUT" ? "PROVIDER_TIMEOUT" : reason==="PROVIDER_4XX" ? "PROVIDER_ERROR" : reason==="EMPTY" ? "SCHEMA_INVALID" : "PROVIDER_ERROR";
           }
           await jobRepository.appendAttempt({
-            attemptId:idGenerator.next(),jobId:job.job_id,attemptNumber:index+1,
+            attemptId:idGenerator.next(),jobId:job.job_id,attemptNumber:job.attempt_count+index+1,
             fencingToken:job.fencing_token,modelRole:role,modelId:String(interpreterPort.modelId || "fake"),
             promptVersion:PROMPT_VERSION,promptSha256:PROMPT_SHA256,outcome:attemptOutcome,
             reasonCode,attemptedAt:clock.now()
