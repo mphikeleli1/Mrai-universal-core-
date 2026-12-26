@@ -49,7 +49,8 @@ export function createChannelSweeper({
         drained: drained.processed,
         acknowledgements: acknowledgements.enqueued,
         interpretations,
-        intake
+        intake,
+        usage
       });
     }
   });
