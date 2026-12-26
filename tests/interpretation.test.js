@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { validateInterpretation } from "../src/core/interpretation/output-schema.js";
+import { createCapabilityRegistry } from "../src/core/capabilities/registry.js";
 import { measureInput } from "../src/core/interpretation/input-measure.js";
 import { nextAttempt, ATTEMPT_SEQUENCE } from "../src/core/interpretation/attempt-policy.js";
 import { PROMPT_V1, PROMPT_SHA256, PROMPT_VERSION, buildPrompt } from "../src/core/interpretation/prompts/v1.js";
@@ -61,8 +62,12 @@ test("output schema is closed and rejects invalid fields, enums, lengths and una
   assert.equal(validateInterpretation({...valid,language:"en\u0000"}).valid,false);
   assert.equal(validateInterpretation({...valid,summary:"bad\u007ftext"}).valid,false);
   assert.equal(validateInterpretation({...valid,flags:["emergency","emergency"]}).valid,false);
-  assert.equal(validateInterpretation({...valid,capability_id:"fixture.food"}).reason,"CAPABILITY_NOT_ALLOWED");
-  assert.equal(validateInterpretation({...valid,kind:"propose",capability_id:"fixture.food"}).valid,true);
+  assert.equal(validateInterpretation({...valid,capability_id:"fixture.food"}).reason,"UNKNOWN_CAPABILITY");
+  assert.equal(validateInterpretation({...valid,kind:"propose",capability_id:"fixture.food"}).reason,"UNKNOWN_CAPABILITY");
+  const registry=createCapabilityRegistry([{capability_id:"fixture.food",label:"Food delivery",risk_class:"low",
+    required_information:[],consent_scopes:[],review_requirements:[]}]);
+  assert.equal(validateInterpretation({...valid,kind:"propose",capability_id:"fixture.food"},{registry}).valid,true);
+  assert.equal(validateInterpretation({...valid,kind:"propose",capability_id:"fixture.unknown"},{registry}).reason,"UNKNOWN_CAPABILITY");
   assert.equal(validateInterpretation({...valid,kind:"propose"}).reason,"PROPOSE_WITHOUT_CAPABILITY");
   assert.equal(validateInterpretation({...valid,kind:"propose",capability_id:"bad id"}).valid,false);
   assert.equal(validateInterpretation({...valid,kind:"propose"}).reason,"PROPOSE_WITHOUT_CAPABILITY");
