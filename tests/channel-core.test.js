@@ -124,6 +124,6 @@ test("ingress checks every configured HMAC key and seals with the active seal ke
   assert.equal(sealedInput.purpose, "whatsapp-inbound");
   assert.deepEqual(rateWindow, {
     conversationId: "conversation-1",
-    since: "2026-12-26T08:00:30.000Z".replace("08:00:30", "08:00:30")
+    since: "2026-12-26T07:59:30.000Z"
   });
 });
