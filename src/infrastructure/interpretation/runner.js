@@ -57,6 +57,7 @@ export function createInterpretationRunner({
         return Object.freeze({status:"denied",reason:"GATE_DENIED"});
       }
       const fencingToken=idGenerator.next();
+      let operationType="interpretation_text";
       const job=await jobRepository.claim({
         jobId:candidate.job_id,generation:candidate.generation,
         reservationId:reservation.reservationId,fencingToken
@@ -67,9 +68,9 @@ export function createInterpretationRunner({
       }
       let inbound;
       try { inbound=await jobRepository.loadInbound(job.job_id); }
-      catch { return await jobRepository.failFinal({job,reason:"PAYLOAD_INVALID",reservation,gate:usageGate}); }
+      catch { return await jobRepository.failFinal({job,reason:"PAYLOAD_INVALID",reservation,gate:usageGate,operationType}); }
       if (!inbound || inbound.payload_owner!==job.owner_user_id || inbound.purpose!=="whatsapp-inbound") {
-        return await jobRepository.failFinal({job,reason:"PAYLOAD_INVALID",reservation,gate:usageGate});
+        return await jobRepository.failFinal({job,reason:"PAYLOAD_INVALID",reservation,gate:usageGate,operationType});
       }
       let body;
       try {
@@ -79,10 +80,11 @@ export function createInterpretationRunner({
           ciphertextB64:inbound.ciphertext_b64,authTagB64:inbound.auth_tag_b64
         }));
       } catch {
-        return await jobRepository.failFinal({job,reason:"PAYLOAD_INVALID",reservation,gate:usageGate});
+        return await jobRepository.failFinal({job,reason:"PAYLOAD_INVALID",reservation,gate:usageGate,operationType});
       }
       let result;
       if (body?.type==="location" || body?.type==="unsupported") {
+        operationType="local_result";
         result=LOCAL_UNSUPPORTED_RESULT;
         const reason=body.type==="location" ? "LOCATION_NOT_INTERPRETED" : "UNSUPPORTED_CONTENT_TYPE";
         await jobRepository.appendAttempt({
@@ -92,8 +94,8 @@ export function createInterpretationRunner({
         });
       } else if (body?.type==="text" && typeof body.text==="string") {
         const measured=measureInput(body.text);
-        if (!measured.ok) return await jobRepository.failFinal({job,reason:measured.reason,reservation,gate:usageGate});
-        if (!isInterpreterPort(interpreterPort)) return await jobRepository.failFinal({job,reason:"PROVIDER_ERROR",reservation,gate:usageGate});
+        if (!measured.ok) return await jobRepository.failFinal({job,reason:measured.reason,reservation,gate:usageGate,operationType});
+        if (!isInterpreterPort(interpreterPort)) return await jobRepository.failFinal({job,reason:"PROVIDER_ERROR",reservation,gate:usageGate,operationType});
         let completed=false;
         for (let index=0;index<ATTEMPT_SEQUENCE.length;index++) {
           const role=ATTEMPT_SEQUENCE[index];
@@ -126,14 +128,14 @@ export function createInterpretationRunner({
             attemptIndex:index
           });
           if (decision.action==="done") { completed=true; break; }
-          if (decision.action==="fail") return await jobRepository.failFinal({job,reason:decision.reason,reservation,gate:usageGate});
+          if (decision.action==="fail") return await jobRepository.failFinal({job,reason:decision.reason,reservation,gate:usageGate,operationType});
         }
-        if (!completed) return await jobRepository.failFinal({job,reason:"ATTEMPTS_EXHAUSTED",reservation,gate:usageGate});
+        if (!completed) return await jobRepository.failFinal({job,reason:"ATTEMPTS_EXHAUSTED",reservation,gate:usageGate,operationType});
       } else {
-        return await jobRepository.failFinal({job,reason:"UNSUPPORTED_CONTENT_TYPE",reservation,gate:usageGate});
+        return await jobRepository.failFinal({job,reason:"UNSUPPORTED_CONTENT_TYPE",reservation,gate:usageGate,operationType});
       }
       const checked=validateInterpretation(result);
-      if (!checked.valid) return await jobRepository.failFinal({job,reason:checked.reason,reservation,gate:usageGate});
+      if (!checked.valid) return await jobRepository.failFinal({job,reason:checked.reason,reservation,gate:usageGate,operationType});
       const payloadId=idGenerator.next();
       let sealed;
       try {
@@ -141,7 +143,7 @@ export function createInterpretationRunner({
           ownerUserId:job.owner_user_id,payloadId,purpose:"interpretation-result",
           plaintext:JSON.stringify(checked.value),keyId:activeSealKeyId
         });
-      } catch { return await jobRepository.failFinal({job,reason:"PAYLOAD_INVALID",reservation,gate:usageGate}); }
+      } catch { return await jobRepository.failFinal({job,reason:"PAYLOAD_INVALID",reservation,gate:usageGate,operationType}); }
       return await jobRepository.complete({
         job,interpretationId:idGenerator.next(),payload:sealed,result:checked.value,reservation,gate:usageGate
       });
