@@ -116,3 +116,7 @@ CREATE TRIGGER delivery_evidence_no_update BEFORE UPDATE ON delivery_evidence
 BEGIN SELECT RAISE(ABORT,'delivery evidence is append-only'); END;
 CREATE TRIGGER delivery_evidence_no_delete BEFORE DELETE ON delivery_evidence
 BEGIN SELECT RAISE(ABORT,'delivery evidence is append-only'); END;
+
+CREATE UNIQUE INDEX idx_delivery_evidence_matched_dedupe
+  ON delivery_evidence(channel, provider_message_id, provider_status, outbound_message_id)
+  WHERE outbound_message_id IS NOT NULL;
