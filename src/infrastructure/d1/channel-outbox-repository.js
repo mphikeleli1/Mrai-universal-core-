@@ -1,6 +1,9 @@
+function isUniqueConflict(error) { return /unique constraint|constraint failed/i.test(String(error?.message || error)); }
+
 export function createD1ChannelOutboxRepository(db) {
   return Object.freeze({
     async enqueue({ message, sealed }) {
+      try {
       await db.batch([
         db.prepare(`INSERT INTO protected_payloads
           (payload_id,owner_user_id,purpose,key_id,algorithm,nonce_b64,ciphertext_b64,auth_tag_b64,created_at,expires_at)
@@ -18,6 +21,13 @@ export function createD1ChannelOutboxRepository(db) {
           )
       ]);
       return Object.freeze({ queued: true, outboundMessageId: message.outboundMessageId });
+      } catch (error) {
+        if (!isUniqueConflict(error)) throw error;
+        const existing = await db.prepare("SELECT outbound_message_id FROM outbound_messages WHERE idempotency_key = ?")
+          .bind(message.idempotencyKey).first();
+        if (existing) return Object.freeze({ queued: false, duplicate: true, outboundMessageId: existing.outbound_message_id });
+        throw error;
+      }
     },
 
     async claimPending({ now, leaseExpiresAt, fencingToken }) {
