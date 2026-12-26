@@ -96,6 +96,9 @@ async function snapshot(owner) {
   return db.prepare("SELECT included_milli,used_milli,reserved_milli FROM usage_periods WHERE user_id=?")
     .bind(owner).first();
 }
+async function costWindow() {
+  return db.prepare("SELECT reserved_cost_micro_zar,actual_cost_micro_zar FROM platform_cost_windows WHERE kind='day' ORDER BY window_start DESC LIMIT 1").first();
+}
 
 test("missing cost bounds or platform limits deny before any usage reservation",async()=>{
   await seedJob("missing-config-owner","missing-config-job");
@@ -435,7 +438,7 @@ test("a reservation crossing the SAST month boundary commits to its original per
   await seedJob("boundary-owner","boundary-job");
   clockValue="2026-12-31T21:59:30.000Z";
   const usage=gate(),result=await reserve("boundary-owner","boundary-job",usage);
-  assert.equal(result.allowed,true);
+  assert.equal(result.allowed,true,JSON.stringify(result));
   const periodBefore=await db.prepare("SELECT period_start,period_end FROM usage_periods WHERE period_id=?")
     .bind(result.periodId).first();
   assert.equal(periodBefore.period_start,"2026-11-30T22:00:00.000Z");
