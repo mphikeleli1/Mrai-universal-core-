@@ -1,5 +1,6 @@
 export const REPLY_TEMPLATES_V1 = Object.freeze({
   recorded:"I've recorded your request for {{capability_label}}.",
+  clarification_fallback:"I need a bit more detail. Could you tell me more about what you need?",
   waiting:"I'm still waiting on your answer about {{capability_label}}. Please answer that first.",
   unsupported_capability:"I can't handle that request yet.",
   informational:"I can help you understand that. What would you like to know?",

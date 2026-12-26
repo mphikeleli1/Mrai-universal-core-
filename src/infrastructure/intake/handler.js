@@ -3,7 +3,7 @@ import { decideIntakeReply } from "../../core/intake/reply-policy.js";
 import { REPLY_TEMPLATES_V1 } from "../../core/intake/reply-templates.v1.js";
 import { sha256Hex } from "../../core/security/canonical-json.js";
 
-const FALLBACK_CLARIFICATION = "I need a bit more detail. Could you tell me more about what you need?";
+const FALLBACK_CLARIFICATION = REPLY_TEMPLATES_V1.clarification_fallback;
 function uniqueConflict(error) { return /unique constraint|constraint failed/i.test(String(error?.message||error)); }
 function unsafeClarification(text) {
   if (/(?:https?:\/\/|www\.)\S+/iu.test(text)) return "URL";

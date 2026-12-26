@@ -561,6 +561,11 @@ test("real D1 intake handles food and permit fixture packs through the same hand
     capability_id:"fixture.food",clarification:"Which suburb should I use?",
     confidence:"high",flags:[]
   }});
+  const followup=await seedIntakeInterpretation({owner,suffix:"fixture-food-followup",result:{
+    v:1,kind:"clarify",language:"en",summary:"The user again asks for food delivery.",
+    capability_id:"fixture.food",clarification:"What delivery address should I use?",
+    confidence:"high",flags:[]
+  }});
   const permit=await seedIntakeInterpretation({owner,suffix:"fixture-permit",result:{
     v:1,kind:"propose",language:"en",summary:"The user needs help with a permit.",
     capability_id:"fixture.permit",clarification:null,confidence:"high",flags:["emergency"]
@@ -575,19 +580,17 @@ test("real D1 intake handles food and permit fixture packs through the same hand
     db,taskRepository:repository,payloadSealer:food.sealer,activeSealKeyId:"seal-1",
     clock:{now:()=>now},idGenerator:ids,capabilityRegistry:registry,enabled:"on"
   });
-  const first=await handler.handleOne(food.interpretationId);
-  const second=await handler.handleOne(permit.interpretationId);
-  assert.equal(first.status,"handled");
-  assert.equal(second.status,"handled");
+  const sweeps=await Promise.all([handler.handlePending({limit:10}),handler.handlePending({limit:10})]);
+  assert.ok(sweeps.every(result=>result.handled===3));
   assert.equal((await handler.handleOne(food.interpretationId)).status,"already_handled");
   const tasks=await db.prepare("SELECT lifecycle_status FROM core_tasks WHERE owner_user_id=? ORDER BY task_id").bind(owner).all();
   assert.deepEqual((tasks.results||[]).map(x=>x.lifecycle_status).sort(),["CLARIFYING","RECEIVED"]);
   const handling=await db.prepare("SELECT COUNT(*) AS n FROM interpretation_handling WHERE owner_user_id=?").bind(owner).first();
-  assert.equal(handling.n,2);
+  assert.equal(handling.n,3);
   const messages=await db.prepare(`SELECT p.payload_id,p.owner_user_id,p.purpose,p.key_id,p.algorithm,p.nonce_b64,p.ciphertext_b64,p.auth_tag_b64
     FROM outbound_messages o JOIN protected_payloads p ON p.payload_id=o.payload_id
     WHERE o.owner_user_id=? ORDER BY o.idempotency_key`).bind(owner).all();
-  assert.equal(messages.results.length,3);
+  assert.equal(messages.results.length,4);
   const texts=[];
   for(const row of messages.results) {
     texts.push(JSON.parse(await food.sealer.open({
@@ -596,6 +599,7 @@ test("real D1 intake handles food and permit fixture packs through the same hand
     })).text);
   }
   assert.ok(texts.includes("Which suburb should I use?"));
+  assert.ok(texts.includes("I'm still waiting on your answer about food delivery. Please answer that first."));
   assert.ok(texts.includes("I've recorded your request for permit application."));
   assert.ok(texts.includes("If you or someone else is in danger, call 10111 (police), 10177 (ambulance and fire) or 112 from a mobile phone."));
   const contextProvider=createD1IntakeContextProvider({db,payloadSealer:food.sealer});
@@ -731,3 +735,37 @@ test("stale 24-hour expiry racing a user's answer cannot both transition the tas
   assert.ok(["EXPIRED","READY_FOR_REVIEW"].includes(task.lifecycle_status));
   assert.equal(results.filter(result=>result.status==="rejected").length<=1,true);
 });
+
+test("model-authored clarifications containing links, contact details, digit runs or credential terms use the fixed fallback",async()=>{
+  const unsafe=[
+    "Visit https://example.com for details.",
+    "Email person@example.com for details.",
+    "Call +27 82 123 4567 for details.",
+    "Use reference number 1234.",
+    "Please send your password."
+  ];
+  for(let index=0;index<unsafe.length;index++){
+    const owner="unsafe-clarification-owner-"+index;
+    const suffix="unsafe-clarification-"+index;
+    const fixture=await seedIntakeInterpretation({owner,suffix,result:{
+      v:1,kind:"clarify",language:"en",summary:"The user needs more information.",
+      capability_id:null,clarification:unsafe[index],confidence:"high",flags:[]
+    }});
+    const handler=createD1IntakeHandler({
+      db,taskRepository:repository,payloadSealer:fixture.sealer,activeSealKeyId:"seal-1",
+      clock:{now:()=>now},idGenerator:{next:(()=>{let n=0;return()=>suffix+"-id-"+(++n);})()},
+      capabilityRegistry:createCapabilityRegistry([]),enabled:"on"
+    });
+    assert.equal((await handler.handleOne(fixture.interpretationId)).replyKind,"model_clarification");
+    const row=await db.prepare(`SELECT p.payload_id,p.owner_user_id,p.purpose,p.key_id,p.algorithm,p.nonce_b64,p.ciphertext_b64,p.auth_tag_b64
+      FROM outbound_messages o JOIN protected_payloads p ON p.payload_id=o.payload_id
+      WHERE o.owner_user_id=?`).bind(owner).first();
+    const opened=JSON.parse(await fixture.sealer.open({
+      payloadId:row.payload_id,ownerUserId:row.owner_user_id,purpose:row.purpose,keyId:row.key_id,
+      algorithm:row.algorithm,nonceB64:row.nonce_b64,ciphertextB64:row.ciphertext_b64,authTagB64:row.auth_tag_b64
+    }));
+    assert.equal(opened.text,"I need a bit more detail. Could you tell me more about what you need?");
+    assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM core_tasks WHERE owner_user_id=?").bind(owner).first()).n,0);
+  }
+});
+

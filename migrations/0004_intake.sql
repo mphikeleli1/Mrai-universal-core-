@@ -3,7 +3,7 @@ PRAGMA foreign_keys = ON;
 CREATE TABLE interpretation_handling (
   interpretation_id TEXT PRIMARY KEY REFERENCES interpretations(interpretation_id),
   owner_user_id TEXT NOT NULL REFERENCES identities(user_id),
-  task_id TEXT REFERENCES core_tasks(task_id),
+  task_id TEXT REFERENCES core_tasks(task_id) DEFERRABLE INITIALLY DEFERRED,
   reply_kind TEXT NOT NULL CHECK(reply_kind IN (
     'recorded','waiting','clarification','model_clarification',
     'informational','unsupported','unsupported_capability','refuse'
