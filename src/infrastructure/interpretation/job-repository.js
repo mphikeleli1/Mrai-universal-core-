@@ -1,3 +1,4 @@
+import { PROMPT_VERSION, PROMPT_SHA256 } from "../../core/interpretation/prompts/v1.js";
 export function createD1InterpretationJobRepository(db, { clock, idGenerator, leaseMs = 30000 } = {}) {
   if (!db?.prepare || typeof clock?.now !== "function" || typeof idGenerator?.next !== "function") {
     throw new TypeError("D1, clock and ID generator are required");
@@ -147,15 +148,30 @@ export function createD1InterpretationJobRepository(db, { clock, idGenerator, le
       const now = nowUtc();
       const cutoff = new Date(Date.parse(now)-48*60*60*1000).toISOString();
       const rows = await db.prepare(`
-        SELECT job_id FROM interpretation_jobs WHERE status='PENDING' AND created_at<=? LIMIT 50
+        SELECT job_id,attempt_count FROM interpretation_jobs WHERE status='PENDING' AND created_at<=? LIMIT 50
       `).bind(cutoff).all();
-      const ids = (rows.results || []).map(row=>row.job_id);
-      if (!ids.length) return 0;
-      const results = await db.batch(ids.map(id=>db.prepare(`
-        UPDATE interpretation_jobs SET status='FAILED_FINAL',updated_at=?,version=version+1
-        WHERE job_id=? AND status='PENDING' AND created_at<=?
-      `).bind(now,id,cutoff)));
-      return results.reduce((sum,item)=>sum+Number(item?.meta?.changes ?? item?.changes ?? 0),0);
+      const expired = rows.results || [];
+      let count=0;
+      for(const row of expired){
+        const attemptNumber=Number(row.attempt_count)+1;
+        const results=await db.batch([
+          db.prepare(`
+            UPDATE interpretation_jobs SET status='FAILED_FINAL',attempt_count=attempt_count+1,
+              updated_at=?,version=version+1
+            WHERE job_id=? AND status='PENDING' AND created_at<=?
+          `).bind(now,row.job_id,cutoff),
+          db.prepare(`
+            INSERT INTO interpretation_attempts
+              (attempt_id,job_id,attempt_number,fencing_token,model_role,model_id,prompt_version,prompt_sha256,outcome,reason_code,attempted_at)
+            SELECT ?,?,?,?,'none','none',?,?,'local','JOB_EXPIRED',?
+            WHERE EXISTS(SELECT 1 FROM interpretation_jobs
+              WHERE job_id=? AND status='FAILED_FINAL' AND attempt_count>=?)
+          `).bind(idGenerator.next(),row.job_id,attemptNumber,"expiry",PROMPT_VERSION,PROMPT_SHA256,
+            now,row.job_id,attemptNumber)
+        ]);
+        count+=Number(results?.[0]?.meta?.changes ?? results?.[0]?.changes ?? 0);
+      }
+      return count;
     },
     async recoverExpiredRunning({ gate }) {
       const now = nowUtc();
