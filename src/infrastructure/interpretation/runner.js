@@ -48,7 +48,7 @@ export function createInterpretationRunner({
         reservation=await usageGate.reserve({
           jobId:candidate.job_id,generation:candidate.generation,
           idempotencyKey:"interp:"+candidate.job_id+":"+candidate.generation,
-          ownerUserId:candidate.owner_user_id
+          ownerUserId:candidate.owner_user_id,appEnv,enforcement
         });
       } catch {
         return Object.freeze({status:"denied",reason:"GATE_DENIED"});
@@ -118,7 +118,7 @@ export function createInterpretationRunner({
           });
           const decision=nextAttempt({
             outcome:attemptOutcome==="valid" ? "valid" : "error",
-            reason:validation?.valid ? null : (validation?.reason || response?.reason),
+            reason:validation && !validation.valid ? validation.reason : (response?.reason || "TRANSPORT"),
             statusCode:response?.statusCode,
             attemptIndex:index
           });
