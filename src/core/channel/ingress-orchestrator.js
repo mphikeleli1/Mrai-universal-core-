@@ -33,7 +33,8 @@ export function createChannelIngress({
         return Object.freeze({ status: "status_recorded" });
       }
 
-      const lookupHash = await hmac.digest(lookupKeyId, event.senderChatId);
+      const senderNumber = event.senderChatId.replace(/@c\\.us$/, "");
+      const lookupHash = await hmac.digest(lookupKeyId, senderNumber);
       const route = await routeRepository.findActiveByLookupHash(lookupHash);
       if (!route || route.status !== "active") return Object.freeze({ status: "not_allowlisted" });
       const normalized = normalizeChannelMessage(event);
