@@ -434,13 +434,13 @@ test("D1 refuses completion and final failure when the reservation guard is fals
     .bind("guard-conversation","user-1",now,now).run();
   const inbound=await sealer.seal({ownerUserId:"user-1",payloadId:"guard-inbound-payload",purpose:"whatsapp-inbound",
     plaintext:JSON.stringify({type:"text",text:"guard test"}),keyId:"seal-1"});
-  await db.prepare(\`INSERT INTO protected_payloads
+  await db.prepare(`INSERT INTO protected_payloads
     (payload_id,owner_user_id,purpose,key_id,algorithm,nonce_b64,ciphertext_b64,auth_tag_b64,created_at,expires_at)
-    VALUES(?,?,?,?,?,?,?,?,?,NULL)\`).bind(inbound.payloadId,inbound.ownerUserId,inbound.purpose,inbound.keyId,
+    VALUES(?,?,?,?,?,?,?,?,?,NULL)`).bind(inbound.payloadId,inbound.ownerUserId,inbound.purpose,inbound.keyId,
       inbound.algorithm,inbound.nonceB64,inbound.ciphertextB64,inbound.authTagB64,now).run();
-  await db.prepare(\`INSERT INTO inbound_events
+  await db.prepare(`INSERT INTO inbound_events
     (event_id,channel,provider_message_id,provider_event_type,provider_status,owner_user_id,conversation_id,payload_id,provider_timestamp,received_at,processing_status)
-    VALUES(?,'whatsapp',?,'incomingMessageReceived',NULL,'user-1','guard-conversation',?,1798192800,?,'RECEIVED_PENDING_INTERPRETATION')\`)
+    VALUES(?,'whatsapp',?,'incomingMessageReceived',NULL,'user-1','guard-conversation',?,1798192800,?,'RECEIVED_PENDING_INTERPRETATION')`)
     .bind("guard-event","provider-guard",inbound.payloadId,now).run();
   let id=0;
   const ids={next:()=> "guard-id-"+(++id)};
@@ -472,13 +472,13 @@ test("D1 keeps a 60-second interpretation inside the minimum 120-second lease", 
     .bind("lease-conversation","user-2",now,now).run();
   const inbound=await sealer.seal({ownerUserId:"user-2",payloadId:"lease-inbound-payload",purpose:"whatsapp-inbound",
     plaintext:JSON.stringify({type:"text",text:"lease test"}),keyId:"seal-1"});
-  await db.prepare(\`INSERT INTO protected_payloads
+  await db.prepare(`INSERT INTO protected_payloads
     (payload_id,owner_user_id,purpose,key_id,algorithm,nonce_b64,ciphertext_b64,auth_tag_b64,created_at,expires_at)
-    VALUES(?,?,?,?,?,?,?,?,?,NULL)\`).bind(inbound.payloadId,inbound.ownerUserId,inbound.purpose,inbound.keyId,
+    VALUES(?,?,?,?,?,?,?,?,?,NULL)`).bind(inbound.payloadId,inbound.ownerUserId,inbound.purpose,inbound.keyId,
       inbound.algorithm,inbound.nonceB64,inbound.ciphertextB64,inbound.authTagB64,now).run();
-  await db.prepare(\`INSERT INTO inbound_events
+  await db.prepare(`INSERT INTO inbound_events
     (event_id,channel,provider_message_id,provider_event_type,provider_status,owner_user_id,conversation_id,payload_id,provider_timestamp,received_at,processing_status)
-    VALUES(?,'whatsapp',?,'incomingMessageReceived',NULL,'user-2','lease-conversation',?,1798192800,?,'RECEIVED_PENDING_INTERPRETATION')\`)
+    VALUES(?,'whatsapp',?,'incomingMessageReceived',NULL,'user-2','lease-conversation',?,1798192800,?,'RECEIVED_PENDING_INTERPRETATION')`)
     .bind("lease-event","provider-lease",inbound.payloadId,now).run();
   const ids={next:(()=>{let n=0;return()=> "lease-id-"+(++n);})()};
   const jobs=createD1InterpretationJobRepository(db,{clock,idGenerator:ids});
