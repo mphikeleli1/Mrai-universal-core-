@@ -466,7 +466,7 @@ test("D1 keeps a 60-second interpretation inside the minimum 120-second lease", 
   const sealer=createAesGcmSealer({keyProvider:{getEncryptionKey:()=>new Uint8Array(32).fill(15)}});
   let time=Date.parse(now);
   const clock={now:()=>new Date(time).toISOString()};
-  const inbound=await sealer.seal({ownerUserId:"user-2",payloadId:"lease-inbound-payload",purpose:"whatsapp-inbound",
+  const inbound=await sealer.seal({ownerUserId:"user-1",payloadId:"lease-inbound-payload",purpose:"whatsapp-inbound",
     plaintext:JSON.stringify({type:"text",text:"lease test"}),keyId:"seal-1"});
   await db.prepare(`INSERT INTO protected_payloads
     (payload_id,owner_user_id,purpose,key_id,algorithm,nonce_b64,ciphertext_b64,auth_tag_b64,created_at,expires_at)
@@ -474,7 +474,7 @@ test("D1 keeps a 60-second interpretation inside the minimum 120-second lease", 
       inbound.algorithm,inbound.nonceB64,inbound.ciphertextB64,inbound.authTagB64,now).run();
   await db.prepare(`INSERT INTO inbound_events
     (event_id,channel,provider_message_id,provider_event_type,provider_status,owner_user_id,conversation_id,payload_id,provider_timestamp,received_at,processing_status)
-    VALUES(?,'whatsapp',?,'incomingMessageReceived',NULL,'user-2','stale-conversation',?,1798192800,?,'RECEIVED_PENDING_INTERPRETATION')`)
+    VALUES(?,'whatsapp',?,'incomingMessageReceived',NULL,'user-1','interpretation-conversation',?,1798192800,?,'RECEIVED_PENDING_INTERPRETATION')`)
     .bind("lease-event","provider-lease",inbound.payloadId,now).run();
   const ids={next:(()=>{let n=0;return()=> "lease-id-"+(++n);})()};
   const jobs=createD1InterpretationJobRepository(db,{clock,idGenerator:ids});
