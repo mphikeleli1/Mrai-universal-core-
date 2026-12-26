@@ -3,7 +3,8 @@ import { isUsageGate } from "../../core/ports/interpretation.js";
 export const denyAllGate = Object.freeze({
   async reserve() { return Object.freeze({ allowed: false, reason: "GATE_DENIED" }); },
   prepareCommit() { return []; },
-  prepareRelease() { return []; }
+  prepareRelease() { return []; },
+  reservationGuard() { return Object.freeze({ sql: "1=1", params: [] }); }
 });
 
 export const unmeteredGate = Object.freeze({
@@ -14,7 +15,8 @@ export const unmeteredGate = Object.freeze({
     return Object.freeze({ allowed: true, reservationId: "unmetered:" + jobId + ":" + generation, unmetered: true });
   },
   prepareCommit() { return []; },
-  prepareRelease() { return []; }
+  prepareRelease() { return []; },
+  reservationGuard() { return Object.freeze({ sql: "1=1", params: [] }); }
 });
 
 export function selectUsageGate({ configuredGate, appEnv, enforcement }) {
