@@ -3,7 +3,7 @@ export const InterpreterPort = Object.freeze({
   name: "InterpreterPort"
 });
 export const UsageGate = Object.freeze({
-  methods: Object.freeze(["reserve","prepareCommit","prepareRelease"]),
+  methods: Object.freeze(["reserve","prepareCommit","prepareRelease","reservationGuard"]),
   name: "UsageGate"
 });
 export function isInterpreterPort(port) {
