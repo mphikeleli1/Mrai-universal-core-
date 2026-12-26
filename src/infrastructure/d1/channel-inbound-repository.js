@@ -92,7 +92,7 @@ export function createD1ChannelInboundRepository(db) {
           db.prepare(`INSERT INTO inbound_events
             (event_id,channel,provider_message_id,provider_event_type,provider_status,owner_user_id,conversation_id,payload_id,provider_timestamp,received_at,processing_status)
             VALUES(?,? ,?,'outgoingMessageStatus',?,NULL,NULL,NULL,?,?,?)`).bind(
-              evidence.evidenceId, event.channel, event.providerMessageId, event.providerStatus,
+              event.eventId, event.channel, event.providerMessageId, event.providerStatus,
               event.providerTimestamp, evidence.receivedAt, matched ? "STATUS_MATCHED" : "STATUS_UNMATCHED"
             ),
           db.prepare(`INSERT INTO delivery_evidence
