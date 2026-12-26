@@ -6,6 +6,7 @@ import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:f
 import { delimiter, dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { createD1TaskRepository } from "../../src/infrastructure/d1/task-repository.js";
+import { createAuditService } from "../../src/core/audit/audit-service.js";
 import { createD1InterpretationJobRepository } from "../../src/infrastructure/interpretation/job-repository.js";
 import { createInterpretationRunner } from "../../src/infrastructure/interpretation/runner.js";
 import { createFakeInterpreter } from "../../src/infrastructure/interpretation/fake-interpreter.js";
@@ -583,8 +584,15 @@ test("real D1 intake handles food and permit fixture packs through the same hand
   const sweeps=await Promise.all([handler.handlePending({limit:10}),handler.handlePending({limit:10})]);
   assert.ok(sweeps.reduce((total,result)=>total+result.handled,0)>=3);
   assert.equal((await handler.handleOne(food.interpretationId)).status,"already_handled");
-  const tasks=await db.prepare("SELECT lifecycle_status FROM core_tasks WHERE owner_user_id=? ORDER BY task_id").bind(owner).all();
+  const tasks=await db.prepare("SELECT task_id,lifecycle_status FROM core_tasks WHERE owner_user_id=? ORDER BY task_id").bind(owner).all();
   assert.deepEqual((tasks.results||[]).map(x=>x.lifecycle_status).sort(),["CLARIFYING","RECEIVED"]);
+  const clarifyingTask=tasks.results.find(task=>task.lifecycle_status==="CLARIFYING");
+  const audit=createAuditService({repository});
+  const handlerEvents=await repository.listEvents(clarifyingTask.task_id);
+  const handlerChain=await audit.verifyChain(clarifyingTask.task_id);
+  assert.equal(handlerChain.valid,true);
+  assert.equal(handlerChain.eventCount,1);
+  assert.equal(handlerChain.headHash,handlerEvents.at(-1).integrityHash);
   const handling=await db.prepare("SELECT COUNT(*) AS n FROM interpretation_handling WHERE owner_user_id=?").bind(owner).first();
   assert.equal(handling.n,3);
   const messages=await db.prepare(`SELECT p.payload_id,p.owner_user_id,p.purpose,p.key_id,p.algorithm,p.nonce_b64,p.ciphertext_b64,p.auth_tag_b64
@@ -700,6 +708,11 @@ test("24-hour clarification expiry uses the Batch A transition and hash chain; r
     previousHash:events[1].previousHash
   });
   assert.equal(events[1].integrityHash,hash);
+  const audit=createAuditService({repository});
+  const chain=await audit.verifyChain(taskId);
+  assert.equal(chain.valid,true);
+  assert.equal(chain.eventCount,2);
+  assert.equal(chain.headHash,events.at(-1).integrityHash);
 });
 
 test("stale 24-hour expiry racing a user's answer cannot both transition the task",async()=>{
