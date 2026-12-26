@@ -6,6 +6,7 @@ import { claimPendingMessage, settleSend, expiredSendingOutcome } from "../src/c
 import { inboundEventContract } from "../src/core/contracts/inbound-event.js";
 import { outboundMessageContract } from "../src/core/contracts/outbound-message.js";
 import { deliveryEvidenceContract } from "../src/core/contracts/delivery-evidence.js";
+import { createChannelIngress } from "../src/core/channel/ingress-orchestrator.js";
 
 const at = "2026-12-26T08:00:00.000Z";
 
@@ -65,4 +66,64 @@ test("outbox fencing permits one claim and unknown never returns to pending", ()
   assert.equal(unknown.message.status, "UNKNOWN");
   assert.equal(expiredSendingOutcome(claimed, "2026-12-26T08:01:00.000Z").status, "UNKNOWN");
   assert.equal(expiredSendingOutcome(unknown.message, "2026-12-26T08:01:00.000Z"), null);
+});
+
+
+test("ingress checks every configured HMAC key and seals with the active seal key", async () => {
+  const at = "2026-12-26T08:00:30.000Z";
+  let sequence = 0;
+  let sealedInput;
+  let lookedUp;
+  let rateWindow;
+  const ingress = createChannelIngress({
+    channelPort: {
+      parseInbound: () => ({
+        kind: "message", contentType: "text", content: { text: "hello" },
+        senderChatId: "27820001111@c.us", providerMessageId: "provider-1",
+        providerTimestamp: 1798272030
+      })
+    },
+    hmac: { digest: async (keyId, sender) => keyId + ":" + sender },
+    routeRepository: {
+      findActiveByLookupHashes: async hashes => {
+        lookedUp = hashes;
+        return { ownerUserId: "user-1", status: "active", payloadKeyId: "old-seal" };
+      }
+    },
+    conversationRepository: {
+      findOrCreateActive: async () => ({ conversationId: "conversation-1", ownerUserId: "user-1" })
+    },
+    payloadSealer: {
+      seal: async input => {
+        sealedInput = input;
+        return {
+          payloadId: input.payloadId, ownerUserId: input.ownerUserId,
+          purpose: input.purpose, keyId: input.keyId,
+          algorithm: "AES-256-GCM", nonceB64: "nonce",
+          ciphertextB64: "ciphertext", authTagB64: "tag"
+        };
+      }
+    },
+    inboundRepository: {
+      countRecentMessages: async input => { rateWindow = input; return 0; },
+      insertMessage: async () => ({ inserted: true }),
+      insertStatus: async () => ({ inserted: true })
+    },
+    clock: { now: () => at },
+    idGenerator: { next: () => "generated-" + (++sequence) },
+    lookupKeyIds: ["hmac-old", "hmac-new"],
+    activeSealKeyId: "seal-new"
+  });
+  const result = await ingress.receive({});
+  assert.equal(result.status, "received");
+  assert.deepEqual(lookedUp, [
+    { keyId: "hmac-old", lookupHash: "hmac-old:27820001111" },
+    { keyId: "hmac-new", lookupHash: "hmac-new:27820001111" }
+  ]);
+  assert.equal(sealedInput.keyId, "seal-new");
+  assert.equal(sealedInput.purpose, "whatsapp-inbound");
+  assert.deepEqual(rateWindow, {
+    conversationId: "conversation-1",
+    since: "2026-12-26T08:00:30.000Z".replace("08:00:30", "08:00:30")
+  });
 });
