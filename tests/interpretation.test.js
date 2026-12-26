@@ -177,6 +177,6 @@ test("Batch C infrastructure imports no real model provider SDK",async()=>{
   const names=await readdir(directory);
   for(const name of names.filter(value=>value.endsWith(".js"))){
     const source=await readFile(new URL(name,directory),"utf8");
-    assert.doesNotMatch(source,/from\\s+["'](?:openai|@anthropic-ai\\/sdk|@google\\/generative-ai|groq-sdk|@mistralai\\/mistralai)/i,name);
+    assert.doesNotMatch(source,/from\s+["'](?:openai|@anthropic-ai\/sdk|@google\/generative-ai|groq-sdk|@mistralai\/mistralai)/i,name);
   }
 });
