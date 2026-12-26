@@ -13,15 +13,27 @@ const mapTask = row => row && ({
 export function createD1TaskRepository(db, { now = () => new Date() } = {}) {
   if (!db?.prepare || !db?.batch) throw new TypeError("D1 binding with batch support required");
   return {
-    async create(task) {
+    prepareCreate(task) {
       if (!task?.taskId || !task.ownerUserId || !isUtcTimestamp(task.createdAt) ||
           !isUtcTimestamp(task.updatedAt) || task.version !== 1) throw new TypeError("Invalid task");
-      await db.prepare(`
+      const statements = [db.prepare(`
         INSERT INTO core_tasks(task_id,lifecycle_status,created_at,updated_at,version,owner_user_id,plan_hash)
         VALUES(?,?,?,?,?,?,?)
       `).bind(task.taskId, "RECEIVED", task.createdAt, task.updatedAt,
-        task.version, task.ownerUserId, task.planHash ?? null).run();
-      return task;
+        task.version, task.ownerUserId, task.planHash ?? null)];
+      return Object.freeze({
+        statements:Object.freeze(statements), count:statements.length,
+        interpret(results) {
+          if (!Array.isArray(results) || results.length !== statements.length) {
+            throw new TypeError("Task creation result slice is invalid");
+          }
+          return task;
+        }
+      });
+    },
+    async create(task) {
+      const prepared = this.prepareCreate(task);
+      return prepared.interpret(await db.batch(prepared.statements));
     },
     async get(taskId, ownerUserId) {
       return mapTask(await db.prepare("SELECT * FROM core_tasks WHERE task_id=? AND owner_user_id=?")
@@ -55,7 +67,7 @@ export function createD1TaskRepository(db, { now = () => new Date() } = {}) {
         sequenceNo: row.sequence_no, transitionId: row.transition_id
       }));
     },
-    async transition(input) {
+    prepareTransition(input) {
       const { taskId, ownerUserId, expectedVersion, expectedHeadHash = null, from, to,
         transitionId, occurredAt, actor, payload = {}, nextHeadHash, planHash,
         approval = null } = input ?? {};
@@ -164,29 +176,41 @@ export function createD1TaskRepository(db, { now = () => new Date() } = {}) {
         expectedVersion + 1, transitionId, nextHeadHash, transitionId);
       statements.push(insert);
 
-      const results = await db.batch(statements);
-      const updateIndex = statements.length - 2;
-      const eventIndex = statements.length - 1;
-      const updated = changes(results[updateIndex]);
-      const recorded = changes(results[eventIndex]);
-      const approvalChanges = decisionIndex === null ? null : changes(results[decisionIndex]);
-      const pauseChanges = pauseIndex === null ? null : changes(results[pauseIndex]);
-      if ((!decision || approvalChanges === 1) && (!pause || pauseChanges === 1) && updated === 1 && recorded === 1) {
-        return { status: "applied", version: expectedVersion + 1, transitionId };
-      }
-      if (updated === 0 && recorded === 0 &&
-          (!decision || approvalChanges === 0) && (!pause || pauseChanges === 0)) {
-        const replay = await db.prepare(`SELECT task_id FROM core_task_events
-          WHERE transition_id=? AND task_id=? AND event_type=? AND sequence_no=? AND integrity_hash=?`)
-          .bind(transitionId, taskId, `TASK_${to}`, expectedVersion + 1, nextHeadHash).first();
-        if (replay) return { status: "already_applied", transitionId };
-        throw Object.assign(new Error("Task is stale, approval is invalid, or transition is not permitted"), {
-          code: "STALE_OR_ILLEGAL_TRANSITION"
-        });
-      }
-      throw Object.assign(new Error("Atomic transition returned an impossible mixed result"), {
-        code: "ATOMIC_TRANSITION_AMBIGUOUS", approvalChanges, pauseChanges, updated, recorded
+      const count = statements.length;
+      return Object.freeze({
+        statements:Object.freeze(statements), count,
+        async interpret(results) {
+          if (!Array.isArray(results) || results.length !== count) {
+            throw new TypeError("Task transition result slice is invalid");
+          }
+          const updateIndex = count - 2;
+          const eventIndex = count - 1;
+          const updated = changes(results[updateIndex]);
+          const recorded = changes(results[eventIndex]);
+          const approvalChanges = decisionIndex === null ? null : changes(results[decisionIndex]);
+          const pauseChanges = pauseIndex === null ? null : changes(results[pauseIndex]);
+          if ((!decision || approvalChanges === 1) && (!pause || pauseChanges === 1) && updated === 1 && recorded === 1) {
+            return { status: "applied", version: expectedVersion + 1, transitionId };
+          }
+          if (updated === 0 && recorded === 0 &&
+              (!decision || approvalChanges === 0) && (!pause || pauseChanges === 0)) {
+            const replay = await db.prepare(`SELECT task_id FROM core_task_events
+              WHERE transition_id=? AND task_id=? AND event_type=? AND sequence_no=? AND integrity_hash=?`)
+              .bind(transitionId, taskId, `TASK_${to}`, expectedVersion + 1, nextHeadHash).first();
+            if (replay) return { status: "already_applied", transitionId };
+            throw Object.assign(new Error("Task is stale, approval is invalid, or transition is not permitted"), {
+              code: "STALE_OR_ILLEGAL_TRANSITION"
+            });
+          }
+          throw Object.assign(new Error("Atomic transition returned an impossible mixed result"), {
+            code: "ATOMIC_TRANSITION_AMBIGUOUS", approvalChanges, pauseChanges, updated, recorded
+          });
+        }
       });
+    },
+    async transition(input) {
+      const prepared = this.prepareTransition(input);
+      return prepared.interpret(await db.batch(prepared.statements));
     }
   };
 }

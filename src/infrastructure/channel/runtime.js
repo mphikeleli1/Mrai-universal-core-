@@ -15,6 +15,11 @@ import { createInterpretationRunner } from "../interpretation/runner.js";
 import { createFakeInterpreter } from "../interpretation/fake-interpreter.js";
 import { createInterpretationSweeper } from "../interpretation/sweeper.js";
 import { selectUsageGate } from "../interpretation/usage-gates.js";
+import { createD1TaskRepository } from "../d1/task-repository.js";
+import { createCapabilityRegistry } from "../../core/capabilities/registry.js";
+import { createD1IntakeContextProvider } from "../intake/context-provider.js";
+import { createD1IntakeHandler } from "../intake/handler.js";
+import { createIntakeSweeper } from "../intake/sweeper.js";
 
 export function createChannelRuntime(env, { fetchImpl = fetch } = {}) {
   if (!env?.DB) throw new TypeError("D1 binding DB is required");
@@ -40,7 +45,8 @@ export function createChannelRuntime(env, { fetchImpl = fetch } = {}) {
   const conversationRepository = createD1ChannelConversationRepository(env.DB);
   const inboundRepository = createD1ChannelInboundRepository(env.DB);
   const outboxRepository = createD1ChannelOutboxRepository(env.DB);
-  const acknowledgementEnabled = env.CHANNEL_TEST_ACK === "on";
+  const intakeEnabled = env.CORE_REPLIES === "on";
+  const acknowledgementEnabled = !intakeEnabled && env.CHANNEL_TEST_ACK === "on";
   const ingress = createChannelIngress({
     channelPort, hmac, routeRepository, conversationRepository, payloadSealer,
     inboundRepository, clock, idGenerator, lookupKeyIds, activeSealKeyId,
@@ -57,11 +63,22 @@ export function createChannelRuntime(env, { fetchImpl = fetch } = {}) {
     enforcement: env.USAGE_ENFORCEMENT
   });
   const interpretationJobs = createD1InterpretationJobRepository(env.DB,{clock,idGenerator});
+  const taskRepository = createD1TaskRepository(env.DB,{now:()=>new Date(clock.now())});
+  const capabilityRegistry = createCapabilityRegistry([]);
+  const contextProvider = createD1IntakeContextProvider({db:env.DB,payloadSealer,capabilityRegistry});
   const interpreterPort = createFakeInterpreter();
   const interpretationRunner = createInterpretationRunner({
     jobRepository:interpretationJobs,interpreterPort,usageGate,payloadSealer,
-    activeSealKeyId,clock,idGenerator,appEnv:env.APP_ENV,
+    activeSealKeyId,clock,idGenerator,contextProvider,capabilityRegistry,appEnv:env.APP_ENV,
     enforcement:env.USAGE_ENFORCEMENT,enabled:env.INTERPRETER_ENABLED
+  });
+  const intakeHandler = createD1IntakeHandler({
+    db:env.DB,taskRepository,payloadSealer,activeSealKeyId,clock,idGenerator,
+    capabilityRegistry,enabled:intakeEnabled?"on":"off"
+  });
+  const intakeSweeper = createIntakeSweeper({
+    db:env.DB,handler:intakeHandler,taskRepository,clock,idGenerator,
+    enabled:intakeEnabled?"on":"off"
   });
   const interpretationSweeper = createInterpretationSweeper({
     jobRepository:interpretationJobs,runner:interpretationRunner,usageGate,
@@ -69,10 +86,10 @@ export function createChannelRuntime(env, { fetchImpl = fetch } = {}) {
   });
   const sweeper = createChannelSweeper({
     outboxRepository, inboundRepository, acknowledgementService, drain,
-    clock, idGenerator, acknowledgementEnabled, interpretationSweeper
+    clock, idGenerator, acknowledgementEnabled, interpretationSweeper, intakeSweeper
   });
   return Object.freeze({
     channelPort, ingress, drain, sweeper, acknowledgementService, acknowledgementEnabled,
-    interpretationRunner, interpretationJobs, usageGate
+    interpretationRunner, interpretationJobs, usageGate, intakeHandler, intakeSweeper
   });
 }

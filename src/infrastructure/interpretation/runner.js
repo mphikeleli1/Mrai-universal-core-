@@ -2,7 +2,9 @@ import { measureInput } from "../../core/interpretation/input-measure.js";
 import { validateInterpretation } from "../../core/interpretation/output-schema.js";
 import { nextAttempt, ATTEMPT_SEQUENCE } from "../../core/interpretation/attempt-policy.js";
 import { PROMPT_VERSION, PROMPT_SHA256, buildPrompt } from "../../core/interpretation/prompts/v1.js";
+import { PROMPT_VERSION as PROMPT_V2_VERSION, PROMPT_SHA256 as PROMPT_V2_SHA256, buildPromptV2 } from "../../core/interpretation/prompts/v2.js";
 import { isInterpreterPort, isUsageGate } from "../../core/ports/interpretation.js";
+import { CAPABILITY_REGISTRY } from "../../core/capabilities/registry.js";
 
 export const LOCAL_UNSUPPORTED_RESULT = Object.freeze({
   v:1,kind:"unsupported",language:"und",summary:"Unsupported content type",
@@ -11,11 +13,11 @@ export const LOCAL_UNSUPPORTED_RESULT = Object.freeze({
 function reasonForValidation(reason) {
   return ["UNKNOWN_CAPABILITY","PROPOSE_WITHOUT_CAPABILITY","CLARIFY_WITHOUT_QUESTION"].includes(reason) ? reason : "SCHEMA_INVALID";
 }
-function parseRaw(raw) {
+function parseRaw(raw, registry) {
   if (typeof raw !== "string" || !raw.trim()) return { valid:false, reason:"SCHEMA_INVALID" };
   let parsed;
   try { parsed=JSON.parse(raw); } catch { return { valid:false, reason:"SCHEMA_INVALID" }; }
-  const checked=validateInterpretation(parsed);
+  const checked=validateInterpretation(parsed,{registry});
   return checked.valid ? checked : { valid:false, reason:reasonForValidation(checked.reason) };
 }
 function timeoutCall(promise, ms) {
@@ -27,7 +29,7 @@ function timeoutCall(promise, ms) {
 
 export function createInterpretationRunner({
   jobRepository, interpreterPort, usageGate, payloadSealer, activeSealKeyId,
-  clock, idGenerator, appEnv="production", enforcement="enforce", enabled
+  clock, idGenerator, contextProvider=null, capabilityRegistry=CAPABILITY_REGISTRY, appEnv="production", enforcement="enforce", enabled
 }) {
   if (!jobRepository || typeof jobRepository.findNextPending!=="function" ||
       typeof jobRepository.claim!=="function" || typeof jobRepository.loadInbound!=="function" ||
@@ -96,18 +98,27 @@ export function createInterpretationRunner({
         const measured=measureInput(body.text);
         if (!measured.ok) return await jobRepository.failFinal({job,reason:measured.reason,reservation,gate:usageGate,operationType});
         if (!isInterpreterPort(interpreterPort)) return await jobRepository.failFinal({job,reason:"PROVIDER_ERROR",reservation,gate:usageGate,operationType});
+        let promptContext=null;
+        if (typeof contextProvider?.getContext==="function") {
+          try { promptContext=await contextProvider.getContext({ownerUserId:job.owner_user_id}); } catch { promptContext=null; }
+        }
+        const promptVersion=promptContext?PROMPT_V2_VERSION:PROMPT_VERSION;
+        const promptSha256=promptContext?PROMPT_V2_SHA256:PROMPT_SHA256;
+        const makePrompt=promptContext
+          ? text=>buildPromptV2(text,promptContext)
+          : buildPrompt;
         let completed=false;
         for (let index=0;index<ATTEMPT_SEQUENCE.length;index++) {
           const role=ATTEMPT_SEQUENCE[index];
           let response;
           try {
             response=await timeoutCall(interpreterPort.interpret({
-              prompt:buildPrompt(measured.text),modelRole:role,maxOutputTokens:400,timeoutMs:20000
+              prompt:makePrompt(measured.text),modelRole:role,maxOutputTokens:400,timeoutMs:20000
             }),20000);
           } catch { response={outcome:"error",reason:"TRANSPORT"}; }
           let validation=null, attemptOutcome, reasonCode=null;
           if (response?.outcome==="ok") {
-            validation=parseRaw(response.raw);
+            validation=parseRaw(response.raw,capabilityRegistry);
             if (validation.valid) { attemptOutcome="valid"; result=validation.value; }
             else { attemptOutcome="invalid"; reasonCode=validation.reason; }
           } else {
@@ -118,7 +129,7 @@ export function createInterpretationRunner({
           await jobRepository.appendAttempt({
             attemptId:idGenerator.next(),jobId:job.job_id,attemptNumber:job.attempt_count+index+1,
             fencingToken:job.fencing_token,modelRole:role,modelId:String(interpreterPort.modelId || "fake"),
-            promptVersion:PROMPT_VERSION,promptSha256:PROMPT_SHA256,outcome:attemptOutcome,
+            promptVersion,promptSha256,outcome:attemptOutcome,
             reasonCode,attemptedAt:clock.now()
           });
           const decision=nextAttempt({
@@ -134,7 +145,7 @@ export function createInterpretationRunner({
       } else {
         return await jobRepository.failFinal({job,reason:"UNSUPPORTED_CONTENT_TYPE",reservation,gate:usageGate,operationType});
       }
-      const checked=validateInterpretation(result);
+      const checked=validateInterpretation(result,{registry:capabilityRegistry});
       if (!checked.valid) return await jobRepository.failFinal({job,reason:checked.reason,reservation,gate:usageGate,operationType});
       const payloadId=idGenerator.next();
       let sealed;

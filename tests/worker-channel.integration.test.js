@@ -54,7 +54,7 @@ function d1Adapter(database, { failOutboundBatchOnce = false } = {}) {
   };
 }
 
-async function fixture({ failOutboundBatchOnce = false, ack = "on" } = {}) {
+async function fixture({ failOutboundBatchOnce = false, ack = "on", coreReplies } = {}) {
   const database = new DatabaseSync(":memory:");
   database.exec("PRAGMA foreign_keys = ON");
   database.exec(await readFile(new URL("../migrations/0001_core_foundation.sql", import.meta.url), "utf8"));
@@ -69,7 +69,8 @@ async function fixture({ failOutboundBatchOnce = false, ack = "on" } = {}) {
     GREEN_API_INSTANCE_ID: "test-instance",
     GREEN_API_API_TOKEN: "test-api-token",
     GREEN_API_BASE_URL: "https://api.green-api.com",
-    CHANNEL_TEST_ACK: ack
+    CHANNEL_TEST_ACK: ack,
+    CORE_REPLIES: coreReplies
   };
   const keys = createEnvKeyProvider(env);
   const hmac = createHmacHasher({ keyProvider: keys, cryptoImpl: webcrypto });
@@ -275,6 +276,25 @@ test("temporary acknowledgement is disabled by default and for every value excep
       return new Response(JSON.stringify({ idMessage: "should-not-send" }), { status: 200 });
     };
     assert.equal((await fetchWorker(env, messageBody("inbound-ack-off"))).status, 200);
+    assert.equal(database.prepare("SELECT COUNT(*) AS n FROM inbound_events WHERE provider_event_type='incomingMessageReceived'").get().n, 1);
+    assert.equal(database.prepare("SELECT COUNT(*) AS n FROM outbound_messages").get().n, 0);
+    assert.equal(sends, 0);
+  } finally {
+    globalThis.fetch = originalFetch;
+    database.close();
+  }
+});
+
+test("CORE_REPLIES disables the temporary acknowledgement only when its value is exactly on", async () => {
+  const { database, env } = await fixture({ ack: "on", coreReplies: "on" });
+  const originalFetch = globalThis.fetch;
+  let sends = 0;
+  try {
+    globalThis.fetch = async () => {
+      sends++;
+      return new Response(JSON.stringify({ idMessage: "should-not-send" }), { status: 200 });
+    };
+    assert.equal((await fetchWorker(env, messageBody("inbound-core-replies"))).status, 200);
     assert.equal(database.prepare("SELECT COUNT(*) AS n FROM inbound_events WHERE provider_event_type='incomingMessageReceived'").get().n, 1);
     assert.equal(database.prepare("SELECT COUNT(*) AS n FROM outbound_messages").get().n, 0);
     assert.equal(sends, 0);
