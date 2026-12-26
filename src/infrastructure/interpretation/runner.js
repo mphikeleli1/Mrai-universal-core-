@@ -145,7 +145,7 @@ export function createInterpretationRunner({
         });
       } catch { return await jobRepository.failFinal({job,reason:"PAYLOAD_INVALID",reservation,gate:usageGate,operationType}); }
       return await jobRepository.complete({
-        job,interpretationId:idGenerator.next(),payload:sealed,result:checked.value,reservation,gate:usageGate
+        job,interpretationId:idGenerator.next(),payload:sealed,result:checked.value,reservation,gate:usageGate,operationType
       });
     }
   });
