@@ -62,6 +62,7 @@ export function createD1UsageGate({
       estCostMicroZar:Number(row.est_cost_micro_zar),status:row.status,createdAt:row.created_at
     });
   };
+  const allowed=async id=>{const reservation=await readReservation(id);return reservation?.status==="HELD"?Object.freeze({allowed:true,...reservation}):deny("GATE_DENIED");};
   const reservationGuard=reservation=>({
     sql:`EXISTS(SELECT 1 FROM usage_reservations r
       JOIN interpretation_jobs j ON j.job_id=r.job_id
@@ -106,10 +107,9 @@ export function createD1UsageGate({
       db.prepare(`INSERT INTO usage_ledger
         (entry_id,reservation_id,generation,user_id,period_id,kind,units_milli,op_type,cost_micro_zar,idempotency_key,created_at)
         SELECT ?,r.reservation_id,r.generation,r.user_id,r.period_id,?,?,r.op_type,${cost},?,?
-        FROM usage_reservations r WHERE r.reservation_id=? AND r.status='HELD'
-          AND EXISTS(SELECT 1 FROM usage_reservation_allocations a WHERE a.reservation_id=r.reservation_id AND a.status='HELD')`)
+        FROM usage_reservations r WHERE r.reservation_id=? AND r.status='HELD' AND ${guard}`)
         .bind(idGenerator.next(),ledgerKind,reservation.weightMilli,...costParams,
-          kind.toLowerCase()+":"+id,at,id),
+          kind.toLowerCase()+":"+id,at,id,id,...leaseParam),
       db.prepare(`UPDATE usage_reservations SET status=?,updated_at=?
         WHERE reservation_id=? AND status='HELD' AND ${guard}`)
         .bind(status,at,id,id,...leaseParam),
@@ -160,12 +160,13 @@ export function createD1UsageGate({
           idempotencyKey!=="interp:"+jobId+":"+generation) return deny("GATE_DENIED");
         const prior=await db.prepare("SELECT reservation_id,status FROM usage_reservations WHERE idempotency_key=?")
           .bind(idempotencyKey).first();
-        if(prior) return prior.status==="HELD"
-          ? Object.freeze({allowed:true,reservationId:prior.reservation_id}) : deny("GATE_DENIED");
+        if(prior) return prior.status==="HELD" ? await allowed(prior.reservation_id) : deny("GATE_DENIED");
         const policy=await db.prepare(`SELECT policy_version_id,included_milli,period_utc_offset_minutes
           FROM usage_policy_versions WHERE effective_from<=? ORDER BY effective_from DESC LIMIT 1`).bind(at).first();
         const weight=await db.prepare(`SELECT weight_milli,effective_from FROM operation_weights
           WHERE op_type='interpretation_text' AND effective_from<=? ORDER BY effective_from DESC LIMIT 1`).bind(at).first();
+        const localWeight=await db.prepare(`SELECT weight_milli FROM operation_weights
+          WHERE op_type='local_result' AND effective_from<=? ORDER BY effective_from DESC LIMIT 1`).bind(at).first();
         const boundRows=await db.prepare(`SELECT b.model_role,b.max_input_tokens,b.max_output_tokens,
           b.worst_case_cost_micro_zar,b.currency FROM operation_cost_bounds b
           WHERE b.op_type='interpretation_text' AND b.effective_from=(
@@ -174,7 +175,7 @@ export function createD1UsageGate({
         const limitRows=await db.prepare(`SELECT p.kind,p.limit_cost_micro_zar,p.currency FROM platform_limits p
           WHERE p.effective_from=(SELECT MAX(x.effective_from) FROM platform_limits x
             WHERE x.kind=p.kind AND x.effective_from<=?)`).bind(at).all();
-        if(!policy || !weight) return deny("GATE_DENIED");
+        if(!policy || !weight || !localWeight || Number(localWeight.weight_milli)!==0) return deny("GATE_DENIED");
         const byRole=new Map((boundRows.results||[]).map(row=>[row.model_role,row]));
         if(INTERPRETATION_MODEL_ROLES.some(role=>!byRole.has(role))) return deny("COST_BOUND_UNAVAILABLE");
         for(const role of INTERPRETATION_MODEL_ROLES) {
@@ -248,7 +249,7 @@ export function createD1UsageGate({
               .bind(reservationId)
           ]);
           if(result.length!==7 || changes(result[1])!==1) throw new Error("Reservation allocation failed");
-          return Object.freeze({allowed:true,reservationId});
+          return await allowed(reservationId);
         } catch {
           const same=await db.prepare("SELECT reservation_id,status FROM usage_reservations WHERE idempotency_key=?")
             .bind(idempotencyKey).first();
