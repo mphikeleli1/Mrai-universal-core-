@@ -25,7 +25,7 @@ mkdirSync(localDir,{recursive:true});
 const persistPath=mkdtempSync(join(localDir,"d1-usage-"));
 const configPath=join(root,"wrangler.jsonc");
 let proxy,db,clockValue="2026-12-26T21:00:00.000Z";
-let id=0;
+let id=0,auditSeq=0;
 const ids={next:()=> "usage-test-"+(++id)};
 const clock={now:()=>clockValue};
 const now=()=>clockValue;
@@ -62,6 +62,7 @@ async function seedJob(owner,jobId) {
 }
 async function seedCostConfig({limits=true,bounds=true}={}) {
   clockValue="2026-12-26T21:00:00.000Z";
+  await db.prepare("UPDATE platform_cost_windows SET reserved_cost_micro_zar=0,actual_cost_micro_zar=0").run();
   if(bounds) {
     const roles=["primary","primary_retry","fallback"];
     for(const role of roles) await db.prepare(`INSERT OR IGNORE INTO operation_cost_bounds
@@ -76,7 +77,7 @@ async function seedCostConfig({limits=true,bounds=true}={}) {
   ]);
   await db.prepare(`INSERT INTO config_audit(audit_id,actor,table_name,before_hash,after_hash,reason,effective_at)
     VALUES('usage-test-config-'||?,'test','test_config',NULL,?,'D1 usage gate fixture','2026-12-26T00:00:00.000Z')`)
-    .bind(String(id),auditHash).run();
+    .bind(String(++auditSeq),auditHash).run();
 }
 function gate() { return createD1UsageGate({db,clock,idGenerator:ids}); }
 async function reserve(owner,jobId,usageGate=gate()) {
