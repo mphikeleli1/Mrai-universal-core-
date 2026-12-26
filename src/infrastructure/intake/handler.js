@@ -6,7 +6,7 @@ import { sha256Hex } from "../../core/security/canonical-json.js";
 const FALLBACK_CLARIFICATION = REPLY_TEMPLATES_V1.clarification_fallback;
 function uniqueConflict(error) { return /unique constraint|constraint failed/i.test(String(error?.message||error)); }
 function unsafeClarification(text) {
-  if (/(?:https?:\/\/|www\.)\S+/iu.test(text)) return "URL";
+  if (/(?:https?:\/\/|www\.)\S+|\b[a-z0-9-]+\.(?:com|org|net|co\.za|gov\.za|edu|io|app|info)\b/iu.test(text)) return "URL";
   if (/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/iu.test(text)) return "EMAIL";
   if (/(?:\+?\d[\d\s().-]{6,}\d)/u.test(text)) return "PHONE";
   if (/\d{4,}/u.test(text)) return "DIGIT_RUN";
