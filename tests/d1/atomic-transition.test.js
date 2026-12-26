@@ -363,6 +363,7 @@ test("D1 expires pending jobs at 48 hours and resets the 200-primary-attempt cap
   const jobs=createD1InterpretationJobRepository(db,{clock,idGenerator:ids});
   assert.equal(await jobs.expireOldPending(),1);
   assert.equal((await db.prepare("SELECT status FROM interpretation_jobs WHERE job_id='expired-old'").first()).status,"FAILED_FINAL");
+  assert.equal((await db.prepare("SELECT reason_code,model_role,model_id,outcome FROM interpretation_attempts WHERE job_id='expired-old'").first()).reason_code,"JOB_EXPIRED");
   assert.equal((await db.prepare("SELECT status FROM interpretation_jobs WHERE job_id='not-expired'").first()).status,"PENDING");
 
   await db.prepare("INSERT INTO inbound_events(event_id,channel,provider_message_id,provider_event_type,provider_status,owner_user_id,conversation_id,payload_id,provider_timestamp,received_at,processing_status) VALUES(?,'whatsapp',?,'incomingMessageReceived',NULL,'user-2','stale-conversation','stale-inbound-payload',1798192800,?,'RECEIVED_PENDING_INTERPRETATION')")
