@@ -232,11 +232,12 @@ test("real D1 claims, seals and atomically completes one interpretation with one
   const clock={now:()=>now};
   const jobs=createD1InterpretationJobRepository(db,{clock,idGenerator:ids});
   assert.equal(await jobs.createRecentJobs({limit:10}),1);
-  await db.prepare("CREATE TABLE usage_commits(reservation_id TEXT PRIMARY KEY)").run();
+  assert.equal(await jobs.createRecentJobs({limit:10}),0,"the unique inbound-event key prevents duplicate jobs");
+  await db.prepare("CREATE TABLE IF NOT EXISTS usage_commits(reservation_id TEXT PRIMARY KEY)").run();
   const gate={
     async reserve({jobId,generation}) { return {allowed:true,reservationId:"commit:"+jobId+":"+generation}; },
     prepareCommit(reservation) {
-      return [db.prepare("INSERT INTO usage_commits(reservation_id) SELECT ? WHERE EXISTS(SELECT 1 FROM interpretation_jobs WHERE job_id='interpretation-generated-1' AND status='DONE')").bind(reservation.reservationId)];
+      return [db.prepare("INSERT INTO usage_commits(reservation_id) SELECT ? WHERE EXISTS(SELECT 1 FROM interpretation_jobs WHERE job_id='interpretation-generated-1' AND status='DONE') AND EXISTS(SELECT 1 FROM interpretations WHERE job_id='interpretation-generated-1')").bind(reservation.reservationId)];
     },
     prepareRelease() { return []; }
   };
