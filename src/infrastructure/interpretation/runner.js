@@ -8,7 +8,6 @@ export const LOCAL_UNSUPPORTED_RESULT = Object.freeze({
   v:1,kind:"unsupported",language:"und",summary:"Unsupported content type",
   capability_id:null,clarification:null,confidence:"high",flags:Object.freeze([])
 });
-
 function reasonForValidation(reason) {
   return ["UNKNOWN_CAPABILITY","PROPOSE_WITHOUT_CAPABILITY","CLARIFY_WITHOUT_QUESTION"].includes(reason) ? reason : "SCHEMA_INVALID";
 }
@@ -20,9 +19,9 @@ function parseRaw(raw) {
   return checked.valid ? checked : { valid:false, reason:reasonForValidation(checked.reason) };
 }
 function timeoutCall(promise, ms) {
-  return new Promise((resolve,reject)=>{
+  return new Promise(resolve=>{
     const timer=setTimeout(()=>resolve({outcome:"error",reason:"TIMEOUT"}),ms);
-    Promise.resolve(promise).then(value=>{clearTimeout(timer);resolve(value);},error=>{clearTimeout(timer);reject(error);});
+    Promise.resolve(promise).then(value=>{clearTimeout(timer);resolve(value);},()=>{clearTimeout(timer);resolve({outcome:"error",reason:"TRANSPORT"});});
   });
 }
 
@@ -63,13 +62,9 @@ export function createInterpretationRunner({
         reservationId:reservation.reservationId,fencingToken
       });
       if (!job) {
-        try {
-          const release=usageGate.prepareRelease(reservation);
-          if (Array.isArray(release) && release.length) await jobRepository.db?.batch?.(release);
-        } catch {}
+        try { await jobRepository.releaseReservation(usageGate,reservation); } catch {}
         return Object.freeze({status:"claim_lost"});
       }
-
       let inbound;
       try { inbound=await jobRepository.loadInbound(job.job_id); }
       catch { return await jobRepository.failFinal({job,reason:"PAYLOAD_INVALID",reservation,gate:usageGate}); }
@@ -86,15 +81,14 @@ export function createInterpretationRunner({
       } catch {
         return await jobRepository.failFinal({job,reason:"PAYLOAD_INVALID",reservation,gate:usageGate});
       }
-
-      let result, localReason=null;
+      let result;
       if (body?.type==="location" || body?.type==="unsupported") {
         result=LOCAL_UNSUPPORTED_RESULT;
-        localReason=body.type==="location" ? "LOCATION_NOT_INTERPRETED" : "UNSUPPORTED_CONTENT_TYPE";
+        const reason=body.type==="location" ? "LOCATION_NOT_INTERPRETED" : "UNSUPPORTED_CONTENT_TYPE";
         await jobRepository.appendAttempt({
           attemptId:idGenerator.next(),jobId:job.job_id,attemptNumber:1,fencingToken:job.fencing_token,
           modelRole:"none",modelId:"none",promptVersion:PROMPT_VERSION,promptSha256:PROMPT_SHA256,
-          outcome:"local",reasonCode:localReason,attemptedAt:clock.now()
+          outcome:"local",reasonCode:reason,attemptedAt:clock.now()
         });
       } else if (body?.type==="text" && typeof body.text==="string") {
         const measured=measureInput(body.text);
@@ -103,12 +97,9 @@ export function createInterpretationRunner({
         let completed=false;
         for (let index=0;index<ATTEMPT_SEQUENCE.length;index++) {
           const role=ATTEMPT_SEQUENCE[index];
-          let response;
-          try {
-            response=await timeoutCall(interpreterPort.interpret({
-              prompt:buildPrompt(measured.text),modelRole:role,maxOutputTokens:400,timeoutMs:20000
-            }),20000);
-          } catch { response={outcome:"error",reason:"TRANSPORT"}; }
+          const response=await timeoutCall(interpreterPort.interpret({
+            prompt:buildPrompt(measured.text),modelRole:role,maxOutputTokens:400,timeoutMs:20000
+          }),20000);
           let validation=null, attemptOutcome, reasonCode=null;
           if (response?.outcome==="ok") {
             validation=parseRaw(response.raw);
@@ -128,28 +119,28 @@ export function createInterpretationRunner({
           const decision=nextAttempt({
             outcome:attemptOutcome==="valid" ? "valid" : "error",
             reason:validation?.valid ? null : (validation?.reason || response?.reason),
+            statusCode:response?.statusCode,
             attemptIndex:index
           });
           if (decision.action==="done") { completed=true; break; }
-          if (decision.action==="fail") return await jobRepository.failFinal({
-            job,reason:decision.reason,reservation,gate:usageGate
-          });
+          if (decision.action==="fail") return await jobRepository.failFinal({job,reason:decision.reason,reservation,gate:usageGate});
         }
         if (!completed) return await jobRepository.failFinal({job,reason:"ATTEMPTS_EXHAUSTED",reservation,gate:usageGate});
       } else {
         return await jobRepository.failFinal({job,reason:"UNSUPPORTED_CONTENT_TYPE",reservation,gate:usageGate});
       }
-
+      const checked=validateInterpretation(result);
+      if (!checked.valid) return await jobRepository.failFinal({job,reason:checked.reason,reservation,gate:usageGate});
       const payloadId=idGenerator.next();
       let sealed;
       try {
         sealed=await payloadSealer.seal({
           ownerUserId:job.owner_user_id,payloadId,purpose:"interpretation-result",
-          plaintext:JSON.stringify(result),keyId:activeSealKeyId
+          plaintext:JSON.stringify(checked.value),keyId:activeSealKeyId
         });
       } catch { return await jobRepository.failFinal({job,reason:"PAYLOAD_INVALID",reservation,gate:usageGate}); }
       return await jobRepository.complete({
-        job,interpretationId:idGenerator.next(),payload:sealed,result,reservation,gate:usageGate
+        job,interpretationId:idGenerator.next(),payload:sealed,result:checked.value,reservation,gate:usageGate
       });
     }
   });

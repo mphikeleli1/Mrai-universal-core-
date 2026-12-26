@@ -20,3 +20,8 @@ export function selectUsageGate({ configuredGate, appEnv, enforcement }) {
   if (enforcement === "off" && appEnv === "development") return unmeteredGate;
   return denyAllGate;
 }
+
+export function assertRealAdapterAllowed({ enforcement }) {
+  if (enforcement !== "enforce") throw new Error("Real interpreter adapter requires enforced commercial usage");
+  return true;
+}

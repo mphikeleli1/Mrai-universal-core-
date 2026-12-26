@@ -1,5 +1,5 @@
 export function createD1InterpretationJobRepository(db, { clock, idGenerator, leaseMs = 30000 } = {}) {
-  if (!db?.prepare || !Array.isArray([1]) || typeof clock?.now !== "function" || typeof idGenerator?.next !== "function") {
+  if (!db?.prepare || typeof clock?.now !== "function" || typeof idGenerator?.next !== "function") {
     throw new TypeError("D1, clock and ID generator are required");
   }
   const nowUtc = () => {
@@ -16,8 +16,7 @@ export function createD1InterpretationJobRepository(db, { clock, idGenerator, le
         LEFT JOIN interpretation_jobs j ON j.inbound_event_id = i.event_id
         WHERE i.provider_event_type='incomingMessageReceived'
           AND i.processing_status='RECEIVED_PENDING_INTERPRETATION'
-          AND i.received_at >= ?
-          AND j.job_id IS NULL
+          AND i.received_at >= ? AND j.job_id IS NULL
         ORDER BY i.received_at, i.event_id LIMIT ?
       `).bind(new Date(Date.parse(now)-86400000).toISOString(), limit).all();
       const items = rows.results || [];
@@ -39,7 +38,8 @@ export function createD1InterpretationJobRepository(db, { clock, idGenerator, le
         WHERE j.status='PENDING'
           AND j.created_at <= ?
           AND (SELECT COUNT(*) FROM interpretation_attempts a
-            WHERE a.job_id IN (SELECT job_id FROM interpretation_jobs WHERE owner_user_id=j.owner_user_id)
+            JOIN interpretation_jobs owner_job ON owner_job.job_id=a.job_id
+            WHERE owner_job.owner_user_id=j.owner_user_id
               AND a.model_role='primary' AND substr(a.attempted_at,1,10)=?) < 200
         ORDER BY j.created_at,j.job_id LIMIT 1
       `).bind(now, day).first();
@@ -48,17 +48,23 @@ export function createD1InterpretationJobRepository(db, { clock, idGenerator, le
     async claim({ jobId, generation, reservationId, fencingToken }) {
       const now = nowUtc();
       const leaseExpiresAt = new Date(Date.parse(now)+leaseMs).toISOString();
-      const row = await db.prepare(`
+      return await db.prepare(`
         UPDATE interpretation_jobs SET status='RUNNING',lease_expires_at=?,fencing_token=?,
-          current_reservation_id=?,attempt_count=attempt_count,updated_at=?,version=version+1
+          current_reservation_id=?,updated_at=?,version=version+1
         WHERE job_id=? AND generation=? AND status='PENDING'
           AND (SELECT COUNT(*) FROM interpretation_attempts a
-            WHERE a.job_id IN (SELECT job_id FROM interpretation_jobs WHERE owner_user_id=interpretation_jobs.owner_user_id)
+            JOIN interpretation_jobs owner_job ON owner_job.job_id=a.job_id
+            WHERE owner_job.owner_user_id=interpretation_jobs.owner_user_id
               AND a.model_role='primary' AND substr(a.attempted_at,1,10)=substr(?,1,10)) < 200
         RETURNING job_id,inbound_event_id,owner_user_id,status,lease_expires_at,fencing_token,
           attempt_count,generation,current_reservation_id,created_at,updated_at,version
-      `).bind(leaseExpiresAt,fencingToken,reservationId,now,jobId,generation,now).first();
-      return row || null;
+      `).bind(leaseExpiresAt,fencingToken,reservationId,now,jobId,generation,now).first() || null;
+    },
+
+    async releaseReservation(gate, reservation) {
+      const statements=gate.prepareRelease(reservation);
+      if (!Array.isArray(statements)) throw new TypeError("UsageGate.prepareRelease must return prepared statements");
+      if (statements.length) await db.batch(statements);
     },
 
     async loadInbound(jobId) {
@@ -94,10 +100,8 @@ export function createD1InterpretationJobRepository(db, { clock, idGenerator, le
           UPDATE interpretation_jobs SET status='DONE',lease_expires_at=NULL,fencing_token=NULL,
             updated_at=?,version=version+1
           WHERE job_id=? AND status='RUNNING' AND fencing_token=?
-            AND current_reservation_id=? AND EXISTS(
-              SELECT 1 WHERE ? IS NOT NULL
-            )
-        `).bind(now,job.job_id,job.fencing_token,reservation.reservationId,reservation.reservationId),
+            AND current_reservation_id=?
+        `).bind(now,job.job_id,job.fencing_token,reservation.reservationId),
         db.prepare(`
           INSERT INTO protected_payloads
             (payload_id,owner_user_id,purpose,key_id,algorithm,nonce_b64,ciphertext_b64,auth_tag_b64,created_at,expires_at)
