@@ -6,6 +6,10 @@ import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:f
 import { delimiter, dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { createD1TaskRepository } from "../../src/infrastructure/d1/task-repository.js";
+import { createD1InterpretationJobRepository } from "../../src/infrastructure/interpretation/job-repository.js";
+import { createInterpretationRunner } from "../../src/infrastructure/interpretation/runner.js";
+import { createFakeInterpreter } from "../../src/infrastructure/interpretation/fake-interpreter.js";
+import { createAesGcmSealer } from "../../src/infrastructure/crypto/aes-gcm-sealer.js";
 
 function findWrangler() {
   for (const directory of (process.env.PATH ?? "").split(delimiter)) {
@@ -199,4 +203,64 @@ test("OUTCOME_UNKNOWN can retry only after recorded NOT_OCCURRED reconciliation"
     payload:{},nextHeadHash:"hash-with-proof",planHash:null
   });
   assert.equal(result.status,"applied");
+});
+
+
+test("real D1 claims, seals and atomically completes one interpretation with one usage commit", async () => {
+  const keyProvider={getEncryptionKey:()=>new Uint8Array(32).fill(7)};
+  const sealer=createAesGcmSealer({keyProvider});
+  await db.prepare("INSERT INTO conversations(conversation_id,owner_user_id,channel,status,created_at,updated_at) VALUES(?,?,'whatsapp','active',?,?)")
+    .bind("interpretation-conversation","user-1",now,now).run();
+  const inboundPayload=await sealer.seal({
+    ownerUserId:"user-1",payloadId:"interpretation-inbound-payload",purpose:"whatsapp-inbound",
+    plaintext:JSON.stringify({type:"text",text:"Please help me"}),keyId:"seal-1"
+  });
+  await db.prepare(`INSERT INTO protected_payloads
+    (payload_id,owner_user_id,purpose,key_id,algorithm,nonce_b64,ciphertext_b64,auth_tag_b64,created_at,expires_at)
+    VALUES(?,?,?,?,?,?,?,?,?,NULL)`).bind(
+      inboundPayload.payloadId,inboundPayload.ownerUserId,inboundPayload.purpose,inboundPayload.keyId,
+      inboundPayload.algorithm,inboundPayload.nonceB64,inboundPayload.ciphertextB64,inboundPayload.authTagB64,now
+    ).run();
+  await db.prepare(`INSERT INTO inbound_events
+    (event_id,channel,provider_message_id,provider_event_type,provider_status,owner_user_id,conversation_id,payload_id,provider_timestamp,received_at,processing_status)
+    VALUES(?,'whatsapp',?,'incomingMessageReceived',NULL,?,?,?,?,?,'RECEIVED_PENDING_INTERPRETATION')`)
+    .bind("interpretation-event","provider-interpretation-1","user-1","interpretation-conversation",
+      inboundPayload.payloadId,1798192800,now).run();
+
+  let id=0;
+  const ids={next:()=> "interpretation-generated-"+(++id)};
+  const clock={now:()=>now};
+  const jobs=createD1InterpretationJobRepository(db,{clock,idGenerator:ids});
+  assert.equal(await jobs.createRecentJobs({limit:10}),1);
+  await db.prepare("CREATE TABLE usage_commits(reservation_id TEXT PRIMARY KEY)").run();
+  const gate={
+    async reserve({jobId,generation}) { return {allowed:true,reservationId:"commit:"+jobId+":"+generation}; },
+    prepareCommit(reservation) {
+      return [db.prepare("INSERT INTO usage_commits(reservation_id) SELECT ? WHERE EXISTS(SELECT 1 FROM interpretation_jobs WHERE job_id='interpretation-generated-1' AND status='DONE')").bind(reservation.reservationId)];
+    },
+    prepareRelease() { return []; }
+  };
+  const result={
+    v:1,kind:"informational",language:"en",summary:"A safe interpretation",
+    capability_id:null,clarification:null,confidence:"medium",flags:[]
+  };
+  const runner=createInterpretationRunner({
+    jobRepository:jobs,interpreterPort:createFakeInterpreter({responses:[{outcome:"ok",raw:JSON.stringify(result)}]}),
+    usageGate:gate,payloadSealer:sealer,activeSealKeyId:"seal-1",clock,idGenerator:ids,
+    appEnv:"test",enforcement:"enforce",enabled:"on"
+  });
+  assert.equal((await runner.runOne()).status,"done");
+  const job=await db.prepare("SELECT status,current_reservation_id FROM interpretation_jobs WHERE inbound_event_id='interpretation-event'").first();
+  assert.equal(job.status,"DONE");
+  const stored=await db.prepare(`SELECT x.owner_user_id,p.purpose,p.key_id,x.kind,x.confidence
+    FROM interpretations x JOIN protected_payloads p ON p.payload_id=x.result_payload_id
+    WHERE x.job_id=(SELECT job_id FROM interpretation_jobs WHERE inbound_event_id='interpretation-event')`).first();
+  assert.equal(stored.owner_user_id,"user-1");
+  assert.equal(stored.purpose,"interpretation-result");
+  assert.equal(stored.key_id,"seal-1");
+  assert.equal(stored.kind,"informational");
+  assert.equal(stored.confidence,"medium");
+  assert.equal((await db.prepare("SELECT COUNT(*) AS count FROM usage_commits").first()).count,1);
+  assert.equal((await runner.runOne()).status,"empty");
+  assert.equal((await db.prepare("SELECT COUNT(*) AS count FROM usage_commits").first()).count,1);
 });
