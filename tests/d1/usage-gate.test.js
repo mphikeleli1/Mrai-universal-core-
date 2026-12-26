@@ -60,7 +60,7 @@ async function seedJob(owner,jobId) {
     (job_id,inbound_event_id,owner_user_id,status,created_at,updated_at)
     VALUES(?,?,?,'PENDING',?,?)`).bind(jobId,eventId,owner,now(),now()).run();
 }
-async function seedCostConfig({limits=true,bounds=true}={}) {
+async function seedCostConfig({limits=true,bounds=true,effectiveFrom="2026-12-26T00:00:00.000Z"}={}) {
   clockValue="2026-12-26T21:00:00.000Z";
   await db.prepare("UPDATE platform_cost_windows SET reserved_cost_micro_zar=0,actual_cost_micro_zar=0").run();
   if(bounds) {
@@ -68,12 +68,12 @@ async function seedCostConfig({limits=true,bounds=true}={}) {
     for(const role of roles) await db.prepare(`INSERT OR IGNORE INTO operation_cost_bounds
       (op_type,model_role,max_input_tokens,max_output_tokens,input_price_micro_zar_per_mtok,
        output_price_micro_zar_per_mtok,worst_case_cost_micro_zar,currency,effective_from)
-      VALUES('interpretation_text',?,21008,400,1,1,1,'ZAR','2026-12-26T00:00:00.000Z')`)
-      .bind(role).run();
+      VALUES('interpretation_text',?,21008,400,1,1,1,'ZAR',?)`)
+      .bind(role,effectiveFrom).run();
   }
   if(limits) await db.batch([
-    db.prepare("INSERT OR IGNORE INTO platform_limits(kind,limit_cost_micro_zar,currency,effective_from) VALUES('day',1000000,'ZAR','2026-12-26T00:00:00.000Z')"),
-    db.prepare("INSERT OR IGNORE INTO platform_limits(kind,limit_cost_micro_zar,currency,effective_from) VALUES('month',5000000,'ZAR','2026-12-26T00:00:00.000Z')")
+    db.prepare("INSERT OR IGNORE INTO platform_limits(kind,limit_cost_micro_zar,currency,effective_from) VALUES('day',1000000,'ZAR',?)").bind(effectiveFrom),
+    db.prepare("INSERT OR IGNORE INTO platform_limits(kind,limit_cost_micro_zar,currency,effective_from) VALUES('month',5000000,'ZAR',?)").bind(effectiveFrom)
   ]);
   await db.prepare(`INSERT INTO config_audit(audit_id,actor,table_name,before_hash,after_hash,reason,effective_at)
     VALUES('usage-test-config-'||?,'test','test_config',NULL,?,'D1 usage gate fixture','2026-12-26T00:00:00.000Z')`)
@@ -97,7 +97,9 @@ async function snapshot(owner) {
     .bind(owner).first();
 }
 async function costWindow() {
-  return db.prepare("SELECT reserved_cost_micro_zar,actual_cost_micro_zar FROM platform_cost_windows WHERE kind='day' ORDER BY window_start DESC LIMIT 1").first();
+  const date=new Date(clockValue);
+  const day=new Date(Date.UTC(date.getUTCFullYear(),date.getUTCMonth(),date.getUTCDate())).toISOString();
+  return db.prepare("SELECT reserved_cost_micro_zar,actual_cost_micro_zar FROM platform_cost_windows WHERE kind='day' AND window_start=?").bind(day).first();
 }
 
 test("missing cost bounds or platform limits deny before any usage reservation",async()=>{
@@ -434,7 +436,7 @@ test("a new policy version does not change an already-created monthly period",as
 });
 
 test("a reservation crossing the SAST month boundary commits to its original period and UTC cost window",async()=>{
-  await seedCostConfig();
+  await seedCostConfig({effectiveFrom:"2026-12-31T21:59:29.000Z"});
   await seedJob("boundary-owner","boundary-job");
   clockValue="2026-12-31T21:59:30.000Z";
   const usage=gate(),result=await reserve("boundary-owner","boundary-job",usage);
