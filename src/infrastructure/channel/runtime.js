@@ -19,7 +19,7 @@ export function createChannelRuntime(env, { fetchImpl = fetch } = {}) {
   if (!lookupKeyIds.includes(activeHmacKeyId)) throw new TypeError("Active HMAC key must be present in the configured key map");
   const activeSealKeyId = keyProvider.getActiveSealKeyId();
   const clock = Object.freeze({ now: () => new Date().toISOString() });
-  const idGenerator = Object.freeze({ next: () => crypto.randomUUID() });
+  const idGenerator = Object.freeze({ next: () => globalThis.crypto.randomUUID() });
   const hmac = createHmacHasher({ keyProvider });
   const payloadSealer = createAesGcmSealer({ keyProvider });
   const channelPort = createGreenApiChannelPort({
