@@ -1,0 +1,104 @@
+function parseClosedPayload(plaintext, allowedFields, label) {
+  let value;
+  try { value = JSON.parse(plaintext); } catch { throw new TypeError("Invalid " + label + " payload"); }
+  if (!value || typeof value !== "object" || Array.isArray(value) ||
+      Object.getPrototypeOf(value) !== Object.prototype ||
+      Object.keys(value).some(key => !allowedFields.includes(key))) {
+    throw new TypeError("Invalid " + label + " payload");
+  }
+  return value;
+}
+
+function readOutboundText(plaintext) {
+  const value = parseClosedPayload(plaintext, ["v", "text"], "outbound");
+  if (value.v !== 1 || typeof value.text !== "string" || !value.text.trim()) {
+    throw new TypeError("Invalid outbound payload");
+  }
+  return value.text;
+}
+
+function readRouteChatId(plaintext, ownerUserId, payload) {
+  if (payload.ownerUserId !== ownerUserId || payload.purpose !== "whatsapp-route-address") {
+    throw new TypeError("Route address ownership or purpose mismatch");
+  }
+  const value = parseClosedPayload(plaintext, ["v", "chatId"], "route address");
+  if (value.v !== 1 || typeof value.chatId !== "string" || !/^\d{8,15}@c\.us$/.test(value.chatId)) {
+    throw new TypeError("Invalid route address");
+  }
+  return value.chatId;
+}
+
+export function createChannelOutboxDrainer({
+  outboxRepository, routeRepository, payloadSealer, channelPort, clock, idGenerator
+}) {
+  for (const [name, target, methods] of [
+    ["outboxRepository", outboxRepository, ["claimPending", "getClaimedPayload", "settle"]],
+    ["routeRepository", routeRepository, ["getActiveAddressForOwner"]],
+    ["payloadSealer", payloadSealer, ["open"]],
+    ["channelPort", channelPort, ["send"]],
+    ["clock", clock, ["now"]],
+    ["idGenerator", idGenerator, ["next"]]
+  ]) {
+    if (!target || methods.some(method => typeof target[method] !== "function")) {
+      throw new TypeError("Incomplete " + name);
+    }
+  }
+
+  return async function drain(limit = 10) {
+    if (!Number.isSafeInteger(limit) || limit < 1 || limit > 50) throw new TypeError("Invalid drain limit");
+    let processed = 0;
+    for (; processed < limit; processed++) {
+      const now = clock.now();
+      const nowMs = Date.parse(now);
+      if (!Number.isFinite(nowMs)) throw new TypeError("Clock must return a UTC timestamp");
+      const leaseExpiresAt = new Date(nowMs + 60_000).toISOString();
+      const fencingToken = idGenerator.next();
+      const claim = await outboxRepository.claimPending({ now, leaseExpiresAt, fencingToken });
+      if (!claim) break;
+
+      let outcome = "rejected";
+      let providerMessageId = null;
+      try {
+        const stored = await outboxRepository.getClaimedPayload({
+          outboundMessageId: claim.outboundMessageId,
+          ownerUserId: claim.ownerUserId,
+          fencingToken
+        });
+        if (!stored || stored.ownerUserId !== claim.ownerUserId ||
+            stored.sealed?.ownerUserId !== claim.ownerUserId ||
+            stored.sealed?.purpose !== "whatsapp-outbound") {
+          throw new TypeError("Outbound payload ownership or purpose mismatch");
+        }
+        const outboundText = readOutboundText(await payloadSealer.open(stored.sealed));
+        const addressPayload = await routeRepository.getActiveAddressForOwner(claim.ownerUserId);
+        if (!addressPayload) throw new TypeError("Active route address unavailable");
+        const chatId = readRouteChatId(await payloadSealer.open(addressPayload), claim.ownerUserId, addressPayload);
+        const sent = await channelPort.send({
+          deliveryClass: claim.deliveryClass,
+          recipient: chatId,
+          text: outboundText
+        });
+        if (sent?.outcome === "accepted" && typeof sent.providerMessageId === "string" && sent.providerMessageId) {
+          outcome = "accepted";
+          providerMessageId = sent.providerMessageId;
+        } else if (sent?.outcome === "unknown") {
+          outcome = "unknown";
+        } else {
+          outcome = "rejected";
+        }
+      } catch {
+        outcome = "rejected";
+      }
+
+      await outboxRepository.settle({
+        outboundMessageId: claim.outboundMessageId,
+        fencingToken,
+        attemptId: idGenerator.next(),
+        outcome,
+        providerMessageId,
+        attemptedAt: clock.now()
+      });
+    }
+    return Object.freeze({ processed });
+  };
+}
