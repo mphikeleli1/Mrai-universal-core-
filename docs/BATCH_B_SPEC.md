@@ -27,9 +27,10 @@ There is **no AI, task creation, task interpretation, rule-book resolution, capa
 - Green API is unofficial. Use only B's own test number and low message volume during a separately approved live test.
 - Configuration is injected. Secret names may appear in code/docs; secret values must never appear in the repository, logs, test fixtures, or error messages:
   - `GREEN_API_WEBHOOK_TOKEN`
+  - `MRAI_HMAC_KEYS`
+  - `MRAI_SEAL_KEYS`
   - `GREEN_API_INSTANCE_ID`
-  - `GREEN_API_TOKEN`
-  - `GREEN_API_URL`
+  - `GREEN_API_API_TOKEN`
 
 ## 3. Architecture and files
 
@@ -109,7 +110,7 @@ States: `PENDING` → `SENDING` (claimed by lease and fencing token using guarde
 - Compare numbers using keyed HMAC lookup values; do not persist plaintext numbers.
 - All message text, location content, and other sensitive content are sealed using the existing protected-payload mechanism before persistence.
 - Do not log plaintext or include it in error messages.
-- No new key-management infrastructure or remote database is introduced in this batch; dependencies are injected through existing ports/configuration.
+- Runtime keys are supplied through `MRAI_HMAC_KEYS` and `MRAI_SEAL_KEYS`; active IDs are selected by `MRAI_ACTIVE_HMAC_KEY_ID` and `MRAI_ACTIVE_SEAL_KEY_ID`. Old keys remain available for decrypt and lookup during rotation. Ingress computes sender hashes for every configured HMAC key ID, with a maximum of three.
 
 ## 9. Temporary acknowledgement and unsupported content
 
@@ -163,7 +164,7 @@ The Batch B pull request delivers tested code only. These are separate actions r
 3. Point the Green API webhook at the Worker.
 4. Send the first live message from B's own test number.
 
-The legacy databases `myai_v25_db` and `mrai-preview-db` are permanently off limits. No remote database command or deployment is permitted as part of Batch B implementation.
+The legacy databases are permanently off limits. No remote database command or deployment is permitted as part of Batch B implementation.
 
 ## 13. Validation and delivery
 
