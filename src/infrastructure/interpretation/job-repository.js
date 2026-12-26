@@ -229,7 +229,7 @@ export function createD1InterpretationJobRepository(db, { clock, idGenerator, le
         const reservation = row.current_reservation_id ? { reservationId: row.current_reservation_id } : null;
         const statements = [];
         if (reservation) {
-          const release = gate.prepareRelease(reservation);
+          const release = gate.prepareRelease(reservation, "interpretation_text");
           if (!Array.isArray(release)) throw new TypeError("UsageGate.prepareRelease must return prepared statements");
           statements.push(...release);
         }
