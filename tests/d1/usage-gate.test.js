@@ -63,14 +63,14 @@ async function seedJob(owner,jobId) {
 async function seedCostConfig({limits=true,bounds=true}={}) {
   if(bounds) {
     const roles=["primary","primary_retry","fallback"];
-    for(const role of roles) await db.prepare(`INSERT INTO operation_cost_bounds
+    for(const role of roles) await db.prepare(`INSERT OR IGNORE INTO operation_cost_bounds
       (op_type,model_role,max_input_tokens,max_output_tokens,input_price_micro_zar_per_mtok,
        output_price_micro_zar_per_mtok,worst_case_cost_micro_zar,currency,effective_from)
       VALUES('interpretation_text',?,21008,400,1,1,1,'ZAR','2026-12-26T00:00:00.000Z')`)
       .bind(role).run();
   }
   if(limits) await db.batch([
-    db.prepare("INSERT INTO platform_limits(kind,limit_cost_micro_zar,currency,effective_from) VALUES('day',1000000,'ZAR','2026-12-26T00:00:00.000Z')"),
+    db.prepare("INSERT OR IGNORE INTO platform_limits(kind,limit_cost_micro_zar,currency,effective_from) VALUES('day',1000000,'ZAR','2026-12-26T00:00:00.000Z')"),
     db.prepare("INSERT INTO platform_limits(kind,limit_cost_micro_zar,currency,effective_from) VALUES('month',5000000,'ZAR','2026-12-26T00:00:00.000Z')")
   ]);
   await db.prepare(`INSERT INTO config_audit(audit_id,actor,table_name,before_hash,after_hash,reason,effective_at)
