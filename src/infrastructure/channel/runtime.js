@@ -15,6 +15,7 @@ import { createInterpretationRunner } from "../interpretation/runner.js";
 import { createFakeInterpreter } from "../interpretation/fake-interpreter.js";
 import { createInterpretationSweeper } from "../interpretation/sweeper.js";
 import { selectUsageGate } from "../interpretation/usage-gates.js";
+import { createD1UsageGate } from "../interpretation/d1-usage-gate.js";
 import { createD1TaskRepository } from "../d1/task-repository.js";
 import { createCapabilityRegistry } from "../../core/capabilities/registry.js";
 import { createD1IntakeContextProvider } from "../intake/context-provider.js";
@@ -58,9 +59,12 @@ export function createChannelRuntime(env, { fetchImpl = fetch } = {}) {
   const acknowledgementService = createChannelAcknowledgementService({
     inboundRepository, outboxRepository, payloadSealer, activeSealKeyId, clock, idGenerator
   });
+  const configuredGate = createD1UsageGate({
+    db:env.DB,clock,idGenerator,outboxRepository,payloadSealer,activeSealKeyId,
+    warningsEnabled:env.USAGE_WARNINGS
+  });
   const usageGate = selectUsageGate({
-    appEnv: env.APP_ENV,
-    enforcement: env.USAGE_ENFORCEMENT
+    configuredGate,appEnv: env.APP_ENV,enforcement: env.USAGE_ENFORCEMENT
   });
   const interpretationJobs = createD1InterpretationJobRepository(env.DB,{clock,idGenerator});
   const taskRepository = createD1TaskRepository(env.DB,{now:()=>new Date(clock.now())});
@@ -86,7 +90,7 @@ export function createChannelRuntime(env, { fetchImpl = fetch } = {}) {
   });
   const sweeper = createChannelSweeper({
     outboxRepository, inboundRepository, acknowledgementService, drain,
-    clock, idGenerator, acknowledgementEnabled, interpretationSweeper, intakeSweeper
+    clock, idGenerator, acknowledgementEnabled, interpretationSweeper, intakeSweeper, usageGate
   });
   return Object.freeze({
     channelPort, ingress, drain, sweeper, acknowledgementService, acknowledgementEnabled,
