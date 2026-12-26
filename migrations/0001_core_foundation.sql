@@ -14,7 +14,6 @@ CREATE TABLE identities (
 
 CREATE TABLE core_tasks (
   task_id TEXT PRIMARY KEY,
-  status TEXT NOT NULL,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL,
   version INTEGER NOT NULL DEFAULT 1 CHECK(version > 0),
