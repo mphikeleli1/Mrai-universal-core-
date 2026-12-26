@@ -5,7 +5,7 @@ import { readFile, readdir } from "node:fs/promises";
 test("repository has no destination-specific engine directories", async () => {
   const entries = await readdir(new URL("../src/", import.meta.url), { withFileTypes: true });
   const names = entries.filter((entry) => entry.isDirectory()).map((entry) => entry.name);
-  assert.deepEqual(names.sort(), ["config", "core"]);
+  assert.deepEqual(names.sort(), ["config", "core", "infrastructure"]);
 });
 
 test("architecture constitution requires one universal Core and AI gate", async () => {

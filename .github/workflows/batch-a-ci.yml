@@ -1,0 +1,36 @@
+name: Batch A validation
+
+on:
+  push:
+    branches:
+      - batch-a-claude-exact
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install exact locked dependencies
+        run: npm ci
+      - name: Run core checks
+        run: npm run check
+      - name: Run isolated local D1 tests
+        run: npm run test:d1
+      - name: Preserve generated lockfile for review
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: batch-a-generated-lockfile
+          path: package-lock.json
+          if-no-files-found: error
+          retention-days: 3

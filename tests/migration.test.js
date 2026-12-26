@@ -8,8 +8,8 @@ test("core migration creates task and event tables with enforced relationships",
   const db = new DatabaseSync(":memory:");
   try {
     db.exec(sql);
-    db.prepare("INSERT INTO core_tasks (task_id, status, lifecycle_status, created_at, updated_at) VALUES (?, ?, ?, ?, ?)")
-      .run("task-1", "received", "RECEIVED", "2026-12-25T00:00:00.000Z", "2026-12-25T00:00:00.000Z");
+    db.prepare("INSERT INTO core_tasks (task_id, lifecycle_status, created_at, updated_at) VALUES (?, ?, ?, ?)")
+      .run("task-1", "RECEIVED", "2026-12-25T00:00:00.000Z", "2026-12-25T00:00:00.000Z");
     db.prepare("INSERT INTO core_task_events (event_id, task_id, event_type, occurred_at) VALUES (?, ?, ?, ?)")
       .run("event-1", "task-1", "received", "2026-12-25T00:00:00.000Z");
     assert.throws(() => db.prepare(

@@ -5,7 +5,7 @@ import { createRequire } from "node:module";
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { delimiter, dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { createD1TaskRepository } from "../../src/core/infrastructure/d1/task-repository.js";
+import { createD1TaskRepository } from "../../src/infrastructure/d1/task-repository.js";
 
 function findWrangler() {
   for (const directory of (process.env.PATH ?? "").split(delimiter)) {
@@ -32,7 +32,7 @@ const now = "2026-12-25T10:00:00.000Z";
 before(async () => {
   execFileSync("wrangler", ["d1","migrations","apply","mrai-core-local-tests","--local","--config",configPath,"--persist-to",persistPath],
     { cwd: root, stdio: "inherit", env: { ...process.env, CLOUDFLARE_SEND_METRICS: "false" } });
-  proxy = await wrangler.getPlatformProxy({ configPath, persist: { path: persistPath }, remoteBindings: false });
+  proxy = await wrangler.getPlatformProxy({ configPath, persist: { path: join(persistPath, "v3") }, remoteBindings: false });
   db = proxy.env.DB;
   repository = createD1TaskRepository(db, { now: () => new Date(now) });
   await db.prepare("INSERT INTO identities(user_id,lookup_hash,lookup_key_id,status,created_at,updated_at) VALUES(?,?,?,?,?,?)")
@@ -46,8 +46,8 @@ after(async () => {
 });
 
 async function seedTask(taskId, owner="user-1", state="RECEIVED", version=1, planHash=null) {
-  await db.prepare("INSERT INTO core_tasks(task_id,status,lifecycle_status,created_at,updated_at,version,owner_user_id,plan_hash) VALUES(?,?,?,?,?,?,?,?)")
-    .bind(taskId,state==="RECEIVED"?"received":"proposed",state,now,now,version,owner,planHash).run();
+  await db.prepare("INSERT INTO core_tasks(task_id,lifecycle_status,created_at,updated_at,version,owner_user_id,plan_hash) VALUES(?,?,?,?,?,?,?)")
+    .bind(taskId,state,now,now,version,owner,planHash).run();
 }
 function transition({taskId,ownerUserId="user-1",from="RECEIVED",to="CLARIFYING",version=1,
   transitionId,headHash=null,approval=null}) {

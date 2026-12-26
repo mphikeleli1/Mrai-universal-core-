@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createD1TaskRepository } from "../src/core/infrastructure/d1/task-repository.js";
+import { createD1TaskRepository } from "../src/infrastructure/d1/task-repository.js";
 
 test("repository fails closed when D1 reports a mixed task/event result", async () => {
   const statement = { bind() { return this; } };

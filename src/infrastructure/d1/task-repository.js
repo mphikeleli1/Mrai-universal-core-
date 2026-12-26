@@ -1,16 +1,9 @@
-import { canTransition } from "../../tasks/task-state.js";
+import { canTransition } from "../../core/tasks/task-state.js";
 
 const changes = result => Number(result?.meta?.changes ?? result?.changes ?? 0);
 const UTC_MILLIS = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
 const isUtcTimestamp = value => typeof value === "string" && UTC_MILLIS.test(value) &&
   Number.isFinite(Date.parse(value)) && new Date(Date.parse(value)).toISOString() === value;
-const LEGACY_STATUS = Object.freeze({
-  RECEIVED: "received", CLARIFYING: "clarifying", READY_FOR_REVIEW: "proposed",
-  AWAITING_APPROVAL: "proposed", APPROVED: "approved", EXECUTING: "executing",
-  PAUSED: "proposed", OUTCOME_UNKNOWN: "failed", FAILED_RETRYABLE: "failed",
-  NEEDS_HUMAN: "failed", COMPLETED: "completed", REJECTED: "cancelled",
-  FAILED_FINAL: "failed", CANCELLED: "cancelled", EXPIRED: "cancelled"
-});
 const mapTask = row => row && ({
   taskId: row.task_id, ownerUserId: row.owner_user_id, status: row.lifecycle_status,
   createdAt: row.created_at, updatedAt: row.updated_at, version: row.version,
@@ -24,9 +17,9 @@ export function createD1TaskRepository(db, { now = () => new Date() } = {}) {
       if (!task?.taskId || !task.ownerUserId || !isUtcTimestamp(task.createdAt) ||
           !isUtcTimestamp(task.updatedAt) || task.version !== 1) throw new TypeError("Invalid task");
       await db.prepare(`
-        INSERT INTO core_tasks(task_id,status,lifecycle_status,created_at,updated_at,version,owner_user_id,plan_hash)
-        VALUES(?,?,?,?,?,?,?,?)
-      `).bind(task.taskId, "received", "RECEIVED", task.createdAt, task.updatedAt,
+        INSERT INTO core_tasks(task_id,lifecycle_status,created_at,updated_at,version,owner_user_id,plan_hash)
+        VALUES(?,?,?,?,?,?,?)
+      `).bind(task.taskId, "RECEIVED", task.createdAt, task.updatedAt,
         task.version, task.ownerUserId, task.planHash ?? null).run();
       return task;
     },
@@ -119,7 +112,7 @@ export function createD1TaskRepository(db, { now = () => new Date() } = {}) {
 
       const update = db.prepare(`
         UPDATE core_tasks
-        SET status=?, lifecycle_status=?, version=version+1, updated_at=?,
+        SET lifecycle_status=?, version=version+1, updated_at=?,
             last_transition_id=?, head_hash=?, plan_hash=?
         WHERE task_id=? AND owner_user_id=? AND version=? AND lifecycle_status=?
           AND COALESCE(head_hash,'')=COALESCE(?,'')
@@ -149,7 +142,7 @@ export function createD1TaskRepository(db, { now = () => new Date() } = {}) {
               AND a.owner_user_id=core_tasks.owner_user_id AND a.status='superseded'
               AND a.decided_at=?
           ))
-      `).bind(LEGACY_STATUS[to], to, occurredAt, transitionId, nextHeadHash, planHash ?? null,
+      `).bind(to, occurredAt, transitionId, nextHeadHash, planHash ?? null,
         taskId, ownerUserId, expectedVersion, from, expectedHeadHash, from, to, transitionId,
         to, from, approval?.approvalId ?? null, transitionId,
         to, from, approval?.approvalId ?? null, transitionId,
