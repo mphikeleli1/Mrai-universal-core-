@@ -10,6 +10,11 @@ import { createD1InterpretationJobRepository } from "../../src/infrastructure/in
 import { createInterpretationRunner } from "../../src/infrastructure/interpretation/runner.js";
 import { createFakeInterpreter } from "../../src/infrastructure/interpretation/fake-interpreter.js";
 import { createAesGcmSealer } from "../../src/infrastructure/crypto/aes-gcm-sealer.js";
+import { createD1IntakeHandler } from "../../src/infrastructure/intake/handler.js";
+import { createD1IntakeContextProvider } from "../../src/infrastructure/intake/context-provider.js";
+import { createIntakeSweeper } from "../../src/infrastructure/intake/sweeper.js";
+import { createCapabilityRegistry } from "../../src/core/capabilities/registry.js";
+import { sha256Hex } from "../../src/core/security/canonical-json.js";
 
 function findWrangler() {
   for (const directory of (process.env.PATH ?? "").split(delimiter)) {
@@ -491,3 +496,230 @@ test("D1 keeps a 60-second interpretation inside the minimum 120-second lease", 
   assert.equal((await db.prepare("SELECT status FROM interpretation_jobs WHERE job_id=?").bind(candidate.job_id).first()).status,"PENDING");
 });
 
+
+
+async function ensureIdentity(owner) {
+  await db.prepare("INSERT OR IGNORE INTO identities(user_id,lookup_hash,lookup_key_id,status,created_at,updated_at) VALUES(?,?,?,'active',?,?)")
+    .bind(owner,"lookup-"+owner,"key-1",now,now).run();
+}
+async function seedIntakeInterpretation({owner,suffix,result}) {
+  await ensureIdentity(owner);
+  const conversationId="intake-conversation-"+owner;
+  await db.prepare("INSERT OR IGNORE INTO conversations(conversation_id,owner_user_id,channel,status,created_at,updated_at) VALUES(?,?,'whatsapp','active',?,?)")
+    .bind(conversationId,owner,now,now).run();
+  const sealer=createAesGcmSealer({keyProvider:{getEncryptionKey:()=>new Uint8Array(32).fill(7)}});
+  const inboundPayload=await sealer.seal({
+    ownerUserId:owner,payloadId:"inbound-payload-"+suffix,purpose:"whatsapp-inbound",
+    plaintext:JSON.stringify({type:"text",text:"Please help with this request"}),keyId:"seal-1"
+  });
+  const resultPayload=await sealer.seal({
+    ownerUserId:owner,payloadId:"result-payload-"+suffix,purpose:"interpretation-result",
+    plaintext:JSON.stringify(result),keyId:"seal-1"
+  });
+  for(const sealed of [inboundPayload,resultPayload]) {
+    await db.prepare(`INSERT INTO protected_payloads
+      (payload_id,owner_user_id,purpose,key_id,algorithm,nonce_b64,ciphertext_b64,auth_tag_b64,created_at,expires_at)
+      VALUES(?,?,?,?,?,?,?,?,?,NULL)`).bind(
+        sealed.payloadId,sealed.ownerUserId,sealed.purpose,sealed.keyId,sealed.algorithm,
+        sealed.nonceB64,sealed.ciphertextB64,sealed.authTagB64,now
+      ).run();
+  }
+  const eventId="inbound-event-"+suffix;
+  const jobId="done-job-"+suffix;
+  const interpretationId="interpretation-"+suffix;
+  await db.prepare(`INSERT INTO inbound_events
+    (event_id,channel,provider_message_id,provider_event_type,provider_status,owner_user_id,
+     conversation_id,payload_id,provider_timestamp,received_at,processing_status)
+    VALUES(?,'whatsapp',?,'incomingMessageReceived',NULL,?,?,?,?,?,'RECEIVED_PENDING_INTERPRETATION')`)
+    .bind(eventId,"provider-"+suffix,owner,conversationId,inboundPayload.payloadId,1798192800,now).run();
+  await db.prepare(`INSERT INTO interpretation_jobs
+    (job_id,inbound_event_id,owner_user_id,status,created_at,updated_at)
+    VALUES(?,?,?,'DONE',?,?)`).bind(jobId,eventId,owner,now,now).run();
+  await db.prepare(`INSERT INTO interpretations
+    (interpretation_id,job_id,owner_user_id,result_payload_id,schema_version,kind,confidence,created_at)
+    VALUES(?,?,?,?,1,?,?,?)`).bind(
+      interpretationId,jobId,owner,resultPayload.payloadId,result.kind,result.confidence,now
+    ).run();
+  return {interpretationId,conversationId,sealer};
+}
+function fixturePack(id,label,risk="low") {
+  return {capability_id:id,label,risk_class:risk,required_information:[],consent_scopes:[],review_requirements:[]};
+}
+
+test("real D1 intake handles food and permit fixture packs through the same handler",async()=>{
+  const owner="intake-fixture-owner";
+  const food=await seedIntakeInterpretation({owner,suffix:"fixture-food",result:{
+    v:1,kind:"clarify",language:"en",summary:"The user wants food delivered.",
+    capability_id:"fixture.food",clarification:"Which suburb should I use?",
+    confidence:"high",flags:[]
+  }});
+  const permit=await seedIntakeInterpretation({owner,suffix:"fixture-permit",result:{
+    v:1,kind:"propose",language:"en",summary:"The user needs help with a permit.",
+    capability_id:"fixture.permit",clarification:null,confidence:"high",flags:["emergency"]
+  }});
+  const registry=createCapabilityRegistry([
+    fixturePack("fixture.food","food delivery"),
+    fixturePack("fixture.permit","permit application","regulated")
+  ]);
+  let n=0;
+  const ids={next:()=> "intake-fixture-id-"+(++n)};
+  const handler=createD1IntakeHandler({
+    db,taskRepository:repository,payloadSealer:food.sealer,activeSealKeyId:"seal-1",
+    clock:{now:()=>now},idGenerator:ids,capabilityRegistry:registry,enabled:"on"
+  });
+  const first=await handler.handleOne(food.interpretationId);
+  const second=await handler.handleOne(permit.interpretationId);
+  assert.equal(first.status,"handled");
+  assert.equal(second.status,"handled");
+  assert.equal((await handler.handleOne(food.interpretationId)).status,"already_handled");
+  const tasks=await db.prepare("SELECT lifecycle_status FROM core_tasks WHERE owner_user_id=? ORDER BY task_id").bind(owner).all();
+  assert.deepEqual((tasks.results||[]).map(x=>x.lifecycle_status).sort(),["CLARIFYING","RECEIVED"]);
+  const handling=await db.prepare("SELECT COUNT(*) AS n FROM interpretation_handling WHERE owner_user_id=?").bind(owner).first();
+  assert.equal(handling.n,2);
+  const messages=await db.prepare(`SELECT p.payload_id,p.owner_user_id,p.purpose,p.key_id,p.algorithm,p.nonce_b64,p.ciphertext_b64,p.auth_tag_b64
+    FROM outbound_messages o JOIN protected_payloads p ON p.payload_id=o.payload_id
+    WHERE o.owner_user_id=? ORDER BY o.idempotency_key`).bind(owner).all();
+  assert.equal(messages.results.length,3);
+  const texts=[];
+  for(const row of messages.results) {
+    texts.push(JSON.parse(await food.sealer.open({
+      payloadId:row.payload_id,ownerUserId:row.owner_user_id,purpose:row.purpose,keyId:row.key_id,
+      algorithm:row.algorithm,nonceB64:row.nonce_b64,ciphertextB64:row.ciphertext_b64,authTagB64:row.auth_tag_b64
+    })).text);
+  }
+  assert.ok(texts.includes("Which suburb should I use?"));
+  assert.ok(texts.includes("I've recorded your request for permit application."));
+  assert.ok(texts.includes("If you or someone else is in danger, call 10111 (police), 10177 (ambulance and fire) or 112 from a mobile phone."));
+  const contextProvider=createD1IntakeContextProvider({db,payloadSealer:food.sealer});
+  assert.deepEqual(await contextProvider.getContext({ownerUserId:owner}),{
+    openQuestion:"Which suburb should I use?",
+    originalRequestSummary:"The user wants food delivered."
+  });
+  assert.equal(await contextProvider.getContext({ownerUserId:"user-1"}),null);
+});
+
+test("real D1 rolls the complete intake batch back at every statement boundary and safely retries",async()=>{
+  const cases=[
+    {name:"handling insert",table:"interpretation_handling",when:(owner,suffix)=>`NEW.interpretation_id='interpretation-${suffix}'`},
+    {name:"task create",table:"core_tasks",when:(owner,suffix)=>`NEW.task_id='${suffix}-task-1'`,event:"INSERT"},
+    {name:"task transition",table:"core_tasks",when:(owner,suffix)=>`NEW.task_id='${suffix}-task-1'`,event:"UPDATE"},
+    {name:"task event",table:"core_task_events",when:(owner,suffix)=>`NEW.task_id='${suffix}-task-1'`},
+    {name:"sealed outbound payload",table:"protected_payloads",when:owner=>`NEW.owner_user_id='${owner}' AND NEW.purpose='whatsapp-outbound'`},
+    {name:"outbound message",table:"outbound_messages",when:owner=>`NEW.owner_user_id='${owner}'`}
+  ];
+  for(let index=0;index<cases.length;index++) {
+    const item=cases[index],suffix="rollback-intake-"+index,owner="rollback-owner-"+index;
+    const fixture=await seedIntakeInterpretation({owner,suffix,result:{
+      v:1,kind:"clarify",language:"en",summary:"The user wants food delivery.",
+      capability_id:"fixture.food",clarification:"Which suburb?",confidence:"high",flags:[]
+    }});
+    const registry=createCapabilityRegistry([fixturePack("fixture.food","food delivery")]);
+    let sequence=0;
+    const ids={next:()=>suffix+"-task-"+(++sequence)};
+    const handler=createD1IntakeHandler({
+      db,taskRepository:repository,payloadSealer:fixture.sealer,activeSealKeyId:"seal-1",
+      clock:{now:()=>now},idGenerator:ids,capabilityRegistry:registry,enabled:"on"
+    });
+    const trigger="fail_intake_boundary_"+index;
+    const event=item.event||"INSERT";
+    await db.prepare(`CREATE TRIGGER ${trigger} BEFORE ${event} ON ${item.table}
+      WHEN ${item.when(owner,suffix)}
+      BEGIN SELECT RAISE(ABORT,'forced intake statement failure'); END`).run();
+    await assert.rejects(handler.handleOne(fixture.interpretationId),/forced intake statement failure/);
+    await db.prepare(`DROP TRIGGER ${trigger}`).run();
+    const handled=await db.prepare("SELECT COUNT(*) AS n FROM interpretation_handling WHERE interpretation_id=?").bind(fixture.interpretationId).first();
+    const tasks=await db.prepare("SELECT COUNT(*) AS n FROM core_tasks WHERE owner_user_id=?").bind(owner).first();
+    const messages=await db.prepare("SELECT COUNT(*) AS n FROM outbound_messages WHERE owner_user_id=?").bind(owner).first();
+    const outbound=await db.prepare("SELECT COUNT(*) AS n FROM protected_payloads WHERE owner_user_id=? AND purpose='whatsapp-outbound'").bind(owner).first();
+    assert.equal(handled.n,0,item.name+" handling rollback");
+    assert.equal(tasks.n,0,item.name+" task rollback");
+    assert.equal(messages.n,0,item.name+" outbox rollback");
+    assert.equal(outbound.n,0,item.name+" payload rollback");
+    assert.equal((await handler.handleOne(fixture.interpretationId)).status,"handled",item.name+" retry");
+  }
+
+  const suffix="rollback-intake-tripwire",owner="rollback-owner-tripwire";
+  const fixture=await seedIntakeInterpretation({owner,suffix,result:{
+    v:1,kind:"clarify",language:"en",summary:"The user wants food delivery.",
+    capability_id:"fixture.food",clarification:"Which suburb?",confidence:"high",flags:[]
+  }});
+  const handler=createD1IntakeHandler({
+    db,taskRepository:repository,payloadSealer:fixture.sealer,activeSealKeyId:"seal-1",
+    clock:{now:()=>now},idGenerator:{next:(()=>{let n=0;return()=>suffix+"-id-"+(++n);})()},
+    capabilityRegistry:createCapabilityRegistry([fixturePack("fixture.food","food delivery")]),enabled:"on"
+  });
+  await db.prepare("DELETE FROM allowed_transitions WHERE from_state='RECEIVED' AND to_state='CLARIFYING'").run();
+  await assert.rejects(handler.handleOne(fixture.interpretationId),/CHECK constraint failed/);
+  await db.prepare("INSERT INTO allowed_transitions(from_state,to_state) VALUES('RECEIVED','CLARIFYING')").run();
+  assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM interpretation_handling WHERE interpretation_id=?").bind(fixture.interpretationId).first()).n,0);
+  assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM core_tasks WHERE owner_user_id=?").bind(owner).first()).n,0);
+  assert.equal((await handler.handleOne(fixture.interpretationId)).status,"handled");
+});
+
+test("24-hour clarification expiry uses the Batch A transition and hash chain; repeat is a no-op",async()=>{
+  const owner="intake-expiry-owner";
+  await ensureIdentity(owner);
+  const taskId="intake-expiry-task";
+  await seedTask(taskId,owner);
+  await repository.transition({
+    taskId,ownerUserId:owner,expectedVersion:1,expectedHeadHash:null,from:"RECEIVED",to:"CLARIFYING",
+    transitionId:"intake-expiry-start",occurredAt:"2026-12-25T10:00:01.000Z",actor:"system",
+    payload:{interpretationId:"prior-interpretation"},nextHeadHash:"hash-intake-expiry-start",planHash:null
+  });
+  const sweeper=createIntakeSweeper({
+    db,handler:{handlePending:async()=>({handled:0})},taskRepository:repository,
+    clock:{now:()=>"2026-12-26T10:00:02.000Z"},
+    idGenerator:{next:()=>"intake-expiry-final"},enabled:"on"
+  });
+  assert.equal((await sweeper.run()).expired,1);
+  assert.equal((await sweeper.run()).expired,0);
+  const task=await db.prepare("SELECT lifecycle_status,version FROM core_tasks WHERE task_id=?").bind(taskId).first();
+  assert.equal(task.lifecycle_status,"EXPIRED");
+  assert.equal(task.version,3);
+  const events=await repository.listEvents(taskId);
+  assert.equal(events.length,2);
+  assert.equal(events[1].eventType,"TASK_EXPIRED");
+  assert.equal(events[1].previousHash,events[0].integrityHash);
+  const hash=await sha256Hex({
+    eventId:events[1].eventId,taskId,eventType:events[1].eventType,
+    occurredAt:events[1].occurredAt,actor:events[1].actor,payload:events[1].payload,
+    previousHash:events[1].previousHash
+  });
+  assert.equal(events[1].integrityHash,hash);
+});
+
+test("stale 24-hour expiry racing a user's answer cannot both transition the task",async()=>{
+  const owner="intake-expiry-race-owner";
+  await ensureIdentity(owner);
+  const taskId="intake-expiry-race-task";
+  await seedTask(taskId,owner);
+  await repository.transition({
+    taskId,ownerUserId:owner,expectedVersion:1,expectedHeadHash:null,from:"RECEIVED",to:"CLARIFYING",
+    transitionId:"intake-expiry-race-start",occurredAt:"2026-12-25T10:00:01.000Z",actor:"system",
+    payload:{interpretationId:"prior-race-interpretation"},nextHeadHash:"hash-intake-expiry-race-start",planHash:null
+  });
+  const sweeper=createIntakeSweeper({
+    db,handler:{handlePending:async()=>({handled:0})},taskRepository:repository,
+    clock:{now:()=>"2026-12-26T10:00:02.000Z"},
+    idGenerator:{next:()=>"intake-expiry-race-expiry"},enabled:"on"
+  });
+  const answerEvent={eventId:"intake-expiry-race-answer",taskId,eventType:"TASK_READY_FOR_REVIEW",
+    occurredAt:"2026-12-26T10:00:02.000Z",actor:"user",payload:{source:"clarification-answer"},
+    previousHash:"hash-intake-expiry-race-start"};
+  const answerHash=await sha256Hex(answerEvent);
+  const results=await Promise.allSettled([
+    sweeper.run(),
+    repository.transition({
+      taskId,ownerUserId:owner,expectedVersion:2,expectedHeadHash:"hash-intake-expiry-race-start",
+      from:"CLARIFYING",to:"READY_FOR_REVIEW",transitionId:answerEvent.eventId,
+      occurredAt:answerEvent.occurredAt,actor:"user",payload:answerEvent.payload,
+      nextHeadHash:answerHash,planHash:null
+    })
+  ]);
+  const events=await repository.listEvents(taskId);
+  const finalEvents=events.filter(event=>["TASK_EXPIRED","TASK_READY_FOR_REVIEW"].includes(event.eventType));
+  assert.equal(finalEvents.length,1);
+  const task=await db.prepare("SELECT lifecycle_status FROM core_tasks WHERE task_id=?").bind(taskId).first();
+  assert.ok(["EXPIRED","READY_FOR_REVIEW"].includes(task.lifecycle_status));
+  assert.equal(results.filter(result=>result.status==="rejected").length<=1,true);
+});
