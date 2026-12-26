@@ -142,7 +142,8 @@ export function createGreenApiChannelPort({ config, fetchImpl = fetch, cryptoImp
       if (response.status >= 500 || response.status === 408 || response.status === 429) {
         return Object.freeze({ outcome: "unknown", reason: "PROVIDER_RESPONSE_AMBIGUOUS" });
       }
-      if (!response.ok) return Object.freeze({ outcome: "rejected", reason: "PROVIDER_REJECTED" });
+      if (response.status >= 400 && response.status < 500) return Object.freeze({ outcome: "rejected", httpStatus: response.status, reason: "PROVIDER_REJECTED" });
+      if (!response.ok) return Object.freeze({ outcome: "unknown", reason: "PROVIDER_RESPONSE_AMBIGUOUS" });
       let result;
       try { result = await response.json(); } catch {
         return Object.freeze({ outcome: "unknown", reason: "PROVIDER_RESPONSE_INVALID" });
