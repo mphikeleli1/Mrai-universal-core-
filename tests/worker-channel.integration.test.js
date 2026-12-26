@@ -195,7 +195,45 @@ test("worker recovers a crash between durable ingress and acknowledgement enqueu
   }
 });
 
-test("out-of-order receipt is matched only to the exact outbound message; UNKNOWN is never resent", async () => {
+test("out-of-order and ordinary receipts match only their exact outbound messages", async () => {
+  const { database, env } = await fixture();
+  const originalFetch = globalThis.fetch;
+  let sends = 0;
+  try {
+    globalThis.fetch = async () => {
+      sends++;
+      return new Response(JSON.stringify({ idMessage: sends === 1 ? "provider-ack-1" : "provider-ack-2" }), { status: 200 });
+    };
+    assert.equal((await fetchWorker(env, statusBody("provider-ack-1"))).status, 200);
+    assert.equal(database.prepare("SELECT processing_status FROM inbound_events WHERE provider_event_type='outgoingMessageStatus'").get().processing_status, "STATUS_UNMATCHED");
+
+    assert.equal((await fetchWorker(env, messageBody("inbound-1"))).status, 200);
+    assert.equal((await fetchWorker(env, messageBody("inbound-2"))).status, 200);
+    await runScheduled(env);
+
+    const outbound = database.prepare("SELECT outbound_message_id, provider_message_id FROM outbound_messages ORDER BY created_at, outbound_message_id").all();
+    assert.equal(outbound.length, 2);
+    const first = outbound.find(row => row.provider_message_id === "provider-ack-1");
+    const second = outbound.find(row => row.provider_message_id === "provider-ack-2");
+    assert.ok(first);
+    assert.ok(second);
+    const firstEvidence = database.prepare("SELECT outbound_message_id FROM delivery_evidence WHERE provider_message_id='provider-ack-1' AND outbound_message_id IS NOT NULL").get();
+    assert.equal(firstEvidence.outbound_message_id, first.outbound_message_id);
+
+    assert.equal((await fetchWorker(env, statusBody("provider-ack-2"))).status, 200);
+    const secondEvidence = database.prepare("SELECT outbound_message_id FROM delivery_evidence WHERE provider_message_id='provider-ack-2' AND outbound_message_id IS NOT NULL").get();
+    assert.equal(secondEvidence.outbound_message_id, second.outbound_message_id);
+
+    assert.equal((await fetchWorker(env, statusBody("unknown-provider-message"))).status, 200);
+    assert.equal(database.prepare("SELECT processing_status FROM inbound_events WHERE provider_message_id='unknown-provider-message'").get().processing_status, "STATUS_UNMATCHED");
+    assert.equal(sends, 2);
+  } finally {
+    globalThis.fetch = originalFetch;
+    database.close();
+  }
+});
+
+test("a provider timeout becomes UNKNOWN and is never automatically resent", async () => {
   const { database, env } = await fixture();
   const originalFetch = globalThis.fetch;
   let sends = 0;
@@ -204,11 +242,8 @@ test("out-of-order receipt is matched only to the exact outbound message; UNKNOW
     globalThis.fetch = async () => {
       sends++;
       if (timeout) throw new Error("simulated timeout");
-      return new Response(JSON.stringify({ idMessage: "provider-ack-timeout" }), { status: 200 });
+      return new Response(JSON.stringify({ idMessage: "provider-after-timeout" }), { status: 200 });
     };
-    assert.equal((await fetchWorker(env, statusBody("provider-ack-timeout"))).status, 200);
-    assert.equal(database.prepare("SELECT processing_status FROM inbound_events WHERE provider_event_type='outgoingMessageStatus'").get().processing_status, "STATUS_UNMATCHED");
-
     assert.equal((await fetchWorker(env, messageBody("inbound-timeout"))).status, 200);
     assert.equal(database.prepare("SELECT status FROM outbound_messages").get().status, "UNKNOWN");
     assert.equal(sends, 1);
@@ -217,7 +252,6 @@ test("out-of-order receipt is matched only to the exact outbound message; UNKNOW
     await runScheduled(env);
     assert.equal(database.prepare("SELECT status FROM outbound_messages").get().status, "UNKNOWN");
     assert.equal(sends, 1);
-    assert.equal(database.prepare("SELECT COUNT(*) AS n FROM delivery_evidence WHERE outbound_message_id IS NOT NULL AND provider_message_id='provider-ack-timeout'").get().n, 0);
   } finally {
     globalThis.fetch = originalFetch;
     database.close();
