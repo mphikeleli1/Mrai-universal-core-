@@ -89,9 +89,9 @@ export function createD1UsageGate({
       db.prepare("UPDATE usage_periods SET reserved_milli=reserved_milli-(SELECT weight_milli FROM usage_reservations WHERE reservation_id=?) WHERE period_id=(SELECT period_id FROM usage_reservations WHERE reservation_id=?) AND reserved_milli>=(SELECT weight_milli FROM usage_reservations WHERE reservation_id=?) AND "+guard)
         .bind(id,id,id,id,...lease),
       db.prepare("UPDATE platform_cost_windows SET reserved_cost_micro_zar=reserved_cost_micro_zar-(SELECT est_cost_micro_zar FROM usage_reservations WHERE reservation_id=?), actual_cost_micro_zar=actual_cost_micro_zar+"+cost+" WHERE kind='day' AND window_start=(SELECT strftime('%Y-%m-%dT00:00:00.000Z',created_at) FROM usage_reservations WHERE reservation_id=?) AND reserved_cost_micro_zar>=(SELECT est_cost_micro_zar FROM usage_reservations WHERE reservation_id=?) AND "+guard)
-        .bind(id,...cp,id,id,id,id,...lease),
+        .bind(id,...cp,id,id,id,...lease),
       db.prepare("UPDATE platform_cost_windows SET reserved_cost_micro_zar=reserved_cost_micro_zar-(SELECT est_cost_micro_zar FROM usage_reservations WHERE reservation_id=?), actual_cost_micro_zar=actual_cost_micro_zar+"+cost+" WHERE kind='month' AND window_start=(SELECT strftime('%Y-%m-01T00:00:00.000Z',created_at) FROM usage_reservations WHERE reservation_id=?) AND reserved_cost_micro_zar>=(SELECT est_cost_micro_zar FROM usage_reservations WHERE reservation_id=?) AND "+guard)
-        .bind(id,...cp,id,id,id,id,...lease),
+        .bind(id,...cp,id,id,id,...lease),
       db.prepare("INSERT INTO usage_ledger (entry_id,reservation_id,generation,user_id,period_id,kind,units_milli,op_type,cost_micro_zar,idempotency_key,created_at) SELECT ?,r.reservation_id,r.generation,r.user_id,r.period_id,?,?,r.op_type,"+cost+",?,? FROM usage_reservations r WHERE r.reservation_id=? AND r.status='HELD' AND "+guard)
         .bind(idGenerator.next(),ledgerKind,0,...cp,kind.toLowerCase()+":"+id,at,id,id,...lease),
       db.prepare("UPDATE usage_reservations SET status=?,updated_at=? WHERE reservation_id=? AND status='HELD' AND "+guard)
