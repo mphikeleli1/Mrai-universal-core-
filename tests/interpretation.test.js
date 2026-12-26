@@ -154,7 +154,7 @@ test("disabled and missing-gate runners do not claim or process jobs",async()=>{
   assert.equal((await noGate.runOne()).reason,"GATE_DENIED");
 });
 
-test("usage gates fail closed and real adapters require enforce mode",()=>{
+test("usage gates fail closed and real adapters require enforce mode",async()=>{
   assert.equal(selectUsageGate({appEnv:"production",enforcement:undefined}),denyAllGate);
   assert.equal(selectUsageGate({appEnv:"production",enforcement:"off"}),denyAllGate);
   assert.equal(selectUsageGate({appEnv:"development",enforcement:"off"}),unmeteredGate);
