@@ -1,11 +1,12 @@
 import { validateInterpretation } from "../../core/interpretation/output-schema.js";
+import { CAPABILITY_REGISTRY } from "../../core/capabilities/registry.js";
 
 function clip(value, maximum) {
   if (typeof value !== "string") return "";
   return Array.from(value.trim()).slice(0,maximum).join("");
 }
 
-export function createD1IntakeContextProvider({db,payloadSealer}) {
+export function createD1IntakeContextProvider({db,payloadSealer,capabilityRegistry=CAPABILITY_REGISTRY}) {
   if (!db?.prepare || typeof payloadSealer?.open!=="function") throw new TypeError("D1 and payload sealer are required");
   return Object.freeze({
     async getContext({ownerUserId}) {
@@ -36,7 +37,7 @@ export function createD1IntakeContextProvider({db,payloadSealer}) {
           ciphertextB64:row.ciphertext_b64,authTagB64:row.auth_tag_b64
         }));
       } catch { return null; }
-      const checked=validateInterpretation(result);
+      const checked=validateInterpretation(result,{registry:capabilityRegistry});
       if (!checked.valid || checked.value.kind!=="clarify") return null;
       const openQuestion=clip(checked.value.clarification,500);
       const originalRequestSummary=clip(checked.value.summary,500);
