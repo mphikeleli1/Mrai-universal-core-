@@ -103,7 +103,7 @@ export function createD1IntakeHandler({
     let reply;
     if (decision.reply==="model_clarification") reply=safeClarification(interpretation.clarification);
     else if (decision.reply==="clarification") reply=safeClarification(interpretation.clarification);
-    else if (decision.reply==="waiting") reply=template("waiting",openClarification.label);
+    else if (decision.reply==="waiting") reply=template("waiting",decision.capabilityLabel||"your earlier request");
     else if (decision.reply==="recorded") reply=template("recorded",capabilityPack.label);
     else reply=template(decision.reply);
 
@@ -164,7 +164,6 @@ export function createD1IntakeHandler({
     if (task) {
       const expectedVersion=preparedTransition?2:1;
       const expectedState=preparedTransition?"CLARIFYING":"RECEIVED";
-      const expectedHash=preparedTransition? (await taskRepository.get(taskId,record.owner_user_id))?.headHash ?? null : null;
       // The transition hash is deterministic and is bound by the repository's final event statement.
       const guardHash=preparedTransition
         ? (await sha256Hex({eventId:transitionId,taskId,eventType:"TASK_CLARIFYING",occurredAt:now,

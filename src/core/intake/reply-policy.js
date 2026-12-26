@@ -1,5 +1,5 @@
 const KINDS = new Set(["propose","clarify","informational","unsupported","refuse"]);
-export function decideIntakeReply({interpretation,capabilityPack=null,hasOpenClarification=false}={}) {
+export function decideIntakeReply({interpretation,capabilityPack=null,openClarification=null}={}) {
   if (!interpretation || !KINDS.has(interpretation.kind)) throw new TypeError("Validated interpretation required");
   const packMatches = capabilityPack && capabilityPack.capability_id === interpretation.capability_id;
   if (interpretation.kind === "propose") {
@@ -8,8 +8,9 @@ export function decideIntakeReply({interpretation,capabilityPack=null,hasOpenCla
       : Object.freeze({reply:"unsupported_capability",createTask:false,initialState:null,taskId:null});
   }
   if (interpretation.kind === "clarify") {
-    if (hasOpenClarification && packMatches) {
-      return Object.freeze({reply:"waiting",createTask:false,initialState:null,taskId:null});
+    if (openClarification) {
+      return Object.freeze({reply:"waiting",createTask:false,initialState:null,
+        taskId:openClarification.taskId,capabilityLabel:openClarification.label});
     }
     return packMatches
       ? Object.freeze({reply:"clarification",createTask:true,initialState:"CLARIFYING",taskId:null})
