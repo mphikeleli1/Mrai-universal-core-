@@ -234,12 +234,15 @@ test("real D1 claims, seals and atomically completes one interpretation with one
   assert.equal(await jobs.createRecentJobs({limit:10}),1);
   assert.equal(await jobs.createRecentJobs({limit:10}),0,"the unique inbound-event key prevents duplicate jobs");
   await db.prepare("CREATE TABLE IF NOT EXISTS usage_commits(reservation_id TEXT PRIMARY KEY)").run();
+  const operationTypes=[];
   const gate={
     async reserve({jobId,generation}) { return {allowed:true,reservationId:"commit:"+jobId+":"+generation}; },
-    prepareCommit(reservation) {
+    prepareCommit(reservation,operationType) {
+      operationTypes.push(operationType);
       return [db.prepare("INSERT INTO usage_commits(reservation_id) SELECT ? WHERE EXISTS(SELECT 1 FROM interpretation_jobs WHERE job_id='interpretation-generated-1' AND status='DONE') AND EXISTS(SELECT 1 FROM interpretations WHERE job_id='interpretation-generated-1')").bind(reservation.reservationId)];
     },
-    prepareRelease() { return []; }
+    prepareRelease() { return []; },
+    reservationGuard() { return { sql: "1=1", params: [] }; }
   };
   const result={
     v:1,kind:"informational",language:"en",summary:"A safe interpretation",
@@ -251,6 +254,7 @@ test("real D1 claims, seals and atomically completes one interpretation with one
     appEnv:"test",enforcement:"enforce",enabled:"on"
   });
   assert.equal((await runner.runOne()).status,"done");
+  assert.deepEqual(operationTypes,["interpretation_text"]);
   const job=await db.prepare("SELECT status,current_reservation_id FROM interpretation_jobs WHERE inbound_event_id='interpretation-event'").first();
   assert.equal(job.status,"DONE");
   const stored=await db.prepare(`SELECT x.owner_user_id,p.purpose,p.key_id,x.kind,x.confidence
@@ -321,7 +325,8 @@ test("D1 rejects stale fencing, recovers expired leases with a new generation an
       return [db.prepare("INSERT INTO usage_commits(reservation_id) SELECT ? WHERE EXISTS(SELECT 1 FROM interpretation_jobs WHERE job_id=? AND status='DONE')")
         .bind(reservation.reservationId,candidate.job_id)];
     },
-    prepareRelease(){return [];}
+    prepareRelease(){return [];},
+    reservationGuard(){return {sql:"1=1",params:[]};}
   };
   const staleResult=await sealer.seal({ownerUserId:"user-2",payloadId:"stale-result-payload",purpose:"interpretation-result",
     plaintext:JSON.stringify({v:1,kind:"informational",language:"en",summary:"stale",capability_id:null,clarification:null,confidence:"low",flags:[]}),keyId:"seal-1"});
@@ -408,7 +413,8 @@ test("D1 rolls back job, sealed payload and interpretation when the usage commit
       return [db.prepare("INSERT INTO usage_commits(reservation_id) SELECT ? WHERE EXISTS(SELECT 1 FROM interpretation_jobs WHERE job_id=? AND status='DONE') AND EXISTS(SELECT 1 FROM interpretations WHERE job_id=?)")
         .bind(reservation.reservationId,candidate.job_id,candidate.job_id)];
     },
-    prepareRelease(){return [];}
+    prepareRelease(){return [];},
+    reservationGuard(){return {sql:"1=1",params:[]};}
   };
   await assert.rejects(jobs.complete({job,interpretationId:"commit-failure-interpretation",payload,result,
     reservation:{reservationId:"commit-fails"},gate}),/forced usage commit failure/);
@@ -421,3 +427,71 @@ test("D1 rolls back job, sealed payload and interpretation when the usage commit
   assert.equal((await db.prepare("SELECT status FROM interpretation_jobs WHERE job_id=?").bind(candidate.job_id).first()).status,"FAILED_FINAL");
   assert.equal((await db.prepare("SELECT reason_code FROM interpretation_attempts WHERE job_id=? ORDER BY attempt_number DESC LIMIT 1").bind(candidate.job_id).first()).reason_code,"ATTEMPTS_EXHAUSTED");
 });
+
+test("D1 refuses completion and final failure when the reservation guard is false", async () => {
+  const sealer=createAesGcmSealer({keyProvider:{getEncryptionKey:()=>new Uint8Array(32).fill(13)}});
+  await db.prepare("INSERT INTO conversations(conversation_id,owner_user_id,channel,status,created_at,updated_at) VALUES(?,?,'whatsapp','active',?,?)")
+    .bind("guard-conversation","user-1",now,now).run();
+  const inbound=await sealer.seal({ownerUserId:"user-1",payloadId:"guard-inbound-payload",purpose:"whatsapp-inbound",
+    plaintext:JSON.stringify({type:"text",text:"guard test"}),keyId:"seal-1"});
+  await db.prepare(\`INSERT INTO protected_payloads
+    (payload_id,owner_user_id,purpose,key_id,algorithm,nonce_b64,ciphertext_b64,auth_tag_b64,created_at,expires_at)
+    VALUES(?,?,?,?,?,?,?,?,?,NULL)\`).bind(inbound.payloadId,inbound.ownerUserId,inbound.purpose,inbound.keyId,
+      inbound.algorithm,inbound.nonceB64,inbound.ciphertextB64,inbound.authTagB64,now).run();
+  await db.prepare(\`INSERT INTO inbound_events
+    (event_id,channel,provider_message_id,provider_event_type,provider_status,owner_user_id,conversation_id,payload_id,provider_timestamp,received_at,processing_status)
+    VALUES(?,'whatsapp',?,'incomingMessageReceived',NULL,'user-1','guard-conversation',?,1798192800,?,'RECEIVED_PENDING_INTERPRETATION')\`)
+    .bind("guard-event","provider-guard",inbound.payloadId,now).run();
+  let id=0;
+  const ids={next:()=> "guard-id-"+(++id)};
+  const jobs=createD1InterpretationJobRepository(db,{clock:{now:()=>now},idGenerator:ids});
+  assert.equal(await jobs.createRecentJobs({limit:10}),1);
+  const candidate=await jobs.findNextPending();
+  const job=await jobs.claim({jobId:candidate.job_id,generation:0,reservationId:"guard-reservation",fencingToken:"guard-fence"});
+  const payload=await sealer.seal({ownerUserId:"user-1",payloadId:"guard-result-payload",purpose:"interpretation-result",
+    plaintext:JSON.stringify({v:1,kind:"informational",language:"en",summary:"guarded",capability_id:null,clarification:null,confidence:"low",flags:[]}),keyId:"seal-1"});
+  const gate={
+    reservationGuard(){return {sql:"0",params:[]};},
+    prepareCommit(){return [];},
+    prepareRelease(){return [];}
+  };
+  const settlement={job,interpretationId:"guard-interpretation",payload,
+    result:{kind:"informational",confidence:"low"},reservation:{reservationId:"guard-reservation"},gate};
+  assert.equal((await jobs.complete(settlement)).status,"rejected");
+  assert.equal((await jobs.failFinal({...settlement,reason:"ATTEMPTS_EXHAUSTED"})).status,"rejected");
+  assert.equal((await db.prepare("SELECT status FROM interpretation_jobs WHERE job_id=?").bind(candidate.job_id).first()).status,"RUNNING");
+  assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM interpretations WHERE job_id=?").bind(candidate.job_id).first()).n,0);
+  assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM protected_payloads WHERE payload_id='guard-result-payload'").first()).n,0);
+});
+
+test("D1 keeps a 60-second interpretation inside the minimum 120-second lease", async () => {
+  const sealer=createAesGcmSealer({keyProvider:{getEncryptionKey:()=>new Uint8Array(32).fill(15)}});
+  let time=Date.parse(now);
+  const clock={now:()=>new Date(time).toISOString()};
+  await db.prepare("INSERT INTO conversations(conversation_id,owner_user_id,channel,status,created_at,updated_at) VALUES(?,?,'whatsapp','active',?,?)")
+    .bind("lease-conversation","user-2",now,now).run();
+  const inbound=await sealer.seal({ownerUserId:"user-2",payloadId:"lease-inbound-payload",purpose:"whatsapp-inbound",
+    plaintext:JSON.stringify({type:"text",text:"lease test"}),keyId:"seal-1"});
+  await db.prepare(\`INSERT INTO protected_payloads
+    (payload_id,owner_user_id,purpose,key_id,algorithm,nonce_b64,ciphertext_b64,auth_tag_b64,created_at,expires_at)
+    VALUES(?,?,?,?,?,?,?,?,?,NULL)\`).bind(inbound.payloadId,inbound.ownerUserId,inbound.purpose,inbound.keyId,
+      inbound.algorithm,inbound.nonceB64,inbound.ciphertextB64,inbound.authTagB64,now).run();
+  await db.prepare(\`INSERT INTO inbound_events
+    (event_id,channel,provider_message_id,provider_event_type,provider_status,owner_user_id,conversation_id,payload_id,provider_timestamp,received_at,processing_status)
+    VALUES(?,'whatsapp',?,'incomingMessageReceived',NULL,'user-2','lease-conversation',?,1798192800,?,'RECEIVED_PENDING_INTERPRETATION')\`)
+    .bind("lease-event","provider-lease",inbound.payloadId,now).run();
+  const ids={next:(()=>{let n=0;return()=> "lease-id-"+(++n);})()};
+  const jobs=createD1InterpretationJobRepository(db,{clock,idGenerator:ids});
+  assert.equal(await jobs.createRecentJobs({limit:10}),1);
+  const candidate=await jobs.findNextPending();
+  const claimed=await jobs.claim({jobId:candidate.job_id,generation:0,reservationId:"lease-reservation",fencingToken:"lease-fence"});
+  assert.equal(Date.parse(claimed.lease_expires_at)-time,120000);
+  const gate={prepareRelease(){return [];}};
+  time+=60000; // Simulated maximum 60-second provider-call window.
+  assert.equal(await jobs.recoverExpiredRunning({gate}),0);
+  assert.equal((await db.prepare("SELECT status FROM interpretation_jobs WHERE job_id=?").bind(candidate.job_id).first()).status,"RUNNING");
+  time+=60001;
+  assert.equal(await jobs.recoverExpiredRunning({gate}),1);
+  assert.equal((await db.prepare("SELECT status FROM interpretation_jobs WHERE job_id=?").bind(candidate.job_id).first()).status,"PENDING");
+});
+
