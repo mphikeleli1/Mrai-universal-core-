@@ -233,9 +233,9 @@ export function createD1UsageGate({
           if(result.length!==7 || changes(result[1])!==1) throw new Error("Reservation allocation failed");
           return await allowed(reservationId);
         } catch {
-          const same=await db.prepare("SELECT reservation_id,status FROM usage_reservations WHERE idempotency_key=?")
+          const same=await db.prepare("SELECT reservation_id,status,user_id,job_id,generation FROM usage_reservations WHERE idempotency_key=?")
             .bind(idempotencyKey).first();
-          if(same?.status==="HELD") return Object.freeze({allowed:true,reservationId:same.reservation_id});
+          if(same?.status==="HELD" && same.user_id===ownerUserId && same.job_id===jobId && Number(same.generation)===generation) return await allowed(same.reservation_id);
           const job=await db.prepare("SELECT generation,status FROM interpretation_jobs WHERE job_id=? AND owner_user_id=?")
             .bind(jobId,ownerUserId).first();
           if(!job || Number(job.generation)!==generation || job.status!=="PENDING") return deny("STALE_GENERATION");
