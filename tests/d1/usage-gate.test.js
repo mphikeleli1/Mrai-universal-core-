@@ -218,3 +218,95 @@ test("same idempotency key concurrently returns one held reservation",async()=>{
   assert.equal(a.reservationId,b.reservationId);
   assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM usage_reservations WHERE job_id='idempotent-job'").first()).n,1);
 });
+
+
+test("FAILED_FINAL with recorded attempts settles only known provider cost",async()=>{
+  await seedCostConfig();
+  await seedJob("known-owner","known-job");
+  const usage=gate(),result=await reserve("known-owner","known-job",usage);
+  await claim("known-job",result.reservationId);
+  await db.prepare(`INSERT INTO interpretation_attempts
+    (attempt_id,job_id,attempt_number,fencing_token,model_role,model_id,prompt_version,prompt_sha256,
+     outcome,reason_code,attempted_at)
+    VALUES('known-attempt','known-job',1,?,'primary','model-a','v2',?,'timeout','PROVIDER_TIMEOUT',?)`)
+    .bind("fence-known-job","c".repeat(64),now()).run();
+  await db.prepare(`UPDATE interpretation_jobs SET status='FAILED_FINAL',lease_expires_at=NULL,
+    fencing_token=NULL,updated_at=? WHERE job_id='known-job'`).bind(now()).run();
+  const results=await db.batch(usage.prepareRelease({reservationId:result.reservationId}));
+  assert.equal(results.filter(item=>Number(item.meta?.changes??item.changes??0)===1).length,6);
+  const win=await db.prepare("SELECT reserved_cost_micro_zar,actual_cost_micro_zar FROM platform_cost_windows WHERE kind='day'").first();
+  assert.equal(win.reserved_cost_micro_zar,0);
+  assert.equal(win.actual_cost_micro_zar,1);
+  const ledger=await db.prepare("SELECT kind,cost_micro_zar FROM usage_ledger WHERE reservation_id=? AND kind='RELEASE'")
+    .bind(result.reservationId).first();
+  assert.equal(ledger.cost_micro_zar,1);
+});
+
+test("later job generation keeps provider cost UNCERTAIN until reviewed reconciliation",async()=>{
+  await seedCostConfig();
+  await seedJob("generation-owner","generation-job");
+  const usage=gate(),result=await reserve("generation-owner","generation-job",usage);
+  await db.prepare(`UPDATE interpretation_jobs SET generation=1,status='PENDING',
+    current_reservation_id=NULL,lease_expires_at=NULL,fencing_token=NULL,updated_at=? WHERE job_id='generation-job'`)
+    .bind(now()).run();
+  const released=await db.batch(usage.prepareRelease({reservationId:result.reservationId}));
+  assert.equal(released.filter(item=>Number(item.meta?.changes??item.changes??0)===1).length,6);
+  const row=await db.prepare("SELECT status FROM usage_reservations WHERE reservation_id=?").bind(result.reservationId).first();
+  assert.equal(row.status,"UNCERTAIN");
+  const held=await db.prepare("SELECT reserved_cost_micro_zar FROM platform_cost_windows WHERE kind='day'").first();
+  assert.equal(held.reserved_cost_micro_zar,3);
+  await db.prepare(`INSERT INTO usage_cost_reconciliations
+    (reservation_id,reconciled_actual_micro_zar,evidence_note,actor,created_at)
+    VALUES(?,2,'Reviewed provider billing evidence','reviewer',?)`).bind(result.reservationId,now()).run();
+  const swept=await usage.sweep();
+  assert.equal(swept.reconciled,1);
+  const settled=await db.prepare("SELECT status FROM usage_reservations WHERE reservation_id=?").bind(result.reservationId).first();
+  assert.equal(settled.status,"UNCERTAIN_SETTLED");
+  const costs=await db.prepare("SELECT reserved_cost_micro_zar,actual_cost_micro_zar FROM platform_cost_windows WHERE kind='day'").first();
+  assert.equal(costs.reserved_cost_micro_zar,0);
+  assert.equal(costs.actual_cost_micro_zar,2);
+});
+
+test("reconciliation cannot exceed the reservation upper bound",async()=>{
+  await seedCostConfig();
+  await seedJob("reconcile-bound-owner","reconcile-bound-job");
+  const result=await reserve("reconcile-bound-owner","reconcile-bound-job");
+  await assert.rejects(db.prepare(`INSERT INTO usage_cost_reconciliations
+    (reservation_id,reconciled_actual_micro_zar,evidence_note,actor,created_at)
+    VALUES(?,4,'Over upper bound','reviewer',?)`).bind(result.reservationId,now()).run(),/reconciled cost exceeds reserved upper bound/);
+});
+
+test("cost bounds below minimum token capacity and platform ceilings deny closed",async()=>{
+  await seedCostConfig();
+  await seedJob("invalid-bound-owner","invalid-bound-job");
+  await db.prepare(`INSERT INTO operation_cost_bounds
+    (op_type,model_role,max_input_tokens,max_output_tokens,input_price_micro_zar_per_mtok,
+     output_price_micro_zar_per_mtok,worst_case_cost_micro_zar,currency,effective_from)
+    VALUES('interpretation_text','primary',21007,400,1,1,1,'ZAR','2026-12-26T21:00:01.000Z')`).run();
+  clockValue="2026-12-26T21:01:00.000Z";
+  const invalid=await reserve("invalid-bound-owner","invalid-bound-job");
+  assert.equal(invalid.allowed,false);
+  assert.equal(invalid.reason,"COST_BOUND_INVALID");
+  await db.prepare("INSERT INTO platform_limits(kind,limit_cost_micro_zar,currency,effective_from) VALUES('day',1,'ZAR',?)")
+    .bind(now()).run();
+  await db.prepare("INSERT INTO platform_limits(kind,limit_cost_micro_zar,currency,effective_from) VALUES('month',1,'ZAR',?)")
+    .bind(now()).run();
+  await seedJob("ceiling-owner","ceiling-job");
+  const ceiling=await reserve("ceiling-owner","ceiling-job");
+  assert.equal(ceiling.allowed,false);
+  assert.equal(ceiling.reason,"COST_CEILING_REACHED");
+});
+
+test("understated cost-bound rows are rejected by the database CHECK",async()=>{
+  await assert.rejects(db.prepare(`INSERT INTO operation_cost_bounds
+    (op_type,model_role,max_input_tokens,max_output_tokens,input_price_micro_zar_per_mtok,
+     output_price_micro_zar_per_mtok,worst_case_cost_micro_zar,currency,effective_from)
+    VALUES('invalid_fixture','primary',21008,400,1,1,0,'ZAR','2026-12-26T00:00:00.000Z')`).run(),/CHECK constraint failed/);
+});
+
+test("usage configuration cannot be updated or deleted",async()=>{
+  await seedCostConfig();
+  await assert.rejects(db.prepare("UPDATE operation_weights SET weight_milli=2000 WHERE op_type='interpretation_text'")
+    .run(),/usage configuration is immutable/);
+  await assert.rejects(db.prepare("DELETE FROM platform_limits WHERE kind='day'").run(),/usage configuration is immutable/);
+});
