@@ -21,7 +21,7 @@ function providerTimestamp(value) {
 }
 
 function senderChatId(value) {
-  if (typeof value !== "string" || !/^\d+@c\.us$/.test(value)) return null;
+  if (typeof value !== "string" || !/^\d{8,15}@c\.us$/.test(value)) return null;
   return value;
 }
 
@@ -42,13 +42,13 @@ export function createGreenApiChannelPort({ config, fetchImpl = fetch, cryptoImp
       const type = envelope.typeWebhook;
       if (type !== "incomingMessageReceived" && type !== "outgoingMessageStatus") return null;
       const timestamp = providerTimestamp(envelope.timestamp);
-      if (!timestamp || timestamp < now() - MAX_EVENT_AGE_SECONDS) return null;
+      if (!timestamp || timestamp < now() - MAX_EVENT_AGE_SECONDS || timestamp > now() + 300) return null;
       const idMessage = typeof envelope.idMessage === "string" && envelope.idMessage.trim()
         ? envelope.idMessage.trim() : null;
       if (!idMessage) return null;
 
       if (type === "outgoingMessageStatus") {
-        if (typeof envelope.status !== "string" || !envelope.status.trim()) return null;
+        if (typeof envelope.status !== "string" || !envelope.status.trim() || envelope.status.length > 64) return null;
         return Object.freeze({
           kind: "status",
           provider: "GREEN_API",
@@ -113,7 +113,7 @@ export function createGreenApiChannelPort({ config, fetchImpl = fetch, cryptoImp
       if (outboundMessage?.deliveryClass === "template") return Object.freeze({ outcome: "rejected", reason: "TEMPLATE_UNSUPPORTED" });
       if (outboundMessage?.deliveryClass !== "session" ||
           typeof outboundMessage.recipient !== "string" ||
-          !/^\d+@c\.us$/.test(outboundMessage.recipient) ||
+          !/^\d{8,15}@c\.us$/.test(outboundMessage.recipient) ||
           typeof outboundMessage.text !== "string" || !outboundMessage.text.trim()) {
         return Object.freeze({ outcome: "rejected", reason: "INVALID_OUTBOUND_MESSAGE" });
       }
@@ -126,7 +126,8 @@ export function createGreenApiChannelPort({ config, fetchImpl = fetch, cryptoImp
         const base = new URL(apiUrl);
         const hostname = base.hostname.toLowerCase();
         const isIpLiteral = hostname.startsWith("[") || /^\d{1,3}(?:\.\d{1,3}){3}$/.test(hostname);
-        if (base.protocol !== "https:" || base.username || base.password || isIpLiteral || hostname === "localhost" || hostname.endsWith(".localhost")) return Object.freeze({ outcome: "unknown", reason: "INVALID_PROVIDER_URL" });
+        const allowedProviderHost = ["green-api.com", "greenapi.com"].some(suffix => hostname === suffix || hostname.endsWith("." + suffix));
+        if (base.protocol !== "https:" || base.username || base.password || isIpLiteral || hostname === "localhost" || hostname.endsWith(".localhost") || !allowedProviderHost) return Object.freeze({ outcome: "rejected", reason: "INVALID_PROVIDER_URL" });
         url = new URL(`/waInstance${encodeURIComponent(instanceId)}/sendMessage/${encodeURIComponent(apiToken)}`, base);
       } catch {
         return Object.freeze({ outcome: "rejected", reason: "INVALID_PROVIDER_URL" });
@@ -136,7 +137,8 @@ export function createGreenApiChannelPort({ config, fetchImpl = fetch, cryptoImp
         response = await fetchImpl(url.toString(), {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ chatId: outboundMessage.recipient, message: outboundMessage.text })
+          body: JSON.stringify({ chatId: outboundMessage.recipient, message: outboundMessage.text }),
+          signal: AbortSignal.timeout(15000)
         });
       } catch {
         return Object.freeze({ outcome: "unknown", reason: "PROVIDER_TRANSPORT_AMBIGUOUS" });

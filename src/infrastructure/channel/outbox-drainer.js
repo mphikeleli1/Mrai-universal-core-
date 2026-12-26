@@ -84,7 +84,7 @@ export function createChannelOutboxDrainer({
         if (sent?.outcome === "accepted" && typeof sent.providerMessageId === "string" && sent.providerMessageId) {
           outcome = "accepted";
           providerMessageId = sent.providerMessageId;
-        } else if (sent?.outcome === "rejected" && Number.isInteger(sent.httpStatus) && sent.httpStatus >= 400 && sent.httpStatus < 500) {
+        } else if (sent?.outcome === "rejected") {
           outcome = "rejected";
         } else {
           outcome = "unknown";
@@ -93,7 +93,7 @@ export function createChannelOutboxDrainer({
         outcome = "unknown";
       }
 
-      await outboxRepository.settle({
+      const settled = await outboxRepository.settle({
         outboundMessageId: claim.outboundMessageId,
         fencingToken,
         attemptId: idGenerator.next(),
@@ -101,6 +101,7 @@ export function createChannelOutboxDrainer({
         providerMessageId,
         attemptedAt: clock.now()
       });
+      if (settled?.applied === false) console.warn("SETTLE_STALE");
     }
     return Object.freeze({ processed });
   };

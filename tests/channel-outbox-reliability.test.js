@@ -60,7 +60,7 @@ test("concurrent D1 claims produce one sender and an expired lease becomes termi
     assert.equal(await repository.markExpiredSendingUnknown("2026-12-26T08:01:01.000Z", { next: () => "expired-attempt-1" }), 1);
     assert.equal(database.prepare("SELECT status FROM outbound_messages WHERE outbound_message_id='o1'").get().status, "UNKNOWN");
     const attempt = database.prepare("SELECT outcome, attempt_number FROM outbound_attempts WHERE outbound_message_id='o1'").get();
-    assert.deepEqual(attempt, { outcome: "unknown", attempt_number: 1 });
+    assert.deepEqual({ ...attempt }, { outcome: "unknown", attempt_number: 1 });
     assert.equal(await repository.claimPending({
       now: "2026-12-26T08:01:02.000Z",
       leaseExpiresAt: "2026-12-26T08:02:02.000Z",

@@ -6,7 +6,7 @@ const config = {
   webhookToken: "webhook-secret-value-that-is-long-enough",
   instanceId: "test-instance",
   apiToken: "api-secret",
-  apiUrl: "https://api.green-api.example"
+  apiUrl: "https://api.green-api.com"
 };
 const now = 1_800_000_000;
 
@@ -62,6 +62,9 @@ test("Green API parses delivery status events and rejects stale, malformed, grou
   });
   assert.equal(port.parseInbound({ typeWebhook: "outgoingMessageStatus", timestamp: now, idMessage: "x" }), null);
   assert.equal(port.parseInbound({ typeWebhook: "incomingMessageReceived", timestamp: now - 90001, idMessage: "old" }), null);
+  assert.equal(port.parseInbound({ typeWebhook: "outgoingMessageStatus", timestamp: now + 301, idMessage: "future", status: "delivered" }), null);
+  assert.equal(port.parseInbound({ typeWebhook: "outgoingMessageStatus", timestamp: now + 299, idMessage: "near-future", status: "delivered" }).providerMessageId, "near-future");
+  assert.equal(port.parseInbound({ typeWebhook: "outgoingMessageStatus", timestamp: now, idMessage: "long-status", status: "x".repeat(65) }), null);
   assert.equal(port.parseInbound({ typeWebhook: "someOtherWebhook", timestamp: now, idMessage: "x" }), null);
   assert.equal(port.parseInbound({
     typeWebhook: "incomingMessageReceived", timestamp: now, idMessage: "group",
@@ -102,4 +105,27 @@ test("Green API send maps accepted, rejected, unknown and template outcomes with
   assert.equal((await rejected.send({
     deliveryClass: "session", recipient: "27820001111@c.us", text: "Received"
   })).outcome, "rejected");
+
+  let forbiddenHostCalled = false;
+  const forbiddenHost = createGreenApiChannelPort({ config: { ...config, apiUrl: "https://api.attacker.example" }, fetchImpl: async () => { forbiddenHostCalled = true; return new Response("ok"); } });
+  assert.deepEqual(await forbiddenHost.send({ deliveryClass: "session", recipient: "27820001111@c.us", text: "Received" }), { outcome: "rejected", reason: "INVALID_PROVIDER_URL" });
+  assert.equal(forbiddenHostCalled, false);
+});
+
+test("Green API provider send uses a 15-second abort signal and maps abort to ambiguous transport", async () => {
+  const originalTimeout = AbortSignal.timeout;
+  const controller = new AbortController();
+  AbortSignal.timeout = milliseconds => { assert.equal(milliseconds, 15000); return controller.signal; };
+  try {
+    const port = createGreenApiChannelPort({ config, fetchImpl: async (_url, init) => {
+      assert.equal(init.signal, controller.signal);
+      await new Promise((resolve, reject) => {
+        if (init.signal.aborted) return reject(new Error("aborted"));
+        init.signal.addEventListener("abort", () => reject(new Error("aborted")), { once: true });
+      });
+    }});
+    const pending = port.send({ deliveryClass: "session", recipient: "27820001111@c.us", text: "Received" });
+    controller.abort();
+    assert.deepEqual(await pending, { outcome: "unknown", reason: "PROVIDER_TRANSPORT_AMBIGUOUS" });
+  } finally { AbortSignal.timeout = originalTimeout; }
 });

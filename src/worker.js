@@ -109,7 +109,7 @@ export default {
   async scheduled(_controller, env, ctx) {
     try {
       const runtime = createChannelRuntime(env);
-      ctx.waitUntil(runtime.sweeper.run());
+      ctx.waitUntil(runtime.sweeper.run().catch(() => console.error("CHANNEL_SWEEPER_FAILED")));
     } catch {
       console.error("CHANNEL_SWEEPER_CONFIGURATION_FAILED");
     }

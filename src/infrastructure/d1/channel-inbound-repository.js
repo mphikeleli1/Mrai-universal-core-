@@ -4,9 +4,10 @@ function isUniqueConflict(error) {
 
 export function createD1ChannelInboundRepository(db) {
   return Object.freeze({
-    async listPendingAcknowledgements({ limit = 10, eventId = null } = {}) {
+    async listPendingAcknowledgements({ limit = 10, eventId = null, receivedAfter = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString() } = {}) {
       if (!Number.isSafeInteger(limit) || limit < 1 || limit > 50 ||
-          (eventId !== null && (typeof eventId !== "string" || !eventId))) {
+          (eventId !== null && (typeof eventId !== "string" || !eventId)) ||
+          typeof receivedAfter !== "string" || !Number.isFinite(Date.parse(receivedAfter))) {
         throw new TypeError("Invalid acknowledgement recovery query");
       }
       const rows = await db.prepare(`
@@ -20,10 +21,11 @@ export function createD1ChannelInboundRepository(db) {
         WHERE i.provider_event_type = 'incomingMessageReceived'
           AND i.processing_status = 'RECEIVED_PENDING_INTERPRETATION'
           AND o.outbound_message_id IS NULL
+          AND i.received_at >= ?
           AND (? IS NULL OR i.event_id = ?)
         ORDER BY i.received_at, i.event_id
         LIMIT ?
-      `).bind(eventId, eventId, limit).all();
+      `).bind(receivedAfter, eventId, eventId, limit).all();
       return Object.freeze((rows.results || []).map(row => Object.freeze({
         eventId: row.event_id, ownerUserId: row.owner_user_id,
         conversationId: row.conversation_id, receivedAt: row.received_at,

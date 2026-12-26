@@ -23,10 +23,10 @@ export function createChannelSweeper({
       const reconciledStatuses = await inboundRepository.reconcileUnmatchedStatuses({
         limit: 10, matchedAt: now, idGenerator
       });
-      const drained = await drain(10);
       const acknowledgements = acknowledgementEnabled
         ? await acknowledgementService.enqueuePending({ limit: 10 })
         : Object.freeze({ examined: 0, enqueued: 0 });
+      const drained = await drain(10);
       return Object.freeze({
         expired,
         reconciledStatuses,
