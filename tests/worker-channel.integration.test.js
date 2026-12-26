@@ -138,6 +138,12 @@ test("worker rejects bad tokens and oversized streaming bodies without writes; u
     assert.equal(bad.status, 401);
     assert.equal(database.prepare("SELECT COUNT(*) AS n FROM inbound_events").get().n, 0);
 
+    const malformed = await fetchWorker(env, "{invalid-json", { stream: true });
+    assert.equal(malformed.status, 200);
+    const unrecognised = await fetchWorker(env, { typeWebhook: "unknownEvent", timestamp: Math.floor(Date.now() / 1000) });
+    assert.equal(unrecognised.status, 200);
+    assert.equal(database.prepare("SELECT COUNT(*) AS n FROM inbound_events").get().n, 0);
+
     const tooLarge = await fetchWorker(env, "x".repeat(256 * 1024 + 1), { stream: true });
     assert.equal(tooLarge.status, 413);
     assert.equal(database.prepare("SELECT COUNT(*) AS n FROM inbound_events").get().n, 0);
