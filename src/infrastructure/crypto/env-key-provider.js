@@ -1,8 +1,12 @@
 function decodeBase64Url(value) {
-  if (typeof value !== "string" || !/^[A-Za-z0-9_-]+$/.test(value)) {
+  if (typeof value !== "string" || !/^[A-Za-z0-9_-]+={0,2}$/.test(value)) {
     throw new TypeError("Invalid key encoding");
   }
-  const base64 = value.replace(/-/g, "+").replace(/_/g, "/");
+  const unpadded = value.replace(/=+$/, "");
+  if (unpadded.length % 4 === 1 || (value.includes("=") && value.length % 4 !== 0)) {
+    throw new TypeError("Invalid key encoding");
+  }
+  const base64 = unpadded.replace(/-/g, "+").replace(/_/g, "/");
   const padded = base64 + "=".repeat((4 - base64.length % 4) % 4);
   let binary;
   try { binary = atob(padded); } catch { throw new TypeError("Invalid key encoding"); }
@@ -11,7 +15,7 @@ function decodeBase64Url(value) {
   return bytes;
 }
 
-function parseKeyMap(serialized, maximumKeys = 3) {
+function parseKeyMap(serialized, maximumKeys = Number.MAX_SAFE_INTEGER) {
   if (typeof serialized !== "string" || !serialized) throw new TypeError("Cryptographic key configuration is missing");
   let parsed;
   try { parsed = JSON.parse(serialized); } catch { throw new TypeError("Cryptographic key configuration is invalid"); }
@@ -31,7 +35,7 @@ export function createEnvKeyProvider(env) {
   if (!env || typeof env !== "object") throw new TypeError("Worker environment is required");
   let sealKeys;
   let hmacKeys;
-  function loadSealKeys() { if (!sealKeys) sealKeys = parseKeyMap(env.MRAI_SEAL_KEYS, 100); return sealKeys; }
+  function loadSealKeys() { if (!sealKeys) sealKeys = parseKeyMap(env.MRAI_SEAL_KEYS); return sealKeys; }
   function loadHmacKeys() { if (!hmacKeys) hmacKeys = parseKeyMap(env.MRAI_HMAC_KEYS); return hmacKeys; }
   function get(map, keyId, label) {
     const key = map.get(keyId);
