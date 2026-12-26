@@ -75,9 +75,10 @@ test("attempt policy follows primary, primary retry, fallback and stops after th
 test("measureInput normalizes NFC and enforces both code-point and UTF-8 boundaries",()=>{
   assert.equal(measureInput("  e\u0301  ").text,"é");
   assert.equal(measureInput("😀".repeat(4000)).ok,true);
+  assert.equal(measureInput("😀".repeat(4000)).utf8Bytes,16000);
   assert.equal(measureInput("😀".repeat(4001)).reason,"INPUT_TOO_LONG");
-  assert.equal(measureInput("a".repeat(16000)).ok,true);
-  assert.equal(measureInput("a".repeat(16001)).ok,false);
+  assert.equal(measureInput("a".repeat(4000)).ok,true);
+  assert.equal(measureInput("a".repeat(4001)).ok,false);
   assert.equal(measureInput("漢".repeat(4000)).ok,true);
   assert.equal(measureInput("漢".repeat(4001)).ok,false);
 });
