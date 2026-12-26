@@ -18,7 +18,7 @@ const valid = Object.freeze({
   capability_id:null,clarification:null,confidence:"medium",flags:[]
 });
 const encoded = value => JSON.stringify(value);
-function harness({ responses=[], body={type:"text",text:"hello"}, gate, enabled="on", contextProvider=null }={}) {
+function harness({ responses=[], body={type:"text",text:"hello"}, gate, enabled="on", contextProvider=null, interpreterPort=null }={}) {
   let state="PENDING", calls=0, attemptNumber=0, savedResult=null;
   const usageOperations=[];
   const now="2026-12-26T10:00:00.000Z";
@@ -33,7 +33,7 @@ function harness({ responses=[], body={type:"text",text:"hello"}, gate, enabled=
     async complete({result,reservation,gate,operationType}){gate.prepareCommit(reservation,operationType);state="DONE";savedResult=result;return {status:"done"};},
     async failFinal({reason,reservation,gate,operationType}){gate.prepareRelease(reservation,operationType);state="FAILED_FINAL";return {status:"failed",reason};}
   };
-  const port=createFakeInterpreter({responses});
+  const port=interpreterPort || createFakeInterpreter({responses});
   const usageGate=gate || {
     async reserve(){return {allowed:true,reservationId:"reservation-1"};},
     prepareCommit(reservation,operationType){usageOperations.push(["commit",operationType]);return [];},
@@ -91,9 +91,11 @@ test("v2 clarification prompt is hash-pinned and includes only bounded escaped c
 
 test("runner uses v2 only when the owner-scoped context provider returns one context",async()=>{
   const contextProvider={getContext:async()=>({openQuestion:"Which suburb?",originalRequestSummary:"Food delivery request"})};
-  const h=harness({responses:[{outcome:"ok",raw:encoded(valid)}],contextProvider});
+  let seenPrompt="";
+  const port={modelId:"test-context",async interpret(input){seenPrompt=input.prompt;return {outcome:"ok",raw:encoded(valid)};}};
+  const h=harness({contextProvider,interpreterPort:port});
   assert.equal((await h.runner.runOne()).status,"done");
-  assert.match(h.port.lastPrompt,/<untrusted_prior_context>/);
+  assert.match(seenPrompt,/<untrusted_prior_context>/);
   assert.equal(h.jobRepository.attempts[0].promptVersion,"v2");
   assert.equal(h.jobRepository.attempts[0].promptSha256,PROMPT_V2_SHA256);
 });
