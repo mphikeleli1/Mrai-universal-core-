@@ -10,6 +10,11 @@ import { createD1ChannelRouteRepository } from "../d1/channel-route-repository.j
 import { createD1ChannelConversationRepository } from "../d1/channel-conversation-repository.js";
 import { createD1ChannelInboundRepository } from "../d1/channel-inbound-repository.js";
 import { createD1ChannelOutboxRepository } from "../d1/channel-outbox-repository.js";
+import { createD1InterpretationJobRepository } from "../interpretation/job-repository.js";
+import { createInterpretationRunner } from "../interpretation/runner.js";
+import { createFakeInterpreter } from "../interpretation/fake-interpreter.js";
+import { createInterpretationSweeper } from "../interpretation/sweeper.js";
+import { selectUsageGate } from "../interpretation/usage-gates.js";
 
 export function createChannelRuntime(env, { fetchImpl = fetch } = {}) {
   if (!env?.DB) throw new TypeError("D1 binding DB is required");
@@ -47,11 +52,27 @@ export function createChannelRuntime(env, { fetchImpl = fetch } = {}) {
   const acknowledgementService = createChannelAcknowledgementService({
     inboundRepository, outboxRepository, payloadSealer, activeSealKeyId, clock, idGenerator
   });
+  const usageGate = selectUsageGate({
+    appEnv: env.APP_ENV,
+    enforcement: env.USAGE_ENFORCEMENT
+  });
+  const interpretationJobs = createD1InterpretationJobRepository(env.DB,{clock,idGenerator});
+  const interpreterPort = createFakeInterpreter();
+  const interpretationRunner = createInterpretationRunner({
+    jobRepository:interpretationJobs,interpreterPort,usageGate,payloadSealer,
+    activeSealKeyId,clock,idGenerator,appEnv:env.APP_ENV,
+    enforcement:env.USAGE_ENFORCEMENT,enabled:env.INTERPRETER_ENABLED
+  });
+  const interpretationSweeper = createInterpretationSweeper({
+    jobRepository:interpretationJobs,runner:interpretationRunner,usageGate,
+    enabled:env.INTERPRETER_ENABLED
+  });
   const sweeper = createChannelSweeper({
     outboxRepository, inboundRepository, acknowledgementService, drain,
-    clock, idGenerator, acknowledgementEnabled
+    clock, idGenerator, acknowledgementEnabled, interpretationSweeper
   });
   return Object.freeze({
-    channelPort, ingress, drain, sweeper, acknowledgementService, acknowledgementEnabled
+    channelPort, ingress, drain, sweeper, acknowledgementService, acknowledgementEnabled,
+    interpretationRunner, interpretationJobs, usageGate
   });
 }

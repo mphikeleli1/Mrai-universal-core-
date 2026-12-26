@@ -1,5 +1,6 @@
 export function createChannelSweeper({
-  outboxRepository, inboundRepository, acknowledgementService, drain, clock, idGenerator, acknowledgementEnabled
+  outboxRepository, inboundRepository, acknowledgementService, drain, clock, idGenerator,
+  acknowledgementEnabled, interpretationSweeper
 }) {
   for (const [name, target, methods] of [
     ["outboxRepository", outboxRepository, ["markExpiredSendingUnknown"]],
@@ -15,6 +16,9 @@ export function createChannelSweeper({
   if (acknowledgementEnabled && typeof acknowledgementService?.enqueuePending !== "function") {
     throw new TypeError("Acknowledgement recovery service is required when test acknowledgements are enabled");
   }
+  if (interpretationSweeper && typeof interpretationSweeper.run!=="function") {
+    throw new TypeError("Interpretation sweeper is incomplete");
+  }
 
   return Object.freeze({
     async run() {
@@ -27,11 +31,15 @@ export function createChannelSweeper({
         ? await acknowledgementService.enqueuePending({ limit: 10 })
         : Object.freeze({ examined: 0, enqueued: 0 });
       const drained = await drain(10);
+      const interpretations = interpretationSweeper
+        ? await interpretationSweeper.run()
+        : Object.freeze({created:0,recovered:0,expired:0,processed:0,disabled:true});
       return Object.freeze({
         expired,
         reconciledStatuses,
         drained: drained.processed,
-        acknowledgements: acknowledgements.enqueued
+        acknowledgements: acknowledgements.enqueued,
+        interpretations
       });
     }
   });
