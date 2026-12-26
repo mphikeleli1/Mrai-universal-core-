@@ -12,5 +12,6 @@ The capability registry is empty. Therefore capability_id must be null and kind 
 </untrusted_user_message>
 `;
 export function buildPrompt(text) {
-  return PROMPT_V1.replace("{{USER_TEXT}}", text);
+  const encoded=JSON.stringify(text).replace(/</gu,"\\u003c");
+  return PROMPT_V1.replace("{{USER_TEXT}}", encoded);
 }

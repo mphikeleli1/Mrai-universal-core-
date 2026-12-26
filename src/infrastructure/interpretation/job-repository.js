@@ -28,23 +28,19 @@ export function createD1InterpretationJobRepository(db, { clock, idGenerator, le
       `).bind(idGenerator.next(), row.event_id, row.owner_user_id, now, now)));
       return items.length;
     },
-
     async findNextPending() {
       const now = nowUtc();
-      const day = now.slice(0,10);
       return await db.prepare(`
         SELECT j.job_id,j.owner_user_id,j.generation,j.inbound_event_id,j.attempt_count
         FROM interpretation_jobs j
-        WHERE j.status='PENDING'
-          AND j.created_at <= ?
+        WHERE j.status='PENDING' AND j.created_at <= ?
           AND (SELECT COUNT(*) FROM interpretation_attempts a
             JOIN interpretation_jobs owner_job ON owner_job.job_id=a.job_id
             WHERE owner_job.owner_user_id=j.owner_user_id
-              AND a.model_role='primary' AND substr(a.attempted_at,1,10)=?) < 200
+              AND a.model_role='primary' AND substr(a.attempted_at,1,10)=substr(?,1,10)) < 200
         ORDER BY j.created_at,j.job_id LIMIT 1
-      `).bind(now, day).first();
+      `).bind(now, now).first();
     },
-
     async claim({ jobId, generation, reservationId, fencingToken }) {
       const now = nowUtc();
       const leaseExpiresAt = new Date(Date.parse(now)+leaseMs).toISOString();
@@ -60,13 +56,11 @@ export function createD1InterpretationJobRepository(db, { clock, idGenerator, le
           attempt_count,generation,current_reservation_id,created_at,updated_at,version
       `).bind(leaseExpiresAt,fencingToken,reservationId,now,jobId,generation,now).first() || null;
     },
-
     async releaseReservation(gate, reservation) {
       const statements=gate.prepareRelease(reservation);
       if (!Array.isArray(statements)) throw new TypeError("UsageGate.prepareRelease must return prepared statements");
       if (statements.length) await db.batch(statements);
     },
-
     async loadInbound(jobId) {
       return await db.prepare(`
         SELECT j.job_id,j.owner_user_id,j.generation,j.fencing_token,j.current_reservation_id,
@@ -78,7 +72,6 @@ export function createD1InterpretationJobRepository(db, { clock, idGenerator, le
         WHERE j.job_id=? AND j.status='RUNNING' AND p.owner_user_id=j.owner_user_id
       `).bind(jobId).first();
     },
-
     async appendAttempt(attempt) {
       await db.prepare(`
         INSERT INTO interpretation_attempts
@@ -90,7 +83,6 @@ export function createD1InterpretationJobRepository(db, { clock, idGenerator, le
         attempt.modelRole,attempt.modelId,attempt.promptVersion,attempt.promptSha256,
         attempt.outcome,attempt.reasonCode,attempt.attemptedAt,attempt.jobId,attempt.fencingToken).run();
     },
-
     async complete({ job, interpretationId, payload, result, reservation, gate }) {
       const now = nowUtc();
       const gateStatements = gate.prepareCommit(reservation);
@@ -99,8 +91,7 @@ export function createD1InterpretationJobRepository(db, { clock, idGenerator, le
         db.prepare(`
           UPDATE interpretation_jobs SET status='DONE',lease_expires_at=NULL,fencing_token=NULL,
             updated_at=?,version=version+1
-          WHERE job_id=? AND status='RUNNING' AND fencing_token=?
-            AND current_reservation_id=?
+          WHERE job_id=? AND status='RUNNING' AND fencing_token=? AND current_reservation_id=?
         `).bind(now,job.job_id,job.fencing_token,reservation.reservationId),
         db.prepare(`
           INSERT INTO protected_payloads
@@ -121,14 +112,13 @@ export function createD1InterpretationJobRepository(db, { clock, idGenerator, le
         ...gateStatements
       ];
       const results = await db.batch(statements);
-      const changes = (results || []).slice(0,3).map(item => Number(item?.meta?.changes ?? item?.changes ?? 0));
-      if (changes.every(value => value === 1)) return Object.freeze({ status: "done" });
+      const changes = (results || []).map(item => Number(item?.meta?.changes ?? item?.changes ?? 0));
+      if (changes.length === statements.length && changes.every(value => value === 1)) return Object.freeze({ status: "done" });
       if (changes.every(value => value === 0)) return Object.freeze({ status: "rejected" });
       const error = new Error("AMBIGUOUS interpretation completion batch");
       error.code = "AMBIGUOUS";
       throw error;
     },
-
     async failFinal({ job, reason, reservation, gate }) {
       const now = nowUtc();
       const statements = [db.prepare(`
@@ -147,7 +137,6 @@ export function createD1InterpretationJobRepository(db, { clock, idGenerator, le
       if (Number(results?.[0]?.meta?.changes ?? results?.[0]?.changes ?? 0) !== 1) return Object.freeze({status:"rejected"});
       return Object.freeze({status:"failed",reason});
     },
-
     async expireOldPending() {
       const now = nowUtc();
       const cutoff = new Date(Date.parse(now)-48*60*60*1000).toISOString();
@@ -162,7 +151,6 @@ export function createD1InterpretationJobRepository(db, { clock, idGenerator, le
       `).bind(now,id,cutoff)));
       return results.reduce((sum,item)=>sum+Number(item?.meta?.changes ?? item?.changes ?? 0),0);
     },
-
     async recoverExpiredRunning({ gate }) {
       const now = nowUtc();
       const rows = await db.prepare(`
