@@ -71,7 +71,7 @@ export function createD1ChannelInboundRepository(db) {
         .bind(providerMessageId).all();
       const evidenceRows = rows.results || [];
       if (!evidenceRows.length) return 0;
-      const statements = evidenceRows.map(row => db.prepare(`INSERT INTO delivery_evidence
+      const statements = evidenceRows.map(row => db.prepare(`INSERT OR IGNORE INTO delivery_evidence
         (evidence_id,channel,provider_message_id,provider_status,outbound_message_id,conversation_id,received_at,matched_at)
         VALUES(?,'whatsapp',?,?,?,?,?,?)`).bind(
           idGenerator.next(), providerMessageId, row.provider_status,
