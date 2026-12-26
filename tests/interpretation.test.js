@@ -19,6 +19,7 @@ const valid = Object.freeze({
 const encoded = value => JSON.stringify(value);
 function harness({ responses=[], body={type:"text",text:"hello"}, gate, enabled="on" }={}) {
   let state="PENDING", calls=0, attemptNumber=0, savedResult=null;
+  const usageOperations=[];
   const now="2026-12-26T10:00:00.000Z";
   const job={job_id:"job-1",owner_user_id:"user-1",generation:0,fencing_token:"fence-1",current_reservation_id:"reservation-1"};
   const jobRepository={
@@ -28,13 +29,15 @@ function harness({ responses=[], body={type:"text",text:"hello"}, gate, enabled=
     async appendAttempt(attempt){attemptNumber++;this.attempts.push(attempt);},
     attempts:[],
     async releaseReservation(){},
-    async complete({result}){state="DONE";savedResult=result;return {status:"done"};},
-    async failFinal({reason}){state="FAILED_FINAL";return {status:"failed",reason};}
+    async complete({result,reservation,gate,operationType}){gate.prepareCommit(reservation,operationType);state="DONE";savedResult=result;return {status:"done"};},
+    async failFinal({reason,reservation,gate,operationType}){gate.prepareRelease(reservation,operationType);state="FAILED_FINAL";return {status:"failed",reason};}
   };
   const port=createFakeInterpreter({responses});
   const usageGate=gate || {
     async reserve(){return {allowed:true,reservationId:"reservation-1"};},
-    prepareCommit(){return [];},prepareRelease(){return [];}
+    prepareCommit(reservation,operationType){usageOperations.push(["commit",operationType]);return [];},
+    prepareRelease(reservation,operationType){usageOperations.push(["release",operationType]);return [];},
+    reservationGuard(){return {sql:"1=1",params:[]};}
   };
   const payloadSealer={
     async open(){return encoded(body);},
@@ -45,7 +48,7 @@ function harness({ responses=[], body={type:"text",text:"hello"}, gate, enabled=
     clock:{now:()=>now},idGenerator:{next:(()=>{let n=0;return()=> "id-"+(++n);})()},
     appEnv:"test",enforcement:"off",enabled
   });
-  return {runner,port,jobRepository,get state(){return state;},get savedResult(){return savedResult;},get attemptNumber(){return attemptNumber;}};
+  return {runner,port,jobRepository,usageOperations,get state(){return state;},get savedResult(){return savedResult;},get attemptNumber(){return attemptNumber;}};
 }
 
 test("output schema is closed and rejects invalid fields, enums, lengths and unavailable capabilities",()=>{
@@ -54,6 +57,9 @@ test("output schema is closed and rejects invalid fields, enums, lengths and una
   assert.equal(validateInterpretation({...valid,kind:"other"}).valid,false);
   assert.equal(validateInterpretation({...valid,language:"abcdefghijklmnop"}).valid,false);
   assert.equal(validateInterpretation({...valid,summary:"x".repeat(301)}).valid,false);
+  assert.equal(validateInterpretation({...valid,language:"en\u0000"}).valid,false);
+  assert.equal(validateInterpretation({...valid,summary:"bad\u007ftext"}).valid,false);
+  assert.equal(validateInterpretation({...valid,flags:["emergency","emergency"]}).valid,false);
   assert.equal(validateInterpretation({...valid,capability_id:"jobs"}).reason,"UNKNOWN_CAPABILITY");
   assert.equal(validateInterpretation({...valid,kind:"propose"}).reason,"PROPOSE_WITHOUT_CAPABILITY");
   assert.equal(validateInterpretation({...valid,kind:"clarify"}).reason,"CLARIFY_WITHOUT_QUESTION");
@@ -101,6 +107,7 @@ test("fake interpreter valid first call creates one validated interpretation",as
   assert.equal(h.port.calls,1);
   assert.equal(h.attemptNumber,1);
   assert.equal(h.state,"DONE");
+  assert.deepEqual(h.usageOperations,[["commit","interpretation_text"]]);
 });
 
 test("schema failure retries once and accepts a valid primary retry",async()=>{
@@ -149,6 +156,7 @@ test("local location and unsupported results are exact and make zero interpreter
     assert.deepEqual(h.savedResult,LOCAL_UNSUPPORTED_RESULT);
     assert.equal(h.jobRepository.attempts[0].modelRole,"none");
     assert.equal(h.jobRepository.attempts[0].modelId,"none");
+    assert.deepEqual(h.usageOperations,[["commit","local_result"]]);
   }
 });
 
