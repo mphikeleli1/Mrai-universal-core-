@@ -603,10 +603,12 @@ test("real D1 intake handles food and permit fixture packs through the same hand
   assert.ok(texts.includes("I've recorded your request for permit application."));
   assert.ok(texts.includes("If you or someone else is in danger, call 10111 (police), 10177 (ambulance and fire) or 112 from a mobile phone."));
   const contextProvider=createD1IntakeContextProvider({db,payloadSealer:food.sealer});
-  assert.deepEqual(await contextProvider.getContext({ownerUserId:owner}),{
+  const context=await contextProvider.getContext({ownerUserId:owner});
+  assert.deepEqual(context,{
     openQuestion:"Which suburb should I use?",
     originalRequestSummary:"The user wants food delivered."
   });
+  assert.ok(Array.from(context.openQuestion+context.originalRequestSummary).length<=1000);
   assert.equal(await contextProvider.getContext({ownerUserId:"user-1"}),null);
 });
 
@@ -739,6 +741,7 @@ test("stale 24-hour expiry racing a user's answer cannot both transition the tas
 test("model-authored clarifications containing links, contact details, digit runs or credential terms use the fixed fallback",async()=>{
   const unsafe=[
     "Visit https://example.com for details.",
+    "Visit example.com for details.",
     "Email person@example.com for details.",
     "Call +27 82 123 4567 for details.",
     "Use reference number 1234.",

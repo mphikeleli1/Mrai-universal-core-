@@ -33,13 +33,13 @@ export function createChannelSweeper({
       const acknowledgements = acknowledgementEnabled
         ? await acknowledgementService.enqueuePending({ limit: 10 })
         : Object.freeze({ examined: 0, enqueued: 0 });
-      const drained = await drain(10);
       const interpretations = interpretationSweeper
         ? await interpretationSweeper.run()
         : Object.freeze({created:0,recovered:0,expired:0,processed:0,disabled:true});
       const intake = intakeSweeper
         ? await intakeSweeper.run()
         : Object.freeze({handled:0,expired:0,disabled:true});
+      const drained = await drain(10);
       return Object.freeze({
         expired,
         reconciledStatuses,

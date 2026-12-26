@@ -86,11 +86,12 @@ export function createD1IntakeHandler({
 
   async function loadRecord(interpretationId) {
     const row=await db.prepare(`SELECT i.interpretation_id,i.owner_user_id,i.result_payload_id,
-      ie.conversation_id,p.payload_id,p.purpose,p.key_id,p.algorithm,p.nonce_b64,
+      c.conversation_id,p.payload_id,p.purpose,p.key_id,p.algorithm,p.nonce_b64,
       p.ciphertext_b64,p.auth_tag_b64
       FROM interpretations i
-      JOIN interpretation_jobs j ON j.job_id=i.job_id AND j.owner_user_id=i.owner_user_id
+      JOIN interpretation_jobs j ON j.job_id=i.job_id AND j.owner_user_id=i.owner_user_id AND j.status='DONE'
       JOIN inbound_events ie ON ie.event_id=j.inbound_event_id AND ie.owner_user_id=i.owner_user_id
+      JOIN conversations c ON c.conversation_id=ie.conversation_id AND c.owner_user_id=i.owner_user_id AND c.status='active'
       JOIN protected_payloads p ON p.payload_id=i.result_payload_id AND p.owner_user_id=i.owner_user_id
       WHERE i.interpretation_id=? AND p.purpose='interpretation-result'`)
       .bind(interpretationId).first();
@@ -234,9 +235,10 @@ export function createD1IntakeHandler({
       if (!Number.isSafeInteger(limit)||limit<1||limit>10) throw new TypeError("Invalid intake handling limit");
       const cutoff=new Date(Date.parse(clock.now())-86400000).toISOString();
       const rows=await db.prepare(`SELECT i.interpretation_id FROM interpretations i
+        JOIN interpretation_jobs j ON j.job_id=i.job_id AND j.owner_user_id=i.owner_user_id AND j.status='DONE'
         LEFT JOIN interpretation_handling h ON h.interpretation_id=i.interpretation_id
-        WHERE i.created_at>=? AND h.interpretation_id IS NULL
-        ORDER BY i.created_at,i.interpretation_id LIMIT ?`).bind(cutoff,limit).all();
+        WHERE i.created_at>=? AND i.created_at<=? AND h.interpretation_id IS NULL
+        ORDER BY i.created_at,i.interpretation_id LIMIT ?`).bind(cutoff,clock.now(),limit).all();
       let handled=0;
       for(const row of rows.results||[]) {
         try {
