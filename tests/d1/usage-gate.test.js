@@ -102,6 +102,18 @@ test("missing cost bounds or platform limits deny before any usage reservation",
   assert.equal(result.allowed,false);
   assert.equal(result.reason,"COST_BOUND_UNAVAILABLE");
   assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM usage_reservations").first()).n,0);
+  for(const role of ["primary","primary_retry"]) await db.prepare(`INSERT INTO operation_cost_bounds
+    (op_type,model_role,max_input_tokens,max_output_tokens,input_price_micro_zar_per_mtok,
+     output_price_micro_zar_per_mtok,worst_case_cost_micro_zar,currency,effective_from)
+    VALUES('interpretation_text',?,21008,400,1,1,1,'ZAR','2026-12-26T00:00:00.000Z')`).bind(role).run();
+  await db.batch([
+    db.prepare("INSERT INTO platform_limits(kind,limit_cost_micro_zar,currency,effective_from) VALUES('day',1000000,'ZAR','2026-12-26T00:00:00.000Z')"),
+    db.prepare("INSERT INTO platform_limits(kind,limit_cost_micro_zar,currency,effective_from) VALUES('month',5000000,'ZAR','2026-12-26T00:00:00.000Z')")
+  ]);
+  await seedJob("missing-role-owner","missing-role-job");
+  const missingRole=await reserve("missing-role-owner","missing-role-job");
+  assert.equal(missingRole.allowed,false);
+  assert.equal(missingRole.reason,"COST_BOUND_UNAVAILABLE");
 });
 
 test("reserve snapshots all three role bounds and commit settles only the recorded attempt",async()=>{
@@ -303,4 +315,19 @@ test("usage configuration cannot be updated or deleted",async()=>{
   await assert.rejects(db.prepare("UPDATE operation_weights SET weight_milli=2000 WHERE op_type='interpretation_text'")
     .run(),/usage configuration is immutable/);
   await assert.rejects(db.prepare("DELETE FROM platform_limits WHERE kind='day'").run(),/usage configuration is immutable/);
+});
+
+
+test("platform day and month ceilings deny combined worst-case reservations",async()=>{
+  await seedCostConfig();
+  clockValue="2026-12-26T21:00:01.000Z";
+  await db.batch([
+    db.prepare("INSERT INTO platform_limits(kind,limit_cost_micro_zar,currency,effective_from) VALUES('day',1,'ZAR',?)").bind(now()),
+    db.prepare("INSERT INTO platform_limits(kind,limit_cost_micro_zar,currency,effective_from) VALUES('month',1,'ZAR',?)").bind(now())
+  ]);
+  clockValue="2026-12-26T21:00:02.000Z";
+  await seedJob("platform-ceiling-owner","platform-ceiling-job");
+  const result=await reserve("platform-ceiling-owner","platform-ceiling-job");
+  assert.equal(result.allowed,false);
+  assert.equal(result.reason,"COST_CEILING_REACHED");
 });
