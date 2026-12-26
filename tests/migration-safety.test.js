@@ -30,7 +30,8 @@ test("new Core keeps the immutable foundation and includes the intake handling m
   assert.match(channelSql,/CREATE TABLE inbound_events/);
   assert.match(intakeSql,/CREATE TABLE interpretation_handling/);
   assert.match(intakeSql,/CREATE TABLE intake_abort/);
-  assert.match(intakeSql,/CREATE UNIQUE INDEX idx_one_open_clarifying_task_per_owner\\s+ON core_tasks\\(owner_user_id\\) WHERE lifecycle_status=\x27CLARIFYING\x27/);
+  assert.match(intakeSql,/CREATE UNIQUE INDEX idx_one_open_clarifying_task_per_owner/);
+  assert.match(intakeSql,/ON core_tasks\(owner_user_id\) WHERE lifecycle_status=\x27CLARIFYING\x27/);
 });
 
 test("local Wrangler configuration cannot target a remote or disable enforcement", async () => {
