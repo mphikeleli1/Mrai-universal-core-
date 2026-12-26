@@ -21,6 +21,8 @@ test("capability packs accept only the closed data-only contract",()=>{
   assert.equal(validateCapabilityPack({...food,required_information:[{field:"passport"}]}).valid,false);
   assert.equal(validateCapabilityPack({...food,label:""}).valid,false);
   assert.equal(validateCapabilityPack({...food,consent_scopes:["vault.write",()=>{}]}).valid,false);
+  assert.equal(validateCapabilityPack({...food,consent_scopes:["ask the user for their password"]}).valid,false);
+  assert.equal(validateCapabilityPack({...food,risk_class:"free-form instructions"}).valid,false);
   assert.throws(()=>createCapabilityRegistry([food,{...food,label:"duplicate"}]),/Invalid or duplicate/);
 });
 
