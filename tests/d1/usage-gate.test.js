@@ -71,7 +71,7 @@ async function seedCostConfig({limits=true,bounds=true}={}) {
   }
   if(limits) await db.batch([
     db.prepare("INSERT OR IGNORE INTO platform_limits(kind,limit_cost_micro_zar,currency,effective_from) VALUES('day',1000000,'ZAR','2026-12-26T00:00:00.000Z')"),
-    db.prepare("INSERT INTO platform_limits(kind,limit_cost_micro_zar,currency,effective_from) VALUES('month',5000000,'ZAR','2026-12-26T00:00:00.000Z')")
+    db.prepare("INSERT OR IGNORE INTO platform_limits(kind,limit_cost_micro_zar,currency,effective_from) VALUES('month',5000000,'ZAR','2026-12-26T00:00:00.000Z')")
   ]);
   await db.prepare(`INSERT INTO config_audit(audit_id,actor,table_name,before_hash,after_hash,reason,effective_at)
     VALUES('usage-test-config-'||?,'test','test_config',NULL,?,'D1 usage gate fixture','2026-12-26T00:00:00.000Z')`)
@@ -195,7 +195,7 @@ test("concurrent reservations enforce the 150-interpretation monthly allowance",
   await seedCostConfig();
   const owner="concurrency-owner";
   await seedOwner(owner);
-  const jobs=Array.from({length:150},(_,i)=>"concurrent-job-"+i);
+  const jobs=Array.from({length:200},(_,i)=>"concurrent-job-"+i);
   for(const job of jobs) await seedJob(owner,job);
   const usage=gate();
   const results=await Promise.all(jobs.map(job=>reserve(owner,job,usage)));
