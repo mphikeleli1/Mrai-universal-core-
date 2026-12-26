@@ -140,9 +140,9 @@ export function createD1UsageGate({
         if(typeof jobId!=="string" || !jobId || typeof ownerUserId!=="string" || !ownerUserId ||
           !Number.isSafeInteger(generation) || generation<0 ||
           idempotencyKey!=="interp:"+jobId+":"+generation) return deny("GATE_DENIED");
-        const prior=await db.prepare("SELECT reservation_id,status FROM usage_reservations WHERE idempotency_key=?")
+        const prior=await db.prepare("SELECT reservation_id,status,user_id,job_id,generation FROM usage_reservations WHERE idempotency_key=?")
           .bind(idempotencyKey).first();
-        if(prior) return prior.status==="HELD" ? await allowed(prior.reservation_id) : deny("GATE_DENIED");
+        if(prior) return prior.user_id!==ownerUserId || prior.job_id!==jobId || Number(prior.generation)!==generation || prior.status!=="HELD" ? deny("GATE_DENIED") : await allowed(prior.reservation_id);
         const policy=await db.prepare(`SELECT policy_version_id,included_milli,period_utc_offset_minutes
           FROM usage_policy_versions WHERE effective_from<=? ORDER BY effective_from DESC LIMIT 1`).bind(at).first();
         const weight=await db.prepare(`SELECT weight_milli,effective_from FROM operation_weights
