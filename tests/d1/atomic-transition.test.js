@@ -417,4 +417,7 @@ test("D1 rolls back job, sealed payload and interpretation when the usage commit
   assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM protected_payloads WHERE payload_id='commit-failure-result'").first()).n,0);
   assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM interpretations WHERE job_id=?").bind(candidate.job_id).first()).n,0);
   assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM usage_commits WHERE reservation_id='commit-fails'").first()).n,0);
+  assert.equal((await jobs.failFinal({job,reason:"ATTEMPTS_EXHAUSTED",reservation:{reservationId:"commit-fails"},gate})).status,"failed");
+  assert.equal((await db.prepare("SELECT status FROM interpretation_jobs WHERE job_id=?").bind(candidate.job_id).first()).status,"FAILED_FINAL");
+  assert.equal((await db.prepare("SELECT reason_code FROM interpretation_attempts WHERE job_id=? ORDER BY attempt_number DESC LIMIT 1").bind(candidate.job_id).first()).reason_code,"ATTEMPTS_EXHAUSTED");
 });
