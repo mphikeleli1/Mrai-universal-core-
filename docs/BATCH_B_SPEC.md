@@ -93,7 +93,7 @@ Use `typeWebhook` to distinguish event types.
 - Unknown senders receive HTTP 200 with no processing and no reply; do not reveal whether an identity exists.
 - Duplicate messages create no second event and no second outbox row.
 - A status callback that arrives before its corresponding outbound row/evidence can be matched is retained as unmatched evidence and reconciled later. Never guess a match by chat ID or timestamp.
-- Identity lookup uses HMAC; delivery addresses are sealed. An operator provisions an allowlisted number using `scripts/provision-test-route.js`. The script inserts the active identity, the sealed `whatsapp-route-address` payload, and the active `channel_routes` row only. It must not create an `assurance_grants` row: baseline channel access is represented by the active identity and active route. Persist only the HMAC lookup and sealed address, never the plaintext number.
+- Identity lookup uses HMAC; delivery addresses are sealed. An operator provisions an allowlisted number using `scripts/provision-test-route.js`. Set `MRAI_TEST_CHAT_ID`, optionally `MRAI_TEST_USER_ID`, and the local cryptographic environment variables, then redirect the script output to a local SQL file. The script inserts the active identity, the sealed `whatsapp-route-address` payload, and the active `channel_routes` row only. It must not create an `assurance_grants` row: baseline channel access is represented by the active identity and active route. Persist only the HMAC lookup and sealed address, never the plaintext number.
 
 ## 7. Outbox and delivery reliability
 
