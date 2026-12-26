@@ -93,7 +93,7 @@ Use `typeWebhook` to distinguish event types.
 - Unknown senders receive HTTP 200 with no processing and no reply; do not reveal whether an identity exists.
 - Duplicate messages create no second event and no second outbox row.
 - A status callback that arrives before its corresponding outbound row/evidence can be matched is retained as unmatched evidence and reconciled later. Never guess a match by chat ID or timestamp.
-- Identity lookup uses HMAC; delivery addresses are sealed. If a first-time allowlisted number requires identity/channel-route creation, persist only the HMAC lookup and sealed address, never the plaintext number.
+- Identity lookup uses HMAC; delivery addresses are sealed. An operator provisions an allowlisted number using `scripts/provision-test-route.js`. The script inserts the active identity, the sealed `whatsapp-route-address` payload, and the active `channel_routes` row only. It must not create an `assurance_grants` row: baseline channel access is represented by the active identity and active route. Persist only the HMAC lookup and sealed address, never the plaintext number.
 
 ## 7. Outbox and delivery reliability
 
@@ -118,7 +118,19 @@ States: `PENDING` → `SENDING` (claimed by lease and fencing token using guarde
 - Do not log plaintext or include it in error messages.
 - Runtime keys are supplied through `MRAI_HMAC_KEYS` and `MRAI_SEAL_KEYS`; active IDs are selected by `MRAI_ACTIVE_HMAC_KEY_ID` and `MRAI_ACTIVE_SEAL_KEY_ID`. Old keys remain available for decrypt and lookup during rotation. Ingress computes sender hashes for every configured HMAC key ID, with a maximum of three.
 
-## 9. Temporary acknowledgement and unsupported content
+## 9. Sender rate cap
+
+Apply a soft flood guard after resolving the active route and conversation, before sealing or inserting the inbound message. Use the injected clock and one indexed D1 read:
+
+```sql
+SELECT COUNT(*) FROM inbound_events
+WHERE conversation_id = ? AND provider_event_type = 'incomingMessageReceived'
+  AND received_at > ?
+```
+
+The lower bound is the current injected-clock time minus 60 seconds. At 30 or more persisted inbound messages, return `rate_limited` (HTTP 200), write nothing, enqueue no reply, and log only `RATE_LIMITED`. The limit is approximately 30 per minute; concurrent requests may overshoot slightly. The persisted-row count is globally consistent through D1 and requires no write for dropped messages.
+
+## 10. Temporary acknowledgement and unsupported content
 
 - A configuration flag may enable a fixed temporary acknowledgement text (for example, “Received”) for allowlisted senders only. It is a test harness to prove inbound-to-outbound delivery, not routing or interpretation.
 - The acknowledgement flag is disabled by default and must be removed or disabled when the AI gate arrives.
@@ -126,12 +138,13 @@ States: `PENDING` → `SENDING` (claimed by lease and fencing token using guarde
 - Media, voice and links: store metadata only; do not download, fetch, store, scan, transcribe, OCR, analyze, or forward content because the malware scanner is not yet available. Reply with a fixed “not supported yet” message. Do not retain provider download URLs as content.
 - No media fetcher or file processing path is added.
 
-## 10. Acceptance tests
+## 11. Acceptance tests
 
 ### A. Ingress security
 - Correct Bearer header accepted; missing, wrong scheme, wrong token, and missing configured secret rejected with 401 and zero writes.
 - Oversized and malformed bodies rejected safely.
 - Non-allowlisted sender receives 200 with no processing or reply.
+- The 31st inbound message within 60 seconds is dropped with HTTP 200, no inbound row and no outbox row; a message after the 60-second window is accepted.
 - Duplicate message event creates no second inbound event or outbox row.
 - Duplicate status event is deduplicated.
 - Stale events older than the approximately 25-hour replay window are rejected.
@@ -157,11 +170,11 @@ States: `PENDING` → `SENDING` (claimed by lease and fencing token using guarde
 - CI runs on pull requests as well as the existing push/manual trigger.
 - All tests use local D1/fakes. No live provider, secret, remote database, or production resource is touched by CI.
 
-## 11. Explicit exclusions
+## 12. Explicit exclusions
 
 No AI gate, task creation, task interpretation, approvals through WhatsApp buttons, rule-book resolution, capability execution, media/file handling, malware scanner, Queues, admin pages, multiple providers, Meta adapter, remote database creation, secret configuration, webhook registration, live test, merge, or deployment.
 
-## 12. Separate live-test gate
+## 13. Separate live-test gate
 
 The Batch B pull request delivers tested code only. These are separate actions requiring B's explicit approval each time:
 
@@ -172,7 +185,7 @@ The Batch B pull request delivers tested code only. These are separate actions r
 
 The legacy databases are permanently off limits. No remote database command or deployment is permitted as part of Batch B implementation.
 
-## 13. Validation and delivery
+## 14. Validation and delivery
 
 Provide actual command output for:
 
