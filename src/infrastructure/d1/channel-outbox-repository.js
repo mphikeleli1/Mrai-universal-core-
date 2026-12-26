@@ -31,7 +31,7 @@ export function createD1ChannelOutboxRepository(db) {
     },
 
     async claimPending({ now, leaseExpiresAt, fencingToken }) {
-      return await db.prepare(`
+      const row = await db.prepare(`
         UPDATE outbound_messages
         SET status = 'SENDING', lease_expires_at = ?, fencing_token = ?,
             attempt_count = attempt_count + 1, version = version + 1, updated_at = ?
@@ -43,6 +43,20 @@ export function createD1ChannelOutboxRepository(db) {
                   delivery_class, status, idempotency_key, lease_expires_at,
                   fencing_token, attempt_count, version
       `).bind(leaseExpiresAt, fencingToken, now).first();
+      if (!row) return null;
+      return Object.freeze({
+        outboundMessageId: row.outbound_message_id,
+        conversationId: row.conversation_id,
+        ownerUserId: row.owner_user_id,
+        payloadId: row.payload_id,
+        deliveryClass: row.delivery_class,
+        status: row.status,
+        idempotencyKey: row.idempotency_key,
+        leaseExpiresAt: row.lease_expires_at,
+        fencingToken: row.fencing_token,
+        attemptCount: row.attempt_count,
+        version: row.version
+      });
     },
 
     async getClaimedPayload({ outboundMessageId, ownerUserId, fencingToken }) {
