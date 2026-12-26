@@ -1,8 +1,10 @@
 import { PROMPT_VERSION, PROMPT_SHA256 } from "../../core/interpretation/prompts/v1.js";
-export function createD1InterpretationJobRepository(db, { clock, idGenerator, leaseMs = 30000 } = {}) {
+export function createD1InterpretationJobRepository(db, { clock, idGenerator, leaseMs = 120000 } = {}) {
   if (!db?.prepare || typeof clock?.now !== "function" || typeof idGenerator?.next !== "function") {
     throw new TypeError("D1, clock and ID generator are required");
   }
+  if (!Number.isSafeInteger(leaseMs) || leaseMs < 1) throw new TypeError("Invalid interpretation lease");
+  const effectiveLeaseMs = Math.max(120000, leaseMs);
   const nowUtc = () => {
     const value = clock.now();
     if (typeof value !== "string" || !Number.isFinite(Date.parse(value))) throw new TypeError("Invalid clock value");
@@ -44,7 +46,7 @@ export function createD1InterpretationJobRepository(db, { clock, idGenerator, le
     },
     async claim({ jobId, generation, reservationId, fencingToken }) {
       const now = nowUtc();
-      const leaseExpiresAt = new Date(Date.parse(now)+leaseMs).toISOString();
+      const leaseExpiresAt = new Date(Date.parse(now)+effectiveLeaseMs).toISOString();
       return await db.prepare(`
         UPDATE interpretation_jobs SET status='RUNNING',lease_expires_at=?,fencing_token=?,
           current_reservation_id=?,updated_at=?,version=version+1
@@ -57,8 +59,8 @@ export function createD1InterpretationJobRepository(db, { clock, idGenerator, le
           attempt_count,generation,current_reservation_id,created_at,updated_at,version
       `).bind(leaseExpiresAt,fencingToken,reservationId,now,jobId,generation,now).first() || null;
     },
-    async releaseReservation(gate, reservation) {
-      const statements=gate.prepareRelease(reservation);
+    async releaseReservation(gate, reservation, operationType="interpretation_text") {
+      const statements=gate.prepareRelease(reservation, operationType);
       if (!Array.isArray(statements)) throw new TypeError("UsageGate.prepareRelease must return prepared statements");
       if (statements.length) await db.batch(statements);
     },
@@ -98,16 +100,21 @@ export function createD1InterpretationJobRepository(db, { clock, idGenerator, le
         throw error;
       }
     },
-    async complete({ job, interpretationId, payload, result, reservation, gate }) {
+    async complete({ job, interpretationId, payload, result, reservation, gate, operationType="interpretation_text" }) {
       const now = nowUtc();
-      const gateStatements = gate.prepareCommit(reservation);
+      const guard = gate.reservationGuard(reservation);
+      if (!guard || typeof guard.sql !== "string" || !guard.sql.trim() || !Array.isArray(guard.params)) {
+        throw new TypeError("UsageGate.reservationGuard must return SQL and parameters");
+      }
+      const gateStatements = gate.prepareCommit(reservation, operationType);
       if (!Array.isArray(gateStatements)) throw new TypeError("UsageGate.prepareCommit must return prepared statements");
       const statements = [
         db.prepare(`
           UPDATE interpretation_jobs SET status='DONE',lease_expires_at=NULL,fencing_token=NULL,
             updated_at=?,version=version+1
           WHERE job_id=? AND status='RUNNING' AND fencing_token=? AND current_reservation_id=?
-        `).bind(now,job.job_id,job.fencing_token,reservation.reservationId),
+            AND (${guard.sql})
+        `).bind(now,job.job_id,job.fencing_token,reservation.reservationId,...guard.params),
         db.prepare(`
           INSERT INTO protected_payloads
             (payload_id,owner_user_id,purpose,key_id,algorithm,nonce_b64,ciphertext_b64,auth_tag_b64,created_at,expires_at)
@@ -134,7 +141,7 @@ export function createD1InterpretationJobRepository(db, { clock, idGenerator, le
       error.code = "AMBIGUOUS";
       throw error;
     },
-    async failFinal({ job, reason, reservation, gate }) {
+    async failFinal({ job, reason, reservation, gate, operationType="interpretation_text" }) {
       const now = nowUtc();
       const current=await db.prepare(`
         SELECT attempt_count FROM interpretation_jobs
@@ -142,14 +149,22 @@ export function createD1InterpretationJobRepository(db, { clock, idGenerator, le
       `).bind(job.job_id,job.fencing_token).first();
       if(!current) return Object.freeze({status:"rejected"});
       const attemptNumber=Number(current.attempt_count)+1;
+      let guard = { sql: "1=1", params: [] };
+      if (reservation) {
+        guard = gate.reservationGuard(reservation);
+        if (!guard || typeof guard.sql !== "string" || !guard.sql.trim() || !Array.isArray(guard.params)) {
+          throw new TypeError("UsageGate.reservationGuard must return SQL and parameters");
+        }
+      }
       const statements = [
         db.prepare(`
           UPDATE interpretation_jobs SET status='FAILED_FINAL',lease_expires_at=NULL,fencing_token=NULL,
             attempt_count=attempt_count+1,updated_at=?,version=version+1
           WHERE job_id=? AND status='RUNNING' AND fencing_token=?
             AND (? IS NULL OR current_reservation_id=?)
+            AND (${guard.sql})
         `).bind(now,job.job_id,job.fencing_token,reservation?.reservationId ?? null,
-          reservation?.reservationId ?? null),
+          reservation?.reservationId ?? null,...guard.params),
         db.prepare(`
           INSERT INTO interpretation_attempts
             (attempt_id,job_id,attempt_number,fencing_token,model_role,model_id,prompt_version,prompt_sha256,outcome,reason_code,attempted_at)
@@ -160,7 +175,7 @@ export function createD1InterpretationJobRepository(db, { clock, idGenerator, le
           PROMPT_VERSION,PROMPT_SHA256,reason,now,job.job_id,attemptNumber)
       ];
       if (reservation) {
-        const release = gate.prepareRelease(reservation);
+        const release = gate.prepareRelease(reservation, operationType);
         if (!Array.isArray(release)) throw new TypeError("UsageGate.prepareRelease must return prepared statements");
         statements.push(...release);
       }
