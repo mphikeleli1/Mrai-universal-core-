@@ -69,7 +69,7 @@ export function createChannelRuntime(env, { fetchImpl = fetch } = {}) {
   const interpreterPort = createFakeInterpreter();
   const interpretationRunner = createInterpretationRunner({
     jobRepository:interpretationJobs,interpreterPort,usageGate,payloadSealer,
-    activeSealKeyId,clock,idGenerator,contextProvider,appEnv:env.APP_ENV,
+    activeSealKeyId,clock,idGenerator,contextProvider,capabilityRegistry,appEnv:env.APP_ENV,
     enforcement:env.USAGE_ENFORCEMENT,enabled:env.INTERPRETER_ENABLED
   });
   const intakeHandler = createD1IntakeHandler({
