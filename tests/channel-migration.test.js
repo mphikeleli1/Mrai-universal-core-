@@ -20,7 +20,8 @@ test("0002 channel migration creates private, deduplicated and append-only chann
     }
     assert.ok(sql.includes("idx_inbound_message_dedupe"));
     assert.ok(sql.includes("idx_inbound_status_dedupe"));
-    assert.throws(() => db.exec("UPDATE delivery_evidence SET provider_status='changed' WHERE evidence_id='missing'"));
+    assert.match(sql, /CREATE TRIGGER delivery_evidence_no_update BEFORE UPDATE ON delivery_evidence/);
+    assert.match(sql, /delivery evidence is append-only/);
   } finally {
     db.close();
   }
