@@ -68,7 +68,7 @@ async function fixture({ failOutboundBatchOnce = false, ack = "on" } = {}) {
     GREEN_API_WEBHOOK_TOKEN: TOKEN,
     GREEN_API_INSTANCE_ID: "test-instance",
     GREEN_API_API_TOKEN: "test-api-token",
-    GREEN_API_BASE_URL: "https://api.green-api.example",
+    GREEN_API_BASE_URL: "https://api.green-api.com",
     CHANNEL_TEST_ACK: ack
   };
   const keys = createEnvKeyProvider(env);
