@@ -4,14 +4,15 @@ export function createD1ChannelRouteRepository(db) {
       if (!Array.isArray(lookupHashes) || lookupHashes.length < 1 || lookupHashes.length > 3) {
         throw new TypeError("One to three HMAC lookup hashes are required");
       }
-      const hashes = lookupHashes.map(item => {
+      const pairs = lookupHashes.map(item => {
         if (!item || typeof item.lookupHash !== "string" || !item.lookupHash ||
             typeof item.keyId !== "string" || !/^[a-z0-9][a-z0-9-]{2,31}$/.test(item.keyId)) {
           throw new TypeError("Invalid HMAC lookup hash");
         }
-        return item.lookupHash;
+        return [item.lookupHash, item.keyId];
       });
-      const placeholders = hashes.map(() => "?").join(",");
+      const clauses = pairs.map(() => "(r.lookup_hash = ? AND r.lookup_key_id = ?)").join(" OR ");
+      const parameters = pairs.flat();
       const row = await db.prepare(`
         SELECT r.route_id, r.owner_user_id, r.lookup_hash, r.lookup_key_id,
                p.payload_id AS address_payload_id, p.key_id AS payload_key_id,
@@ -20,10 +21,10 @@ export function createD1ChannelRouteRepository(db) {
         FROM channel_routes r
         JOIN protected_payloads p ON p.payload_id = r.address_payload_id
           AND p.owner_user_id = r.owner_user_id
-        WHERE r.channel = 'whatsapp' AND r.lookup_hash IN (${placeholders})
+        WHERE r.channel = 'whatsapp' AND (${clauses})
           AND r.status = 'active'
         LIMIT 1
-      `).bind(...hashes).first();
+      `).bind(...parameters).first();
       return row && Object.freeze({
         routeId: row.route_id, ownerUserId: row.owner_user_id,
         lookupHash: row.lookup_hash, lookupKeyId: row.lookup_key_id,
