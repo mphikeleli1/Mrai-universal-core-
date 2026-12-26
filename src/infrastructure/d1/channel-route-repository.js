@@ -19,6 +19,7 @@ export function createD1ChannelRouteRepository(db) {
                p.purpose AS address_purpose, p.algorithm, p.nonce_b64,
                p.ciphertext_b64, p.auth_tag_b64, r.status
         FROM channel_routes r
+        JOIN identities i ON i.user_id = r.owner_user_id AND i.status = 'active'
         JOIN protected_payloads p ON p.payload_id = r.address_payload_id
           AND p.owner_user_id = r.owner_user_id
         WHERE r.channel = 'whatsapp' AND (${clauses})
@@ -44,6 +45,7 @@ export function createD1ChannelRouteRepository(db) {
         SELECT p.payload_id, p.owner_user_id, p.purpose, p.key_id, p.algorithm,
                p.nonce_b64, p.ciphertext_b64, p.auth_tag_b64
         FROM channel_routes r
+        JOIN identities i ON i.user_id = r.owner_user_id AND i.status = 'active'
         JOIN protected_payloads p ON p.payload_id = r.address_payload_id
           AND p.owner_user_id = r.owner_user_id
         WHERE r.channel = 'whatsapp' AND r.owner_user_id = ? AND r.status = 'active'
