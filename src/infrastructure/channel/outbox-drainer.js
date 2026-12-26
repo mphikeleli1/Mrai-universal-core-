@@ -65,6 +65,9 @@ export function createChannelOutboxDrainer({
           fencingToken
         });
         if (!stored || stored.ownerUserId !== claim.ownerUserId ||
+            stored.conversationId !== claim.conversationId ||
+            stored.deliveryClass !== claim.deliveryClass ||
+            stored.fencingToken !== fencingToken ||
             stored.sealed?.ownerUserId !== claim.ownerUserId ||
             stored.sealed?.purpose !== "whatsapp-outbound") {
           throw new TypeError("Outbound payload ownership or purpose mismatch");
