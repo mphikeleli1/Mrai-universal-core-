@@ -64,6 +64,7 @@ export function createChannelIngress({
       if (!inserted.inserted) return Object.freeze({ status: "duplicate" });
       return Object.freeze({
         status: "received",
+        inboundEventId: canonical.eventId,
         ownerUserId: route.ownerUserId,
         conversationId: conversation.conversationId,
         acknowledgementEnabled: Boolean(acknowledgementEnabled)
