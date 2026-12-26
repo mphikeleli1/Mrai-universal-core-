@@ -85,7 +85,7 @@ test("v2 clarification prompt is hash-pinned and includes only bounded escaped c
   });
   assert.match(prompt,/<untrusted_prior_context>/);
   assert.match(prompt,/Which suburb/);
-  assert.match(prompt,/\\u003c\\/untrusted_user_message>/);
+  assert.match(prompt,/\\u003c\/untrusted_user_message>/);
   assert.match(PROMPT_V2,/Never ask the user to send a password, PIN, OTP/);
 });
 
