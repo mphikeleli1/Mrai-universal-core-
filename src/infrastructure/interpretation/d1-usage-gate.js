@@ -8,6 +8,7 @@ const changes = result => Number(result?.meta?.changes ?? result?.changes ?? 0);
 const stamp = value => new Date(value).toISOString();
 const validStamp = value => typeof value === "string" && Number.isFinite(Date.parse(value));
 const deny = reason => Object.freeze({allowed:false,reason});
+const RESERVE_RETRY = Symbol("usage-reserve-retry");
 
 function monthPeriod(now, offset) {
   const shifted=new Date(Date.parse(now)+offset*60000);
@@ -134,7 +135,9 @@ export function createD1UsageGate({
   }
 
   return Object.freeze({
-    async reserve({jobId,generation,ownerUserId,idempotencyKey}) {
+    async reserve(args) {
+      const {jobId,generation,ownerUserId,idempotencyKey}=args||{};
+      const retryCount=Number(args?.[RESERVE_RETRY]||0);
       try {
         const at=now();
         if(typeof jobId!=="string" || !jobId || typeof ownerUserId!=="string" || !ownerUserId ||
@@ -244,6 +247,7 @@ export function createD1UsageGate({
           const d=await db.prepare("SELECT actual_cost_micro_zar+reserved_cost_micro_zar AS total FROM platform_cost_windows WHERE kind='day' AND window_start=?").bind(win.day).first();
           const m=await db.prepare("SELECT actual_cost_micro_zar+reserved_cost_micro_zar AS total FROM platform_cost_windows WHERE kind='month' AND window_start=?").bind(win.month).first();
           if(Number(d?.total??0)+total>dayLimit || Number(m?.total??0)+total>monthLimit) return deny("COST_CEILING_REACHED");
+          if(retryCount===0) return await this.reserve({...args,[RESERVE_RETRY]:1});
           return deny("GATE_DENIED");
         }
       } catch { return deny("GATE_DENIED"); }
