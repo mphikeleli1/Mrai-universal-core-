@@ -1,6 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
+import { readdir, readFile } from "node:fs/promises";
+import { join } from "node:path";
 import { validateInterpretation } from "../src/core/interpretation/output-schema.js";
 import { measureInput } from "../src/core/interpretation/input-measure.js";
 import { nextAttempt, ATTEMPT_SEQUENCE } from "../src/core/interpretation/attempt-policy.js";
@@ -54,6 +56,8 @@ test("output schema is closed and rejects invalid fields, enums, lengths and una
   assert.equal(validateInterpretation({...valid,capability_id:"jobs"}).reason,"UNKNOWN_CAPABILITY");
   assert.equal(validateInterpretation({...valid,kind:"propose"}).reason,"PROPOSE_WITHOUT_CAPABILITY");
   assert.equal(validateInterpretation({...valid,kind:"clarify"}).reason,"CLARIFY_WITHOUT_QUESTION");
+  assert.equal(validateInterpretation({...valid,kind:"clarify",clarification:"Need more detail"}).valid,true,
+    "clarification does not need a question mark");
   assert.equal(validateInterpretation({...valid,kind:"clarify",clarification:"  "}).valid,false);
   assert.equal(validateInterpretation({...valid,kind:"clarify",clarification:"hello\nworld"}).valid,false);
   assert.equal(validateInterpretation({...valid,clarification:"not allowed"}).valid,false);
@@ -137,13 +141,15 @@ test("injection text remains untrusted and only schema-valid fake output is acce
   assert.equal(validateInterpretation(h.savedResult).valid,true);
 });
 
-test("local location result is exact and makes zero interpreter calls",async()=>{
-  const h=harness({body:{type:"location"}});
-  assert.equal((await h.runner.runOne()).status,"done");
-  assert.equal(h.port.calls,0);
-  assert.deepEqual(h.savedResult,LOCAL_UNSUPPORTED_RESULT);
-  assert.equal(h.jobRepository.attempts[0].modelRole,"none");
-  assert.equal(h.jobRepository.attempts[0].modelId,"none");
+test("local location and unsupported results are exact and make zero interpreter calls",async()=>{
+  for(const body of [{type:"location"},{type:"unsupported"}]){
+    const h=harness({body});
+    assert.equal((await h.runner.runOne()).status,"done");
+    assert.equal(h.port.calls,0);
+    assert.deepEqual(h.savedResult,LOCAL_UNSUPPORTED_RESULT);
+    assert.equal(h.jobRepository.attempts[0].modelRole,"none");
+    assert.equal(h.jobRepository.attempts[0].modelId,"none");
+  }
 });
 
 test("disabled and missing-gate runners do not claim or process jobs",async()=>{
@@ -163,4 +169,14 @@ test("usage gates fail closed and real adapters require enforce mode",async()=>{
   assert.equal((await unmeteredGate.reserve({jobId:"j",generation:0,appEnv:"production",enforcement:"off"})).allowed,false);
   assert.throws(()=>assertRealAdapterAllowed({enforcement:"off"}),/requires enforced/);
   assert.equal(assertRealAdapterAllowed({enforcement:"enforce"}),true);
+});
+
+
+test("Batch C infrastructure imports no real model provider SDK",async()=>{
+  const directory=new URL("../src/infrastructure/interpretation/",import.meta.url);
+  const names=await readdir(directory);
+  for(const name of names.filter(value=>value.endsWith(".js"))){
+    const source=await readFile(new URL(name,directory),"utf8");
+    assert.doesNotMatch(source,/from\\s+["'](?:openai|@anthropic-ai\\/sdk|@google\\/generative-ai|groq-sdk|@mistralai\\/mistralai)/i,name);
+  }
 });
