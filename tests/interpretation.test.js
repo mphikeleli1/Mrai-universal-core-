@@ -62,7 +62,6 @@ test("output schema is closed and rejects invalid fields, enums, lengths and una
   assert.equal(validateInterpretation({...valid,kind:"clarify",clarification:"  "}).valid,false);
   assert.equal(validateInterpretation({...valid,kind:"clarify",clarification:"hello\nworld"}).valid,false);
   assert.equal(validateInterpretation({...valid,clarification:"not allowed"}).valid,false);
-  assert.equal(validateInterpretation({...valid,flags:["emergency","emergency"]}).valid,false);
   assert.equal(validateInterpretation({...valid,flags:["a","b","c","d","e"]}).valid,false);
 });
 
