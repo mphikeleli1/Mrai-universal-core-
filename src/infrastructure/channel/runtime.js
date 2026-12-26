@@ -65,7 +65,7 @@ export function createChannelRuntime(env, { fetchImpl = fetch } = {}) {
   const interpretationJobs = createD1InterpretationJobRepository(env.DB,{clock,idGenerator});
   const taskRepository = createD1TaskRepository(env.DB,{now:()=>new Date(clock.now())});
   const capabilityRegistry = createCapabilityRegistry([]);
-  const contextProvider = createD1IntakeContextProvider({db:env.DB,payloadSealer});
+  const contextProvider = createD1IntakeContextProvider({db:env.DB,payloadSealer,capabilityRegistry});
   const interpreterPort = createFakeInterpreter();
   const interpretationRunner = createInterpretationRunner({
     jobRepository:interpretationJobs,interpreterPort,usageGate,payloadSealer,
