@@ -3,10 +3,10 @@ import assert from "node:assert/strict";
 import { readdir, readFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
 
-test("new Core keeps the immutable foundation and includes the intake handling migration 0004", async () => {
+test("new Core keeps the immutable foundation and includes usage metering migration 0005", async () => {
   const directory = new URL("../migrations/", import.meta.url);
   const names = (await readdir(directory)).filter(name => name.endsWith(".sql")).sort();
-  assert.deepEqual(names, ["0001_core_foundation.sql", "0002_channel_ingress.sql", "0003_interpretation.sql", "0004_intake.sql"]);
+  assert.deepEqual(names, ["0001_core_foundation.sql", "0002_channel_ingress.sql", "0003_interpretation.sql", "0004_intake.sql", "0005_usage_metering.sql"]);
   const expected = {
     "0001_core_foundation.sql": "ac4af964b0a505e4f79aaeff8657918ad2bc7f2c",
     "0002_channel_ingress.sql": "dbaff559a950e908768249fe1cc74b26aa231b93"
