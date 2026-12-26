@@ -10,30 +10,30 @@ CREATE TABLE usage_policy_versions (
   policy_version_id TEXT PRIMARY KEY,
   policy_id TEXT NOT NULL REFERENCES usage_policies(policy_id),
   effective_from TEXT NOT NULL,
-  included_milli INTEGER NOT NULL CHECK(included_milli >= 0),
-  period_utc_offset_minutes INTEGER NOT NULL CHECK(period_utc_offset_minutes BETWEEN -720 AND 840),
+  included_milli INTEGER NOT NULL CHECK(typeof(included_milli)='integer' AND included_milli >= 0),
+  period_utc_offset_minutes INTEGER NOT NULL CHECK(typeof(period_utc_offset_minutes)='integer' AND period_utc_offset_minutes BETWEEN -720 AND 840),
   created_at TEXT NOT NULL,
   UNIQUE(policy_id,effective_from)
 );
 CREATE TABLE usage_policy_warnings (
   policy_version_id TEXT NOT NULL REFERENCES usage_policy_versions(policy_version_id),
-  threshold_pct INTEGER NOT NULL CHECK(threshold_pct BETWEEN 1 AND 100),
+  threshold_pct INTEGER NOT NULL CHECK(typeof(threshold_pct)='integer' AND threshold_pct BETWEEN 1 AND 100),
   PRIMARY KEY(policy_version_id,threshold_pct)
 );
 CREATE TABLE operation_weights (
   op_type TEXT NOT NULL,
-  weight_milli INTEGER NOT NULL CHECK(weight_milli >= 0),
+  weight_milli INTEGER NOT NULL CHECK(typeof(weight_milli)='integer' AND weight_milli >= 0),
   effective_from TEXT NOT NULL,
   PRIMARY KEY(op_type,effective_from)
 );
 CREATE TABLE operation_cost_bounds (
   op_type TEXT NOT NULL,
   model_role TEXT NOT NULL CHECK(model_role IN ('primary','primary_retry','fallback')),
-  max_input_tokens INTEGER NOT NULL CHECK(max_input_tokens >= 0),
-  max_output_tokens INTEGER NOT NULL CHECK(max_output_tokens >= 0),
-  input_price_micro_zar_per_mtok INTEGER NOT NULL CHECK(input_price_micro_zar_per_mtok >= 0),
-  output_price_micro_zar_per_mtok INTEGER NOT NULL CHECK(output_price_micro_zar_per_mtok >= 0),
-  worst_case_cost_micro_zar INTEGER NOT NULL CHECK(worst_case_cost_micro_zar >= 0),
+  max_input_tokens INTEGER NOT NULL CHECK(typeof(max_input_tokens)='integer' AND max_input_tokens >= 0),
+  max_output_tokens INTEGER NOT NULL CHECK(typeof(max_output_tokens)='integer' AND max_output_tokens >= 0),
+  input_price_micro_zar_per_mtok INTEGER NOT NULL CHECK(typeof(input_price_micro_zar_per_mtok)='integer' AND input_price_micro_zar_per_mtok >= 0),
+  output_price_micro_zar_per_mtok INTEGER NOT NULL CHECK(typeof(output_price_micro_zar_per_mtok)='integer' AND output_price_micro_zar_per_mtok >= 0),
+  worst_case_cost_micro_zar INTEGER NOT NULL CHECK(typeof(worst_case_cost_micro_zar)='integer' AND worst_case_cost_micro_zar >= 0),
   currency TEXT NOT NULL CHECK(currency='ZAR'),
   effective_from TEXT NOT NULL,
   PRIMARY KEY(op_type,model_role,effective_from),
@@ -43,7 +43,7 @@ CREATE TABLE operation_cost_bounds (
 );
 CREATE TABLE platform_limits (
   kind TEXT NOT NULL CHECK(kind IN ('day','month')),
-  limit_cost_micro_zar INTEGER NOT NULL CHECK(limit_cost_micro_zar >= 0),
+  limit_cost_micro_zar INTEGER NOT NULL CHECK(typeof(limit_cost_micro_zar)='integer' AND limit_cost_micro_zar >= 0),
   currency TEXT NOT NULL CHECK(currency='ZAR'),
   effective_from TEXT NOT NULL,
   PRIMARY KEY(kind,effective_from)
@@ -65,8 +65,8 @@ CREATE TABLE usage_periods (
   period_end TEXT NOT NULL,
   policy_version_id TEXT NOT NULL REFERENCES usage_policy_versions(policy_version_id),
   included_milli INTEGER NOT NULL CHECK(included_milli >= 0),
-  used_milli INTEGER NOT NULL DEFAULT 0 CHECK(used_milli >= 0),
-  reserved_milli INTEGER NOT NULL DEFAULT 0 CHECK(reserved_milli >= 0),
+  used_milli INTEGER NOT NULL DEFAULT 0 CHECK(typeof(used_milli)='integer' AND used_milli >= 0),
+  reserved_milli INTEGER NOT NULL DEFAULT 0 CHECK(typeof(reserved_milli)='integer' AND reserved_milli >= 0),
   UNIQUE(user_id,period_start),
   CHECK(used_milli + reserved_milli <= included_milli)
 );
@@ -74,17 +74,17 @@ CREATE TABLE usage_reservations (
   reservation_id TEXT PRIMARY KEY,
   user_id TEXT NOT NULL REFERENCES identities(user_id),
   job_id TEXT NOT NULL REFERENCES interpretation_jobs(job_id),
-  generation INTEGER NOT NULL CHECK(generation >= 0),
+  generation INTEGER NOT NULL CHECK(typeof(generation)='integer' AND generation >= 0),
   period_id TEXT NOT NULL REFERENCES usage_periods(period_id),
   op_type TEXT NOT NULL,
   idempotency_key TEXT NOT NULL UNIQUE
     CHECK(idempotency_key = 'interp:' || job_id || ':' || generation),
   weight_version TEXT NOT NULL,
   weight_milli INTEGER NOT NULL CHECK(weight_milli >= 0),
-  est_primary_micro_zar INTEGER NOT NULL CHECK(est_primary_micro_zar >= 0),
-  est_retry_micro_zar INTEGER NOT NULL CHECK(est_retry_micro_zar >= 0),
-  est_fallback_micro_zar INTEGER NOT NULL CHECK(est_fallback_micro_zar >= 0),
-  est_cost_micro_zar INTEGER NOT NULL CHECK(est_cost_micro_zar =
+  est_primary_micro_zar INTEGER NOT NULL CHECK(typeof(est_primary_micro_zar)='integer' AND est_primary_micro_zar >= 0),
+  est_retry_micro_zar INTEGER NOT NULL CHECK(typeof(est_retry_micro_zar)='integer' AND est_retry_micro_zar >= 0),
+  est_fallback_micro_zar INTEGER NOT NULL CHECK(typeof(est_fallback_micro_zar)='integer' AND est_fallback_micro_zar >= 0),
+  est_cost_micro_zar INTEGER NOT NULL CHECK(typeof(est_cost_micro_zar)='integer' AND est_cost_micro_zar =
     est_primary_micro_zar + est_retry_micro_zar + est_fallback_micro_zar),
   status TEXT NOT NULL CHECK(status IN
     ('HELD','COMMITTED','RELEASED','EXPIRED','UNCERTAIN','UNCERTAIN_SETTLED')),
@@ -98,20 +98,20 @@ CREATE TABLE usage_reservation_allocations (
   allocation_id TEXT PRIMARY KEY,
   reservation_id TEXT NOT NULL REFERENCES usage_reservations(reservation_id),
   period_id TEXT NOT NULL REFERENCES usage_periods(period_id),
-  units_milli INTEGER NOT NULL CHECK(units_milli >= 0),
+  units_milli INTEGER NOT NULL CHECK(typeof(units_milli)='integer' AND units_milli >= 0),
   status TEXT NOT NULL CHECK(status IN ('HELD','COMMITTED','RELEASED')),
   UNIQUE(reservation_id,period_id)
 );
 CREATE TABLE platform_cost_windows (
   kind TEXT NOT NULL CHECK(kind IN ('day','month')),
   window_start TEXT NOT NULL,
-  reserved_cost_micro_zar INTEGER NOT NULL DEFAULT 0 CHECK(reserved_cost_micro_zar >= 0),
-  actual_cost_micro_zar INTEGER NOT NULL DEFAULT 0 CHECK(actual_cost_micro_zar >= 0),
+  reserved_cost_micro_zar INTEGER NOT NULL DEFAULT 0 CHECK(typeof(reserved_cost_micro_zar)='integer' AND reserved_cost_micro_zar >= 0),
+  actual_cost_micro_zar INTEGER NOT NULL DEFAULT 0 CHECK(typeof(actual_cost_micro_zar)='integer' AND actual_cost_micro_zar >= 0),
   PRIMARY KEY(kind,window_start)
 );
 CREATE TABLE usage_cost_reconciliations (
   reservation_id TEXT NOT NULL UNIQUE REFERENCES usage_reservations(reservation_id),
-  reconciled_actual_micro_zar INTEGER NOT NULL CHECK(reconciled_actual_micro_zar >= 0),
+  reconciled_actual_micro_zar INTEGER NOT NULL CHECK(typeof(reconciled_actual_micro_zar)='integer' AND reconciled_actual_micro_zar >= 0),
   evidence_note TEXT NOT NULL,
   actor TEXT NOT NULL,
   created_at TEXT NOT NULL
@@ -126,7 +126,7 @@ CREATE TABLE usage_ledger (
     ('RESERVE','COMMIT','RELEASE','HOLD_UNCERTAIN','COST_SETTLED_UPPER_BOUND','COST_RECONCILED')),
   units_milli INTEGER NOT NULL CHECK(units_milli >= 0),
   op_type TEXT NOT NULL,
-  cost_micro_zar INTEGER NOT NULL CHECK(cost_micro_zar >= 0),
+  cost_micro_zar INTEGER NOT NULL CHECK(typeof(cost_micro_zar)='integer' AND cost_micro_zar >= 0),
   idempotency_key TEXT NOT NULL UNIQUE,
   created_at TEXT NOT NULL
 );
