@@ -4,6 +4,38 @@ function isUniqueConflict(error) {
 
 export function createD1ChannelInboundRepository(db) {
   return Object.freeze({
+    async listPendingAcknowledgements({ limit = 10, eventId = null } = {}) {
+      if (!Number.isSafeInteger(limit) || limit < 1 || limit > 50 ||
+          (eventId !== null && (typeof eventId !== "string" || !eventId))) {
+        throw new TypeError("Invalid acknowledgement recovery query");
+      }
+      const rows = await db.prepare(`
+        SELECT i.event_id, i.owner_user_id, i.conversation_id, i.received_at,
+               p.payload_id, p.purpose, p.key_id, p.algorithm, p.nonce_b64,
+               p.ciphertext_b64, p.auth_tag_b64
+        FROM inbound_events i
+        JOIN protected_payloads p ON p.payload_id = i.payload_id
+          AND p.owner_user_id = i.owner_user_id
+        LEFT JOIN outbound_messages o ON o.idempotency_key = 'ack:' || i.event_id
+        WHERE i.provider_event_type = 'incomingMessageReceived'
+          AND i.processing_status = 'RECEIVED_PENDING_INTERPRETATION'
+          AND o.outbound_message_id IS NULL
+          AND (? IS NULL OR i.event_id = ?)
+        ORDER BY i.received_at, i.event_id
+        LIMIT ?
+      `).bind(eventId, eventId, limit).all();
+      return Object.freeze((rows.results || []).map(row => Object.freeze({
+        eventId: row.event_id, ownerUserId: row.owner_user_id,
+        conversationId: row.conversation_id, receivedAt: row.received_at,
+        sealed: Object.freeze({
+          payloadId: row.payload_id, ownerUserId: row.owner_user_id,
+          purpose: row.purpose, keyId: row.key_id, algorithm: row.algorithm,
+          nonceB64: row.nonce_b64, ciphertextB64: row.ciphertext_b64,
+          authTagB64: row.auth_tag_b64
+        })
+      })));
+    },
+
     async countRecentMessages({ conversationId, since }) {
       if (typeof conversationId !== "string" || !conversationId ||
           typeof since !== "string" || !Number.isFinite(Date.parse(since))) {
