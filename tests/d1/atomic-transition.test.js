@@ -381,3 +381,39 @@ test("D1 expires pending jobs at 48 hours and resets the 200-primary-attempt cap
   assert.equal((await nextDayJobs.findNextPending()).job_id,"not-expired",
     "the next UTC date resets the anti-abuse cap");
 });
+
+
+test("D1 rolls back job, sealed payload and interpretation when the usage commit fails", async () => {
+  const sealer=createAesGcmSealer({keyProvider:{getEncryptionKey:()=>new Uint8Array(32).fill(11)}});
+  await db.prepare(`INSERT INTO inbound_events
+    (event_id,channel,provider_message_id,provider_event_type,provider_status,owner_user_id,conversation_id,payload_id,provider_timestamp,received_at,processing_status)
+    VALUES(?,'whatsapp',?,'incomingMessageReceived',NULL,'user-2','stale-conversation','stale-inbound-payload',1798192800,?,'RECEIVED_PENDING_INTERPRETATION')`)
+    .bind("commit-failure-event","provider-commit-failure",now).run();
+  let id=0;
+  const ids={next:()=> "commit-failure-id-"+(++id)};
+  const clock={now:()=>now};
+  const jobs=createD1InterpretationJobRepository(db,{clock,idGenerator:ids});
+  assert.equal(await jobs.createRecentJobs({limit:10}),1);
+  const candidate=await jobs.findNextPending();
+  const job=await jobs.claim({jobId:candidate.job_id,generation:0,reservationId:"commit-fails",fencingToken:"commit-fence"});
+  const result={kind:"informational",confidence:"low"};
+  const payload=await sealer.seal({ownerUserId:"user-2",payloadId:"commit-failure-result",purpose:"interpretation-result",
+    plaintext:JSON.stringify({v:1,kind:"informational",language:"en",summary:"rollback",capability_id:null,clarification:null,confidence:"low",flags:[]}),keyId:"seal-1"});
+  await db.prepare(`CREATE TRIGGER fail_usage_commit BEFORE INSERT ON usage_commits
+    WHEN NEW.reservation_id='commit-fails'
+    BEGIN SELECT RAISE(ABORT,'forced usage commit failure'); END`).run();
+  const gate={
+    prepareCommit(reservation) {
+      return [db.prepare("INSERT INTO usage_commits(reservation_id) SELECT ? WHERE EXISTS(SELECT 1 FROM interpretation_jobs WHERE job_id=? AND status='DONE') AND EXISTS(SELECT 1 FROM interpretations WHERE job_id=?)")
+        .bind(reservation.reservationId,candidate.job_id,candidate.job_id)];
+    },
+    prepareRelease(){return [];}
+  };
+  await assert.rejects(jobs.complete({job,interpretationId:"commit-failure-interpretation",payload,result,
+    reservation:{reservationId:"commit-fails"},gate}),/forced usage commit failure/);
+  await db.prepare("DROP TRIGGER fail_usage_commit").run();
+  assert.equal((await db.prepare("SELECT status FROM interpretation_jobs WHERE job_id=?").bind(candidate.job_id).first()).status,"RUNNING");
+  assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM protected_payloads WHERE payload_id='commit-failure-result'").first()).n,0);
+  assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM interpretations WHERE job_id=?").bind(candidate.job_id).first()).n,0);
+  assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM usage_commits WHERE reservation_id='commit-fails'").first()).n,0);
+});
