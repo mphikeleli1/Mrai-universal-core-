@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - batch-a-claude-exact
+  pull_request:
   workflow_dispatch:
 
 permissions:
