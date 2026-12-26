@@ -32,6 +32,12 @@ There is **no AI, task creation, task interpretation, rule-book resolution, capa
   - `GREEN_API_INSTANCE_ID`
   - `GREEN_API_API_TOKEN`
 
+Plain variables:
+- `MRAI_ACTIVE_HMAC_KEY_ID`
+- `MRAI_ACTIVE_SEAL_KEY_ID`
+- `GREEN_API_BASE_URL`
+- `CHANNEL_TEST_ACK`
+
 ## 3. Architecture and files
 
 The pure rule remains: **nothing in `src/core/` performs I/O**. The architecture boundary test must enforce this.
@@ -65,7 +71,7 @@ Green API webhooks do not carry an HMAC signature. They carry the configured `we
 
 - `verifyRequest` compares the complete Authorization header to the expected complete Bearer value in constant time.
 - Missing, malformed, weak/unconfigured, or incorrect credentials fail closed: return HTTP 401 and write nothing.
-- The token is a runtime secret; only its name appears in the repository.
+- The token is a runtime secret; only its name appears in the repository. `GREEN_API_BASE_URL` must use HTTPS and contain no credentials, IP literal, or localhost hostname.
 - Enforce a strict request-body size cap before JSON parsing.
 - Reject malformed JSON and invalid event shapes without writes.
 - Green API's shared token is weaker than a request signature. Mandatory replay protections:
