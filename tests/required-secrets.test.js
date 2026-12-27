@@ -99,3 +99,29 @@ test("all live workflow jobs bind secret access to the protected environment", (
     }
   }
 });
+
+
+test("isolated live secret diagnostic is dispatch-only, protected, and makes no external calls", () => {
+  const workflow = readFileSync(
+    new URL("../.github/workflows/live-check-secrets.yml", import.meta.url),
+    "utf8"
+  );
+
+  assert.match(workflow, /^on:\n  workflow_dispatch:\s*$/m);
+  assert.match(workflow, /^permissions:\n  contents: read\s*$/m);
+  assert.match(workflow, /^    environment: mrai-live\s*$/m);
+  assert.doesNotMatch(workflow, /actions\/checkout|setup-node|npm |wrangler|curl |wget |fetch\(/i);
+  assert.match(workflow, /GITHUB_REPOSITORY/);
+  assert.match(workflow, /GITHUB_REF/);
+
+  for (const name of [
+    "MRAI_TEST_CHAT_ID_1",
+    "MRAI_MASTER_SECRET_V1",
+    "CLOUDFLARE_ACCOUNT_ID",
+    "CLOUDFLARE_API_TOKEN"
+  ]) {
+    assert.match(workflow, new RegExp(name + ": \\?\\$\\{\\{ secrets\\." + name + " \\}\\}"));
+    assert.match(workflow, new RegExp(name + ": PASS"));
+    assert.match(workflow, new RegExp(name + ": FAIL"));
+  }
+});
