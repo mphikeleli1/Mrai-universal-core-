@@ -42,6 +42,12 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: 22
+      - name: Mask authorised chat identifiers before processing
+        env:
+          MRAI_TEST_CHAT_ID_1: ${{ secrets.MRAI_TEST_CHAT_ID_1 }}
+          MRAI_TEST_CHAT_ID_2: ${{ secrets.MRAI_TEST_CHAT_ID_2 }}
+          MRAI_TEST_CHAT_ID_3: ${{ secrets.MRAI_TEST_CHAT_ID_3 }}
+        run: node scripts/mask-live-identifiers.js
       - name: Validate master and report authorised route count only
         env:
           MRAI_MASTER_SECRET_V1: ${{ secrets.MRAI_MASTER_SECRET_V1 }}
@@ -84,6 +90,12 @@ jobs:
         run: |
           npm run check
           npm run test:d1
+      - name: Mask authorised chat identifiers before processing
+        env:
+          MRAI_TEST_CHAT_ID_1: ${{ secrets.MRAI_TEST_CHAT_ID_1 }}
+          MRAI_TEST_CHAT_ID_2: ${{ secrets.MRAI_TEST_CHAT_ID_2 }}
+          MRAI_TEST_CHAT_ID_3: ${{ secrets.MRAI_TEST_CHAT_ID_3 }}
+        run: node scripts/mask-live-identifiers.js
       - name: Derive keys in memory and prepare route SQL in private runner storage
         env:
           MRAI_MASTER_SECRET_V1: ${{ secrets.MRAI_MASTER_SECRET_V1 }}
