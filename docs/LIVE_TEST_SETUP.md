@@ -74,6 +74,12 @@ After a replacement token is safely stored and confirmed working, revoke the exi
 - The flag workflow defaults every execution flag and the public endpoint to off. It refuses unsafe combinations, and refuses to turn outbound on unless the pending outbox count is verified as zero. For first activation, enable outbound while the outbox is empty and keep replies/acknowledgements off; then use a separate approved run to enable the chosen reply path. If the system was paused with queued rows, do not simply re-enable outbound: first inspect and safely reconcile those rows through a separately reviewed procedure; never silently delete or force-send them. Green API settings are validated against the documented HTTPS host patterns and installed as Worker secrets via stdin in both deploy and flag workflows.
 - The emergency hard-stop order is mandatory: first log out the Green API instance or clear its webhook in the Green API console; second, in the Cloudflare dashboard, turn `OUTBOUND_ENABLED` off and disable the `workers.dev` URL; third, run the `live-emergency-stop.yml` workflow. The first two actions are independent of D1 lookup and must not wait for the workflow.
 
+## Emergency stop workflow
+
+The emergency workflow is manual-only, protected by the `mrai-live` environment, and requires the exact approved main commit SHA. It uses the Cloudflare API token and account ID, but does not require the master secret, derived keys, or Green API credentials.
+
+It must resolve exactly one `mrai-live-test-db` database using `resolve-live-database.js` before preparing a deployment. If lookup fails, the workflow stops with a clear failure and changes nothing: no configuration is prepared and no deploy step runs. There is no partial-config or database-ID-free fallback. After successful resolution, it deploys a complete configuration with `INTERPRETER_ENABLED`, `CORE_REPLIES`, `CHANNEL_TEST_ACK`, `OUTBOUND_ENABLED`, and the public `workers.dev` endpoint all off. It does not delete resources or clear queued rows.
+
 ## Workflow inventory
 
 - `live-create-database.yml`: dry-run defaults to true and performs local checks only. Remote creation/migrations require dry_run=false and the protected environment.
@@ -81,5 +87,6 @@ After a replacement token is safely stored and confirmed working, revoke the exi
 - `live-apply-reviewed-sql.yml`: accepts only a path under `sql/live-reviewed/` and applies the file from the exact checked-out main SHA.
 - `live-provision-test-routes.yml`: dry-run defaults to true; remote route provisioning requires a separate manual run and protected environment approval.
 - `live-set-flags.yml`: manual-only, protected, exact-SHA workflow; all flags default off and outbound activation is blocked while pending sends exist.
+- `live-emergency-stop.yml`: manual-only, protected, exact-SHA emergency stop; resolves the exact D1 database before preparing or deploying a complete all-off configuration. Lookup failure stops before deployment.
 
 No live Cloudflare workflow has been run as part of preparing this PR.
