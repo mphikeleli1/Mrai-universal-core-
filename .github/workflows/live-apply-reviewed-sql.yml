@@ -64,6 +64,10 @@ jobs:
           set -euo pipefail
           output="$(node scripts/resolve-live-database.js)"
           printf '%s\n' "$output" | sed '/^database_id=/!d' >> "$GITHUB_OUTPUT"
+      - name: Mask resolved D1 identifier
+        env:
+          MRAI_LIVE_D1_DATABASE_ID: ${{ steps.database.outputs.database_id }}
+        run: echo "::add-mask::$MRAI_LIVE_D1_DATABASE_ID"
       - name: Prepare exact live D1 config
         env:
           MRAI_LIVE_D1_DATABASE_ID: ${{ steps.database.outputs.database_id }}
