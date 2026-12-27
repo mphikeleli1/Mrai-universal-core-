@@ -5,6 +5,8 @@ import { readFileSync } from "node:fs";
 const deploy = readFileSync(new URL("../.github/workflows/live-deploy-worker.yml", import.meta.url), "utf8");
 const check = readFileSync(new URL("../.github/workflows/live-check-green-api.yml", import.meta.url), "utf8");
 const checker = readFileSync(new URL("../scripts/check-green-api-credentials.js", import.meta.url), "utf8");
+const flagWorkflow = readFileSync(new URL("../.github/workflows/live-set-flags.yml", import.meta.url), "utf8");
+const validator = readFileSync(new URL("../scripts/validate-green-api-config.js", import.meta.url), "utf8");
 
 test("isolated Worker deployment requires only the three Green API connection secrets", () => {
   for (const name of ["GREEN_API_INSTANCE_ID", "GREEN_API_API_TOKEN", "GREEN_API_BASE_URL"]) {
@@ -34,4 +36,11 @@ test("credential checker uses only GET GetSettings, rejects redirects and suppre
   assert.match(checker, /redirect: "error"/);
   assert.match(checker, /\/getSettings\//);
   assert.doesNotMatch(checker, /setSettings|console\.log|process\.stdout\.write\([^\n]*(apiToken|instanceId)/i);
+});
+
+test("flag changes preserve the generated Worker webhook token and no longer require a GitHub token secret", () => {
+  assert.doesNotMatch(flagWorkflow, /GREEN_API_WEBHOOK_TOKEN:\\s*\\$\\{\\{\\s*secrets\\./);
+  assert.doesNotMatch(flagWorkflow, /check-required-secrets\\.js[^\\n]*GREEN_API_WEBHOOK_TOKEN/);
+  assert.doesNotMatch(flagWorkflow, /secret put GREEN_API_WEBHOOK_TOKEN/);
+  assert.doesNotMatch(validator, /GREEN_API_WEBHOOK_TOKEN|webhook token/);
 });
