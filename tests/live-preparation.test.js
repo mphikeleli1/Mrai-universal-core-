@@ -93,6 +93,12 @@ test("dedicated account tripwire accepts only the single approved Worker and D1"
     databases: [{ name: "mrai-live-test-db" }],
     workers: [{ id: "mrai-live-test" }]
   }), true);
+  assert.equal(assertDedicatedAccountResources({
+    databases: [], workers: [{ id: "mrai-live-test" }], allowMissingDatabase: true
+  }), true);
+  assert.throws(() => assertDedicatedAccountResources({
+    databases: [], workers: [{ id: "mrai-live-test" }]
+  }), /unexpected D1/);
   assert.throws(() => assertDedicatedAccountResources({
     databases: [{ name: "mrai-live-test-db" }, { name: ["myai", "v25", "db"].join("_") }],
     workers: [{ id: "mrai-live-test" }]
