@@ -113,7 +113,7 @@ export function createInterpretationRunner({
           let response;
           try {
             response=await timeoutCall(interpreterPort.interpret({
-              prompt:makePrompt(measured.text),modelRole:role,maxOutputTokens:400,timeoutMs:20000
+              prompt:makePrompt(measured.text),modelRole:role,maxOutputTokens:400,timeoutMs:20000,reservation
             }),20000);
           } catch { response={outcome:"error",reason:"TRANSPORT"}; }
           let validation=null, attemptOutcome, reasonCode=null;
@@ -128,7 +128,7 @@ export function createInterpretationRunner({
           }
           await jobRepository.appendAttempt({
             attemptId:idGenerator.next(),jobId:job.job_id,attemptNumber:job.attempt_count+index+1,
-            fencingToken:job.fencing_token,modelRole:role,modelId:String(interpreterPort.modelId || "fake"),
+            fencingToken:job.fencing_token,modelRole:role,modelId:String(response?.modelId || interpreterPort.modelId || "unknown"),
             promptVersion,promptSha256,outcome:attemptOutcome,
             reasonCode,attemptedAt:clock.now()
           });

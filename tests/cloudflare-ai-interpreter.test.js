@@ -1,0 +1,122 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { createCloudflareAiInterpreter } from "../src/infrastructure/interpretation/cloudflare-ai-interpreter.js";
+import { validateInterpretation } from "../src/core/interpretation/output-schema.js";
+import { denyAllGate, unmeteredGate } from "../src/infrastructure/interpretation/usage-gates.js";
+
+const PRIMARY = "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
+const valid = {v:1,kind:"informational",language:"en",summary:"A safe summary",capability_id:null,clarification:null,confidence:"medium",flags:[]};
+
+function realGate() {
+  return {
+    async reserve() { return {allowed:true,status:"HELD",reservationId:"held-1"}; },
+    prepareCommit() { return []; },
+    prepareRelease() { return []; },
+    reservationGuard(reservation) {
+      return {sql:"EXISTS(SELECT 1 FROM usage_reservations r WHERE r.reservation_id=? AND r.status='HELD')",params:[reservation.reservationId]};
+    }
+  };
+}
+function make({primary=PRIMARY,fallback=PRIMARY,aiRun=async()=>({response:JSON.stringify(valid)}),gate=realGate(),enforcement="enforce"}={}) {
+  const calls=[];
+  const env={USAGE_ENFORCEMENT:enforcement,AI_PRIMARY_MODEL:primary,AI_FALLBACK_MODEL:fallback,
+    AI:{async run(model,input){calls.push({model,input});return aiRun(model,input);}}};
+  return {interpreter:createCloudflareAiInterpreter({env,usageGate:gate,enforcement}),calls,env};
+}
+const held={allowed:true,status:"HELD",reservationId:"held-1"};
+
+test("calls configured Cloudflare model with closed JSON schema",async()=>{
+  const h=make();
+  const result=await h.interpreter.interpret({prompt:"interpret this",modelRole:"primary",maxOutputTokens:400,reservation:held});
+  assert.deepEqual(result,{outcome:"ok",raw:JSON.stringify(valid),modelId:PRIMARY});
+  assert.equal(h.calls.length,1);
+  assert.equal(h.calls[0].model,PRIMARY);
+  assert.equal(h.calls[0].input.max_tokens,400);
+  assert.equal(h.calls[0].input.response_format.type,"json_schema");
+  assert.equal(h.calls[0].input.response_format.json_schema.additionalProperties,false);
+});
+
+test("primary retry and fallback use explicitly configured model slots",async()=>{
+  const h=make({fallback:"@cf/meta/example-fallback"});
+  for(const [modelRole,expected] of [["primary",PRIMARY],["primary_retry",PRIMARY],["fallback","@cf/meta/example-fallback"]]){
+    const result=await h.interpreter.interpret({prompt:"p",modelRole,reservation:held});
+    assert.equal(result.modelId,expected);
+  }
+  assert.deepEqual(h.calls.map(call=>call.model),[PRIMARY,PRIMARY,"@cf/meta/example-fallback"]);
+});
+
+test("malformed model text is returned for Core validation and never executed",async()=>{
+  const h=make({aiRun:async()=>({response:"{not-json"})});
+  const result=await h.interpreter.interpret({prompt:"p",modelRole:"primary",reservation:held});
+  assert.equal(result.outcome,"ok");
+  assert.equal(result.raw,"{not-json");
+  assert.throws(()=>JSON.parse(result.raw),SyntaxError);
+});
+
+test("empty model response is classified as EMPTY",async()=>{
+  const h=make({aiRun:async()=>({response:""})});
+  const result=await h.interpreter.interpret({prompt:"p",modelRole:"primary",reservation:held});
+  assert.equal(result.reason,"EMPTY");
+});
+
+test("provider 4xx, quota 429, 5xx and transport failures map to retry outcomes",async()=>{
+  for(const [error,reason,statusCode] of [
+    [{status:400},"PROVIDER_4XX",400],[{status:429},"PROVIDER_4XX",429],
+    [{status:503},"PROVIDER_5XX",503],[new Error("network unavailable"),"TRANSPORT",undefined]
+  ]){
+    const h=make({aiRun:async()=>{throw error;}});
+    const result=await h.interpreter.interpret({prompt:"p",modelRole:"primary",reservation:held});
+    assert.equal(result.reason,reason);
+    if(statusCode!==undefined) assert.equal(result.statusCode,statusCode);
+  }
+});
+
+test("no call occurs without the exact held reservation and real UsageGate SQL guard",async()=>{
+  const h=make();
+  assert.equal((await h.interpreter.interpret({prompt:"p",modelRole:"primary"})).reason,"GATE_DENIED");
+  assert.equal((await h.interpreter.interpret({prompt:"p",modelRole:"primary",reservation:{...held,reservationId:"other"}})).reason,"GATE_DENIED");
+  assert.equal(h.calls.length,0);
+});
+
+test("adapter construction rejects missing enforcement, deny-all and unmetered gates",()=>{
+  const env={AI_PRIMARY_MODEL:PRIMARY,AI_FALLBACK_MODEL:PRIMARY,AI:{run:async()=>({})}};
+  assert.throws(()=>createCloudflareAiInterpreter({env,usageGate:realGate(),enforcement:"off"}),/enforced commercial usage/);
+  assert.throws(()=>createCloudflareAiInterpreter({env,usageGate:denyAllGate,enforcement:"enforce"}),/D1 UsageGate/);
+  assert.throws(()=>createCloudflareAiInterpreter({env,usageGate:unmeteredGate,enforcement:"enforce"}),/D1 UsageGate/);
+});
+
+test("missing or invalid model vars fail closed without calling AI",async()=>{
+  for(const [primary,fallback] of [[undefined,undefined],[PRIMARY,undefined],[PRIMARY,"bad model id"]]){
+    const h=make({primary,fallback});
+    const result=await h.interpreter.interpret({prompt:"p",modelRole:"primary",reservation:held});
+    assert.equal(result.outcome,"error");
+    assert.equal(result.reason,"CONFIGURATION");
+    assert.equal(result.modelId,"unconfigured");
+    assert.equal(h.calls.length,0);
+  }
+});
+
+test("JSON schema preserves the validator's closed v1 fields and enums",async()=>{
+  const schema=JSON.parse(await readFile(new URL("../src/core/interpretation/output-schema.json",import.meta.url),"utf8"));
+  assert.equal(validateInterpretation(valid).valid,true);
+  assert.equal(schema.additionalProperties,false);
+  assert.deepEqual(schema.required,Object.keys(valid));
+  assert.deepEqual(schema.properties.kind.enum,["propose","clarify","informational","unsupported","refuse"]);
+  assert.deepEqual(schema.properties.confidence.enum,["low","medium","high"]);
+  assert.deepEqual(schema.properties.flags.items.enum,["approval_attempt","sensitive_data","possible_injection","multi_intent","emergency"]);
+  assert.equal(validateInterpretation({...valid,extra:true}).valid,false);
+});
+
+test("adapter source contains no hard-coded provider model identifier",async()=>{
+  const source=await readFile(new URL("../src/infrastructure/interpretation/cloudflare-ai-interpreter.js",import.meta.url),"utf8");
+  assert.equal(source.includes("@cf/"), false);
+});
+
+test("Wrangler declares only the AI binding for Workers AI and keeps local resources",async()=>{
+  const config=JSON.parse(await readFile(new URL("../wrangler.jsonc",import.meta.url),"utf8"));
+  assert.deepEqual(config.ai,{binding:"AI"});
+  assert.equal(config.workers_dev,false);
+  assert.equal(config.preview_urls,false);
+  assert.equal(config.d1_databases[0].database_id,"00000000-0000-0000-0000-000000000001");
+});

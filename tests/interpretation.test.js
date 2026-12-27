@@ -238,3 +238,20 @@ test("INTERPRETER_ENABLED off makes the sweeper perform no job creation, expiry 
   assert.deepEqual(await sweeper.run(),{created:0,recovered:0,expired:0,processed:0,disabled:true});
   assert.equal(calls,0);
 });
+
+
+test("runner passes its held reservation to every model call and records the returned model ID", async () => {
+  const seen = [];
+  const port = {
+    modelId: "legacy-default",
+    async interpret(input) {
+      seen.push(input);
+      return { outcome: "ok", raw: encoded(valid), modelId: "configured-model-id" };
+    }
+  };
+  const h = harness({ interpreterPort: port });
+  assert.equal((await h.runner.runOne()).status, "done");
+  assert.equal(seen.length, 1);
+  assert.equal(seen[0].reservation.reservationId, "reservation-1");
+  assert.equal(h.jobRepository.attempts[0].modelId, "configured-model-id");
+});
