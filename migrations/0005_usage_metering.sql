@@ -173,9 +173,9 @@ INSERT INTO operation_weights(op_type,weight_milli,effective_from) VALUES
 ('interpretation_text',1000,'2026-12-26T00:00:00.000Z'),
 ('local_result',0,'2026-12-26T00:00:00.000Z');
 INSERT INTO config_audit(audit_id,actor,table_name,before_hash,after_hash,reason,effective_at) VALUES
-('migration-policy','migration','usage_policies',NULL,'7113fc670628704c9c12b3e1188c6bc995cbcd41cec611f40c71efb28da961c2','Seed initial fair-use policy; migration baseline.','2026-12-26T00:00:00.000Z'),
-('migration-policy-version','migration','usage_policy_versions',NULL,'251fd72fa0ff55cac1a6b5f385823828292a5bfa2ac07d7c19224f40c3ab183b','Seed 150 interpretations/month; UTC period offset +120 minutes (SAST).','2026-12-26T00:00:00.000Z'),
-('migration-warning-80','migration','usage_policy_warnings',NULL,'101968a509eaee79c30ff575a14477224e52a32fcd5d763a62b8fc7ee6fe62e4','Seed 80 percent warning threshold.','2026-12-26T00:00:00.000Z'),
-('migration-warning-100','migration','usage_policy_warnings',NULL,'c7f993921eec4daa914140b074a9f958014f0cb3886e5e07b0b64edde8e61d4f','Seed 100 percent warning threshold.','2026-12-26T00:00:00.000Z'),
-('migration-weight-text','migration','operation_weights',NULL,'6a16c90e007e6c9befd5098a9dabee0ed36ce9183d3e4f9147c59ffaff67d307','Seed interpretation_text weight 1000 milli-units.','2026-12-26T00:00:00.000Z'),
-('migration-weight-local','migration','operation_weights',NULL,'ee3ffb7de40bf9411f0264be9968018b1c8bfac4e60612680aa82d9567f73dec','Seed local_result weight zero milli-units.','2026-12-26T00:00:00.000Z');
+('migration-policy','migration','usage_policies',NULL,'42b399a7697178d024c57066c0ea3181f724d84c60d633b15311d7882d38e9be','Seed initial fair-use policy; migration baseline.','2026-12-26T00:00:00.000Z'),
+('migration-policy-version','migration','usage_policy_versions',NULL,'38b4312cb5ddf3177126f99e688a114b92dc27bbee8b84e23222088e8f1fc050','Seed 150 interpretations/month; UTC period offset +120 minutes (SAST).','2026-12-26T00:00:00.000Z'),
+('migration-warning-80','migration','usage_policy_warnings',NULL,'15be926c2460638c2f6a0ee5710aee8f9adf5040df8046ad4595c6647e553d43','Seed 80 percent warning threshold.','2026-12-26T00:00:00.000Z'),
+('migration-warning-100','migration','usage_policy_warnings',NULL,'071af54bbd284ee1ee3686a3ddf1ac91ded40cf30f1c8137ee92e8478a99914a','Seed 100 percent warning threshold.','2026-12-26T00:00:00.000Z'),
+('migration-weight-text','migration','operation_weights',NULL,'2d5bd7257796258ad1c86ea1ceb72025191f7a2f9309217e4d4d963cc1d45659','Seed interpretation_text weight 1000 milli-units.','2026-12-26T00:00:00.000Z'),
+('migration-weight-local','migration','operation_weights',NULL,'72620981382d5a55b66a294ed8095e4027a3d25266465665368bfee293bbac34','Seed local_result weight zero milli-units.','2026-12-26T00:00:00.000Z');
