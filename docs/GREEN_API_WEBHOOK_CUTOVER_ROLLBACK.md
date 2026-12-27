@@ -12,27 +12,31 @@ This document describes a future, separately approved webhook cutover. It does n
 
 ## What the isolated Worker deployment does (and does not do)
 
-The isolated Worker deployment workflow prepares its config with every execution flag defaulting to \`off\`. It also sets \`workers_dev = false\` and \`preview_urls = false\`. Therefore, that deployment does not create an enabled public Workers.dev endpoint and does not make the new Worker an available webhook destination by itself.
+The isolated Worker deployment workflow prepares its config with every execution flag defaulting to `off`. It also sets `workers_dev = false` and `preview_urls = false`. Therefore, that deployment does not create an enabled public Workers.dev endpoint and does not make the new Worker an available webhook destination by itself.
 
 The Worker code accepts:
-- \`POST /webhook/whatsapp\` for Green API webhook events.
-- \`GET /health\` for a basic health response.
+- `POST /webhook/whatsapp` for Green API webhook events.
+- `GET /health` for a basic health response.
 
-The deployment workflow installs the three Green API connection credentials from the protected \`mrai-live\` environment. It generates a fresh 48-character cryptographically random \`GREEN_API_WEBHOOK_TOKEN\` inside the runner, registers it with GitHub Actions masking, and pipes it directly to Wrangler over stdin. The token is not a GitHub environment secret, workflow output, artifact, or log value. No person needs to create, copy, or receive it. The separate flag-change workflow deliberately does not overwrite or require this Worker secret; it remains installed across ordinary flag-only deployments.
+The deployment workflow installs the three Green API connection credentials from the protected `mrai-live` environment. It generates a fresh 48-character cryptographically random `GREEN_API_WEBHOOK_TOKEN` inside the runner, registers it with GitHub Actions masking, and pipes it directly to Wrangler over stdin. The token is not a GitHub environment secret, workflow output, artifact, or log value. No person needs to create, copy, or receive it. The separate flag-change workflow deliberately does not overwrite or require this Worker secret; it remains installed across ordinary flag-only deployments.
 
 Until a separately approved cutover, the generated token is unknown outside the Worker secret store and the Green API instance remains configured to send webhooks to its existing destination. The new webhook endpoint therefore remains closed to unauthenticated requests and receives no events from the existing instance.
 
-A later, separately reviewed infrastructure step must intentionally enable a public \`workers.dev\` endpoint or another controlled route before any webhook cutover can be considered. The existing live-config workflow input \`public_endpoint\` defaults to \`off\`; switching it \`on\` exposes the Worker at a public \`workers.dev\` URL. Do not enable it as part of deployment or credential validation. Do not guess or construct a destination URL from the Worker name.
+A later, separately reviewed infrastructure step must intentionally enable a public `workers.dev` endpoint or another controlled route before any webhook cutover can be considered. The existing live-config workflow input `public_endpoint` defaults to `off`; switching it `on` exposes the Worker at a public `workers.dev` URL. Do not enable it as part of deployment or credential validation. Do not guess or construct a destination URL from the Worker name.
 
 ## Green API credential verification
 
-The separate protected workflow \`mrAI live - read-only Green API credential check\` calls the documented \`GET /waInstance{idInstance}/getSettings/{apiTokenInstance}\` method. It validates the returned settings shape and reports only PASS/FAIL plus the API hostname. It does not call \`SetSettings\`, change the instance, alter the webhook destination, or print the response body or credential-bearing request URL.
+The separate protected workflow `mrAI live - read-only Green API credential check` calls the documented `GET /waInstance{idInstance}/getSettings/{apiTokenInstance}` method. It validates the returned settings shape and reports only PASS/FAIL plus the API hostname. It does not call `SetSettings`, change the instance, alter the webhook destination, or print the response body or credential-bearing request URL.
 
-Green API documents \`webhookUrlToken\` as the webhook authorization value. Its webhook documentation says the server sends an \`Authorization\` header; for Bearer authorization, the configured value is \`Bearer <token>\` and the resulting header is \`Authorization: Bearer <token>\`. The current Worker checks for that exact header. This is documentation-verified; the actual instance configuration must still be checked during the separately approved cutover.
+Green API documents these exact settings calls:
 
-Green API's \`GetSettings\` response documentation lists a \`webhookUrlToken\` field, but does not establish whether the API returns the original usable token or a masked/empty value in every account. Whether the old token can be recovered through this API is therefore **unverified**. Until tested safely, retain the old webhook authentication configuration privately for rollback.
+- **Read:** `GET {{apiUrl}}/waInstance{{idInstance}}/getSettings/{{apiTokenInstance}}` with no request body. The documented response includes fields such as `wid`, `webhookUrl`, and `webhookUrlToken`. See [GetSettings](https://green-api.com/en/docs/api/account/GetSettings/).
+- **Write:** `POST {{apiUrl}}/waInstance{{idInstance}}/setSettings/{{apiTokenInstance}}` with a JSON body. The relevant documented fields are `webhookUrl`, `webhookUrlToken`, and `incomingWebhook` (set to `yes` to receive incoming-message notifications). See [SetSettings](https://green-api.com/en/docs/api/account/SetSettings/).
 
-Do not use Green API's \`SetSettings\` method for credential verification. It is a POST that reboots the instance, and Green API says settings can take up to five minutes to apply.
+Green API documents `webhookUrlToken` as the webhook authorization value. Its webhook documentation says the server sends an `Authorization` header; for Bearer authorization, the configured value is `Bearer <token>` and the resulting header is `Authorization: Bearer <token>`. The current Worker checks for that exact header. This is documentation-verified; the actual instance configuration must still be checked during the separately approved cutover. See [Webhook Endpoint technology](https://green-api.com/en/docs/api/receiving/technology-webhook-endpoint/).
+
+Green API's `GetSettings` response documentation lists a `webhookUrlToken` field, but does not establish whether the API returns the original usable token or a masked/empty value in every account. Whether the old token can be recovered through this API is therefore **unverified**. Until tested safely, retain the old webhook authentication configuration privately for rollback.
+
 
 ## Single-webhook impact
 
@@ -47,10 +51,10 @@ If uninterrupted service to existing users is required, do not cut over this sha
 
 ## New-system sender allowlist behaviour
 
-The current inbound path accepts a WhatsApp sender only when its sender number resolves to an active \`channel_routes\` record.
+The current inbound path accepts a WhatsApp sender only when its sender number resolves to an active `channel_routes` record.
 
 - The live route-provisioning workflow is designed for one to three explicitly authorised test chat IDs and enforces a hard cap of three active routes.
-- A valid incoming message from a sender without an active route is returned as \`not_allowlisted\`; the Worker acknowledges the webhook with HTTP 200 and does not enqueue an acknowledgement or user-facing reply for that sender.
+- A valid incoming message from a sender without an active route is returned as `not_allowlisted`; the Worker acknowledges the webhook with HTTP 200 and does not enqueue an acknowledgement or user-facing reply for that sender.
 - The allowlist is not a public sign-up mechanism. Do not add senders during cutover unless they are explicitly authorised and the route-provisioning step has separate approval.
 - Provider status events are handled as status evidence; they do not create an authorised user route.
 - An authorised test number is the number the operator sends a message **from** using their own phone. The bot's own WhatsApp number is the number linked to the Green API instance.
@@ -65,7 +69,7 @@ Do not proceed unless every item is confirmed:
 - [ ] The old webhook authentication configuration/token needed to restore the old receiver has been recorded privately. Do not rotate or overwrite the old token.
 - [ ] The old Worker is still deployed and its existing credentials/configuration have not been changed.
 - [ ] The new Worker has a separately approved, reachable HTTPS route. Confirm the exact URL from Cloudflare; do not infer it.
-- [ ] The new endpoint's \`Authorization: Bearer\` requirement has been verified against the actual Green API webhook configuration.
+- [ ] The new endpoint's `Authorization: Bearer` requirement has been verified against the actual Green API webhook configuration.
 - [ ] The new Worker has been separately configured with the approved test allowlist (maximum three routes); verify the authorised route count without exposing phone numbers.
 - [ ] All execution flags remain off unless a separate approval explicitly authorises a particular test capability. A webhook cutover alone is not approval to enable interpretation, replies, acknowledgements, or outbound delivery.
 - [ ] A person is assigned to monitor delivery and can immediately restore the old destination.
