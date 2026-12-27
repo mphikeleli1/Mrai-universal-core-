@@ -67,6 +67,7 @@ async function seedCostConfig({limits=true,bounds=true,effectiveFrom="2026-12-26
   // zeroing global cost windows so the sweeper cannot release old fixtures against
   // the next test's freshly seeded counters.
   await db.batch([
+    db.prepare("UPDATE interpretation_jobs SET status='PENDING',lease_expires_at=NULL,fencing_token=NULL,current_reservation_id=NULL WHERE status='RUNNING'"),
     db.prepare("UPDATE usage_reservations SET status='RELEASED',updated_at=? WHERE status='HELD'").bind(clockValue),
     db.prepare("UPDATE usage_reservation_allocations SET status='RELEASED' WHERE status='HELD'"),
     db.prepare("UPDATE usage_periods SET reserved_milli=0"),
