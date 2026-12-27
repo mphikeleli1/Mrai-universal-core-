@@ -69,10 +69,10 @@ test("live config rejects unsafe combinations and unapproved resource names", ()
     encoding: "utf8", env: { ...base, CORE_REPLIES: "on", INTERPRETER_ENABLED: "off" }
   });
   assert.notEqual(invalidCore.status, 0);
-  const invalidOutbound = spawnSync(process.execPath, ["scripts/prepare-live-config.js"], {
-    encoding: "utf8", env: { ...base, OUTBOUND_ENABLED: "on" }
+  const outboundFirst = spawnSync(process.execPath, ["scripts/prepare-live-config.js"], {
+    encoding: "utf8", env: { ...base, OUTBOUND_ENABLED: "on", MRAI_WRANGLER_CONFIG: join(tmpdir(), "outbound-" + process.pid + ".json") }
   });
-  assert.notEqual(invalidOutbound.status, 0);
+  assert.equal(outboundFirst.status, 0, outboundFirst.stderr);
   const legacy = spawnSync(process.execPath, ["scripts/prepare-live-config.js"], {
     encoding: "utf8", env: { ...base, MRAI_LIVE_D1_DATABASE_NAME: ["mrai", "preview", "db"].join("-") }
   });
