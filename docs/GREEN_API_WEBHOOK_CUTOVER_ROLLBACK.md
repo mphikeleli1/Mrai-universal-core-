@@ -1,0 +1,92 @@
+# Green API webhook cutover and rollback runbook
+
+## Status and safety boundary
+
+This document describes a future, separately approved webhook cutover. It does not authorize or perform one.
+
+- The existing/old mrAI bot remains the active receiver until the Green API instance's webhook destination is changed.
+- A Green API instance has one configured webhook destination. Pointing it at the new Worker diverts webhook events away from the old bot; the old bot will stop receiving new events from that instance while the new destination is configured.
+- Restoring the old webhook destination returns event delivery to the old bot, subject to the old Worker and its credentials still being healthy.
+- Do not change the Green API webhook, old Worker, old secrets, or old Cloudflare resources as part of deployment or documentation work.
+- Do not perform a cutover until Claude has reviewed and explicitly approved the exact target URL, authentication-header configuration, allowlist, test window, and rollback owner.
+
+## What the current new-Worker deployment does (and does not do)
+
+The isolated Worker deployment workflow currently prepares its config with every execution flag defaulting to `off`. It also sets `workers_dev = false` and `preview_urls = false`. Therefore, that deployment does not create an enabled public Workers.dev endpoint and does not make the new Worker an available webhook destination by itself.
+
+The Worker code accepts:
+- `POST /webhook/whatsapp` for Green API webhook events.
+- `GET /health` for a basic health response.
+
+A later, separately reviewed infrastructure step must provide an intentionally enabled, controlled route/URL before any webhook cutover can be considered. Do not guess or construct a destination URL from the Worker name.
+
+The webhook handler currently requires an `Authorization` request header whose value is exactly `Bearer <GREEN_API_WEBHOOK_TOKEN>`. Before any cutover, confirm that the Green API instance's webhook configuration can send this exact header. If it cannot, stop and obtain an architect-approved code/configuration change; do not weaken or bypass request authentication.
+
+## Single-webhook impact
+
+Changing the webhook destination on the existing Green API instance is a receiver cutover, not a parallel/broadcast arrangement:
+
+1. Before the change, the old bot receives the instance's webhook events.
+2. After the change, the new destination receives the instance's webhook events instead.
+3. The old bot does not continue receiving those events in parallel.
+4. During the interval in which the new destination is configured, senders not provisioned in the new system's authorised route allowlist receive no mrAI reply from the new system.
+
+If uninterrupted service to existing users is required, do not cut over this shared instance until a separately provisioned second instance/number or another architect-approved migration arrangement exists. Availability, cost, and eligibility of a second Green API instance have not been established in this repository.
+
+## New-system sender allowlist behaviour
+
+The current inbound path accepts a WhatsApp sender only when its sender number resolves to an active `channel_routes` record.
+
+- The live route-provisioning workflow is designed for one to three explicitly authorised test chat IDs and enforces a hard cap of three active routes.
+- A valid incoming message from a sender without an active route is returned as `not_allowlisted`; the Worker acknowledges the webhook with HTTP 200 and does not enqueue an acknowledgement or user-facing reply for that sender.
+- The allowlist is not a public sign-up mechanism. Do not add senders during cutover unless they are explicitly authorised and the route-provisioning step has separate approval.
+- Provider status events are handled as status evidence; they do not create an authorised user route.
+- Keep the authorised test list limited to the approved numbers. Do not assume that the old bot's user base is automatically imported.
+
+## Pre-cutover checklist (must be completed and approved separately)
+
+Do not proceed unless every item is confirmed:
+
+- [ ] Claude has approved the exact cutover plan and a maintenance/test window.
+- [ ] The old webhook destination has been recorded privately in the password manager, exactly as displayed/configured in Green API. Do not put it in GitHub, issues, logs, or chat.
+- [ ] The old webhook authentication configuration/token needed to restore the old receiver has been recorded privately. Do not rotate or overwrite the old token.
+- [ ] The old Worker is still deployed and its existing credentials/configuration have not been changed.
+- [ ] The new Worker has a separately approved, reachable HTTPS route. Confirm the exact URL from Cloudflare; do not infer it.
+- [ ] The new endpoint's `Authorization: Bearer` requirement has been verified against the actual Green API webhook configuration.
+- [ ] The new Worker has been separately configured with the approved test allowlist (maximum three routes); verify the authorised route count without exposing phone numbers.
+- [ ] All execution flags remain off unless a separate approval explicitly authorises a particular test capability. A webhook cutover alone is not approval to enable interpretation, replies, acknowledgements, or outbound delivery.
+- [ ] A person is assigned to monitor delivery and can immediately restore the old destination.
+- [ ] The rollback details are available privately before the destination is changed.
+
+## Cutover sequence (future approval required)
+
+1. Confirm the pre-cutover checklist immediately before the change.
+2. In the Green API console, edit the webhook destination for the exact existing instance. Replace only the destination with the separately approved new Worker HTTPS URL and configure the exact approved authentication header.
+3. Save the change only after Claude's explicit cutover approval.
+4. Send a test message only from an explicitly authorised test number.
+5. Verify the new endpoint receives the webhook, authenticates it, and persists the inbound event. Verify that an unlisted sender receives no reply and causes no user route or side effect.
+6. Do not enable any execution or outbound flags as part of this runbook. Any such change requires its own reviewed and approved operation.
+7. If any check fails, stop testing and execute rollback immediately.
+
+## Rollback sequence
+
+1. Open the same Green API instance in the console.
+2. Restore the exact old webhook destination and its original authentication configuration from the private password-manager record. Do not substitute the new Worker URL or new webhook token.
+3. Save the restored configuration.
+4. Verify the old bot receives a test message and responds as expected.
+5. Confirm that the old bot is again the active receiver before ending the incident.
+6. Preserve diagnostic evidence without copying secrets, phone numbers, message bodies, or authentication headers into logs or chat.
+7. Notify Claude of the outcome. Do not delete the new Worker, alter secrets, change routes, or modify either database during rollback unless separately instructed and approved.
+
+## Stop conditions
+
+Stop without making further changes if:
+- The old webhook destination or its restoration details are unavailable.
+- The exact new public HTTPS route has not been explicitly provisioned and verified.
+- Green API cannot be configured to send the required Bearer authorization header.
+- The new endpoint fails authentication, validation, persistence, or the authorised-sender test.
+- Any unapproved sender receives a reply.
+- The old bot cannot be promptly restored.
+- The observed configuration differs from this runbook or Claude's approved cutover plan.
+
+A failed or uncertain cutover is not a reason to relax authentication, expand the allowlist, enable flags, or continue sending messages. Restore the old destination and stop.
