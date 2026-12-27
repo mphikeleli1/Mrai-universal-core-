@@ -165,7 +165,7 @@ jobs:
           elif [ "$token_status" = "absent" ]; then
             token="$(node -e 'process.stdout.write(require("node:crypto").randomBytes(36).toString("base64url"))')"
             test "${#token}" -eq 48
-            printf '::add-mask::%s\\n' "$token"
+            printf '::add-mask::%s\n' "$token"
             printf '%s' "$token" | npx wrangler secret put GREEN_API_WEBHOOK_TOKEN --config "$MRAI_LIVE_WRANGLER_CONFIG"
             unset token
             echo "Generated and installed GREEN_API_WEBHOOK_TOKEN."
