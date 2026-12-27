@@ -18,3 +18,12 @@ Stage 1 — Repository foundation is in progress. No production services are con
 - Private user memory, shared verified platform knowledge, and confidential work records remain separate.
 
 See `docs/ARCHITECTURE.md` and `docs/BUILD_SEQUENCE.md`.
+
+## Protected GitHub environment setup
+
+Remote setup and deployment workflows must bind secret access to the exact GitHub environment name **mrai-live**. A workflow that references an environment name that does not already exist can cause GitHub to create a new, empty environment without the intended protection rules or secrets. Check **Settings → Environments** and confirm the exact spelling is **mrai-live**; do not create look-alike or duplicate environments.
+
+The first practical sign that the environment protection rule is active is that a dispatched live run pauses and asks the authorised reviewer to **Review deployments → Approve** before the protected job starts. If no approval is requested, stop; do not proceed with live operations.
+
+Secret preflight checks run immediately after checkout inside each environment-bound job. They report only each required secret's name and **PASS**, **MISSING**, or **MALFORMED** status; they never print secret values or lengths. Dry-run jobs without an environment must not reference environment secrets.
+
