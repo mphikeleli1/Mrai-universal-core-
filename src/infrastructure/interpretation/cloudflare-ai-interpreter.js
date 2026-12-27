@@ -61,6 +61,7 @@ export function createCloudflareAiInterpreter({
   const fallbackModelId = readModelId(env?.AI_FALLBACK_MODEL);
 
   return Object.freeze({
+    modelId: primaryModelId || "unconfigured",
     async interpret({ prompt, modelRole, maxOutputTokens = 400, reservation } = {}) {
       const slot = ROLE_TO_SLOT[modelRole];
       const modelId = slot === "fallback" ? fallbackModelId : primaryModelId;

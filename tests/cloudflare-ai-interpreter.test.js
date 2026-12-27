@@ -14,7 +14,7 @@ function realGate() {
     prepareCommit() { return []; },
     prepareRelease() { return []; },
     reservationGuard(reservation) {
-      return {sql:"EXISTS(SELECT 1 FROM usage_reservations r WHERE r.reservation_id=? AND r.status='HELD')",params:[reservation.reservationId]};
+      return {sql:"EXISTS(SELECT 1 FROM usage_reservations r WHERE r.reservation_id=? AND r.status='HELD')",params:reservation.reservationId === "held-1" ? [reservation.reservationId] : []};
     }
   };
 }
@@ -28,6 +28,7 @@ const held={allowed:true,status:"HELD",reservationId:"held-1"};
 
 test("calls configured Cloudflare model with closed JSON schema",async()=>{
   const h=make();
+  assert.equal(h.interpreter.modelId, PRIMARY);
   const result=await h.interpreter.interpret({prompt:"interpret this",modelRole:"primary",maxOutputTokens:400,reservation:held});
   assert.deepEqual(result,{outcome:"ok",raw:JSON.stringify(valid),modelId:PRIMARY});
   assert.equal(h.calls.length,1);
@@ -87,7 +88,7 @@ test("adapter construction rejects missing enforcement, deny-all and unmetered g
 });
 
 test("missing or invalid model vars fail closed without calling AI",async()=>{
-  for(const [primary,fallback] of [[undefined,undefined],[PRIMARY,undefined],[PRIMARY,"bad model id"]]){
+  for(const [primary,fallback] of [[null,null],[PRIMARY,null],[PRIMARY,"bad model id"]]){
     const h=make({primary,fallback});
     const result=await h.interpreter.interpret({prompt:"p",modelRole:"primary",reservation:held});
     assert.equal(result.outcome,"error");
