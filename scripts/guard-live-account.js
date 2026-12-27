@@ -1,9 +1,11 @@
 import { LIVE_DATABASE_NAME, LIVE_WORKER_NAME } from "./guard-live-target.js";
 
-function assertExactResources(databases, workers) {
+function assertExactResources(databases, workers, allowMissingDatabase = false) {
   const databaseNames = databases.map(item => item?.name).sort();
   const workerNames = workers.map(item => item?.id ?? item?.name).sort();
-  if (databaseNames.length !== 1 || databaseNames[0] !== LIVE_DATABASE_NAME) {
+  const validDatabaseInventory = databaseNames.length === 1 && databaseNames[0] === LIVE_DATABASE_NAME ||
+    allowMissingDatabase && databaseNames.length === 0;
+  if (!validDatabaseInventory) {
     throw new Error("Cloudflare account contains an unexpected D1 resource; refusing remote operation");
   }
   if (workerNames.length !== 1 || workerNames[0] !== LIVE_WORKER_NAME) {
@@ -37,11 +39,11 @@ async function listAll({ accountId, token, path, fetchImpl }) {
   throw new Error("Cloudflare account resource listing exceeded its safety limit");
 }
 
-export function assertDedicatedAccountResources({ databases, workers }) {
+export function assertDedicatedAccountResources({ databases, workers, allowMissingDatabase = false }) {
   if (!Array.isArray(databases) || !Array.isArray(workers)) {
     throw new TypeError("Cloudflare resource lists are required");
   }
-  assertExactResources(databases, workers);
+  assertExactResources(databases, workers, allowMissingDatabase);
   return true;
 }
 
@@ -54,7 +56,7 @@ export async function guardLiveAccount({ accountId, token, fetchImpl = fetch }) 
     listAll({ accountId, token, path: "d1/database", fetchImpl }),
     listAll({ accountId, token, path: "workers/scripts", fetchImpl })
   ]);
-  assertDedicatedAccountResources({ databases, workers });
+  assertDedicatedAccountResources({ databases, workers, allowMissingDatabase: process.env.MRAI_ALLOW_MISSING_LIVE_D1 === "on" });
   process.stdout.write("Dedicated Cloudflare account isolation check: PASS.\n");
 }
 
