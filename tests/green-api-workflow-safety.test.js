@@ -15,6 +15,7 @@ test("isolated Worker deployment requires only the three Green API connection se
   }
   assert.doesNotMatch(deploy, /GREEN_API_WEBHOOK_TOKEN:\s*\$\{\{\s*secrets\./);
   assert.match(deploy, /randomBytes\(36\)\.toString\("base64url"\)/);
+  assert.match(deploy, /test "\$\{#token\}" -eq 48/);
   assert.match(deploy, /::add-mask::/);
   assert.match(deploy, /printf '%s' "\$token" \| npx wrangler secret put GREEN_API_WEBHOOK_TOKEN/);
   assert.doesNotMatch(deploy, /check-required-secrets\.js[^\n]*GREEN_API_WEBHOOK_TOKEN/);
@@ -40,5 +41,5 @@ test("credential checker uses only GET GetSettings, rejects redirects and suppre
 
 test("flag changes preserve the generated Worker webhook token and no longer require a GitHub token secret", () => {
   assert.doesNotMatch(flagWorkflow, /GREEN_API_WEBHOOK_TOKEN/);
-      assert.doesNotMatch(validator, /GREEN_API_WEBHOOK_TOKEN|webhook token/);
+  assert.doesNotMatch(validator, /GREEN_API_WEBHOOK_TOKEN|webhook token/);
 });
