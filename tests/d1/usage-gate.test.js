@@ -6,6 +6,7 @@ import { existsSync,mkdirSync,mkdtempSync,realpathSync,rmSync } from "node:fs";
 import { delimiter,dirname,join,resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { createD1UsageGate } from "../../src/infrastructure/interpretation/d1-usage-gate.js";
+import { createD1InterpretationJobRepository } from "../../src/infrastructure/interpretation/job-repository.js";
 
 function findWrangler() {
   for(const directory of (process.env.PATH??"").split(delimiter)) {
@@ -422,6 +423,26 @@ test("an expired lease is not swept while valid and becomes uncertain after expi
   assert.equal(row.status,"UNCERTAIN");
   const windows=await db.prepare("SELECT kind,window_start,reserved_cost_micro_zar,actual_cost_micro_zar FROM platform_cost_windows ORDER BY kind,window_start").all();
   assert.equal((await costWindow()).reserved_cost_micro_zar,3,JSON.stringify({clockValue,windows:windows.results}));
+});
+
+test("expired-job recovery hydrates the reservation and preserves uncertain provider cost",async()=>{
+  await seedCostConfig();
+  await seedJob("recovery-owner","recovery-job");
+  const usage=gate(),result=await reserve("recovery-owner","recovery-job",usage);
+  assert.equal(result.allowed,true);
+  await claim("recovery-job",result.reservationId,"2026-12-26T21:02:00.000Z");
+  clockValue="2026-12-26T21:03:00.000Z";
+  const repository=createD1InterpretationJobRepository(db,{clock,idGenerator:ids});
+  assert.equal(await repository.recoverExpiredRunning({gate:usage}),1);
+  const job=await db.prepare("SELECT status,generation,current_reservation_id FROM interpretation_jobs WHERE job_id='recovery-job'").first();
+  assert.equal(job.status,"PENDING");
+  assert.equal(job.generation,1);
+  assert.equal(job.current_reservation_id,null);
+  const reservation=await db.prepare("SELECT status FROM usage_reservations WHERE reservation_id=?").bind(result.reservationId).first();
+  assert.equal(reservation.status,"UNCERTAIN");
+  assert.equal((await snapshot("recovery-owner")).reserved_milli,0);
+  assert.equal((await costWindow()).reserved_cost_micro_zar,3);
+  assert.equal(await repository.recoverExpiredRunning({gate:usage}),0);
 });
 
 test("a new policy version does not change an already-created monthly period",async()=>{
