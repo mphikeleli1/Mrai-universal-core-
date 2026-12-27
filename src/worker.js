@@ -76,7 +76,7 @@ async function handleWebhook(request, env, ctx) {
       return response(200);
     }
     if (result.status === "received") {
-      if (runtime.acknowledgementEnabled) {
+      if (runtime.acknowledgementEnabled && runtime.outboundEnabled === "on") {
         try {
           await runtime.acknowledgementService.enqueuePending({
             limit: 1, eventId: result.inboundEventId
@@ -85,7 +85,7 @@ async function handleWebhook(request, env, ctx) {
           console.warn("ACK_ENQUEUE_FAILED");
         }
       }
-      ctx.waitUntil(runtime.drain(5));
+      if (runtime.outboundEnabled === "on") ctx.waitUntil(runtime.drain(5));
     }
     return response(200);
   } catch {

@@ -1,0 +1,115 @@
+name: mrAI live setup - create database and apply migrations
+
+on:
+  workflow_dispatch:
+    inputs:
+      expected_commit_sha:
+        description: Exact main commit SHA being approved
+        required: true
+        type: string
+      dry_run:
+        description: Local-only checks (default); false creates the remote D1 database and applies migrations
+        required: true
+        default: true
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mrai-live-operations
+  cancel-in-progress: false
+
+jobs:
+  preflight:
+    if: github.ref == 'refs/heads/main' && inputs.dry_run == true
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Verify exact approved main commit
+        env:
+          EXPECTED_SHA: ${{ inputs.expected_commit_sha }}
+        run: |
+          set -euo pipefail
+          actual="$(git rev-parse HEAD)"
+          [[ "$EXPECTED_SHA" =~ ^[0-9a-f]{40}$ && "$EXPECTED_SHA" == "$actual" ]]
+          echo "Commit check: PASS"
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22
+      - name: Run complete checks and local D1 tests
+        run: |
+          npm ci
+          npm run check
+          npm run test:d1
+      - name: Apply migrations to isolated local D1 only
+        run: npx wrangler d1 migrations apply mrai-core-local-tests --local --config wrangler.jsonc
+
+  remote-create-and-migrate:
+    if: github.ref == 'refs/heads/main' && inputs.dry_run == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: mrai-live
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Verify exact approved main commit
+        env:
+          EXPECTED_SHA: ${{ inputs.expected_commit_sha }}
+        run: |
+          set -euo pipefail
+          actual="$(git rev-parse HEAD)"
+          [[ "$EXPECTED_SHA" =~ ^[0-9a-f]{40}$ && "$EXPECTED_SHA" == "$actual" ]]
+          echo "Commit check: PASS"
+      - name: Verify isolated Cloudflare account inventory
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          MRAI_ALLOW_MISSING_LIVE_D1: "on"
+        run: node scripts/guard-live-account.js
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22
+      - run: npm ci
+      - name: Run repository and local D1 validation before any remote action
+        run: |
+          npm run check
+          npm run test:d1
+          npx wrangler d1 migrations apply --help | grep -F -- "--force"
+          npx wrangler d1 execute --help | grep -F -- "--yes"
+      - name: Create or resolve only the fixed new D1 database
+        id: database
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          MRAI_LIVE_D1_DATABASE_NAME: mrai-live-test-db
+        run: |
+          set -euo pipefail
+          output="$(node scripts/create-live-database.js)"
+          printf '%s\n' "$output" | sed '/^database_id=/!d' >> "$GITHUB_OUTPUT"
+          printf '%s\n' "$output" | sed '/^database_id=/d'
+      - name: Mask resolved D1 identifier
+        env:
+          MRAI_LIVE_D1_DATABASE_ID: ${{ steps.database.outputs.database_id }}
+        run: echo "::add-mask::$MRAI_LIVE_D1_DATABASE_ID"
+      - name: Prepare isolated Wrangler config
+        env:
+          MRAI_LIVE_D1_DATABASE_ID: ${{ steps.database.outputs.database_id }}
+          MRAI_LIVE_D1_DATABASE_NAME: mrai-live-test-db
+          MRAI_LIVE_WORKER_NAME: mrai-live-test
+          MRAI_WRANGLER_CONFIG: ${{ runner.temp }}/wrangler-live.json
+        run: node scripts/prepare-live-config.js
+      - name: Apply migrations to the new D1 database only
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          MRAI_LIVE_WRANGLER_CONFIG: ${{ runner.temp }}/wrangler-live.json
+        run: |
+          set -euo pipefail
+          npx wrangler d1 migrations apply mrai-live-test-db --remote --config "$MRAI_LIVE_WRANGLER_CONFIG" --force

@@ -29,7 +29,8 @@ function readRouteChatId(plaintext, ownerUserId, payload) {
 }
 
 export function createChannelOutboxDrainer({
-  outboxRepository, routeRepository, payloadSealer, channelPort, clock, idGenerator
+  outboxRepository, routeRepository, payloadSealer, channelPort, clock, idGenerator,
+  enabled = "off"
 }) {
   for (const [name, target, methods] of [
     ["outboxRepository", outboxRepository, ["claimPending", "getClaimedPayload", "settle"]],
@@ -44,8 +45,11 @@ export function createChannelOutboxDrainer({
     }
   }
 
+  const outboundEnabled = enabled === "on";
+
   return async function drain(limit = 10) {
     if (!Number.isSafeInteger(limit) || limit < 1 || limit > 50) throw new TypeError("Invalid drain limit");
+    if (!outboundEnabled) return Object.freeze({ processed: 0, disabled: true });
     let processed = 0;
     for (; processed < limit; processed++) {
       const now = clock.now();

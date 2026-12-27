@@ -1,0 +1,188 @@
+name: mrAI live setup - change execution flags
+
+on:
+  workflow_dispatch:
+    inputs:
+      expected_commit_sha:
+        description: Exact main commit SHA being approved
+        required: true
+        type: string
+      interpreter_enabled:
+        description: AI interpretation gate
+        required: true
+        default: "off"
+        type: choice
+        options: ["off", "on"]
+      core_replies:
+        description: Core reply processing
+        required: true
+        default: "off"
+        type: choice
+        options: ["off", "on"]
+      channel_test_ack:
+        description: Fixed test acknowledgement path
+        required: true
+        default: "off"
+        type: choice
+        options: ["off", "on"]
+      outbound_enabled:
+        description: Outbound sender kill switch
+        required: true
+        default: "off"
+        type: choice
+        options: ["off", "on"]
+      public_endpoint:
+        description: Public workers.dev endpoint for the authenticated webhook (enable only at webhook setup)
+        required: true
+        default: "off"
+        type: choice
+        options: ["off", "on"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mrai-live-operations
+  cancel-in-progress: false
+
+jobs:
+  change-flags:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: mrai-live
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Verify exact approved main commit
+        env:
+          EXPECTED_SHA: ${{ inputs.expected_commit_sha }}
+        run: |
+          set -euo pipefail
+          actual="$(git rev-parse HEAD)"
+          [[ "$EXPECTED_SHA" =~ ^[0-9a-f]{40}$ && "$EXPECTED_SHA" == "$actual" ]]
+          echo "Commit check: PASS"
+      - name: Verify isolated Cloudflare account inventory
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: node scripts/guard-live-account.js
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22
+      - run: npm ci
+      - name: Run repository and local D1 validation before any remote action
+        run: |
+          npm run check
+          npm run test:d1
+      - name: Verify pre-created Worker before any deployment
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          MRAI_LIVE_WORKER_NAME: mrai-live-test
+        run: node scripts/verify-live-worker.js
+      - name: Resolve exact new D1 database
+        id: database
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          MRAI_LIVE_D1_DATABASE_NAME: mrai-live-test-db
+        run: |
+          set -euo pipefail
+          output="$(node scripts/resolve-live-database.js)"
+          printf '%s\n' "$output" | sed '/^database_id=/!d' >> "$GITHUB_OUTPUT"
+      - name: Mask resolved D1 identifier
+        env:
+          MRAI_LIVE_D1_DATABASE_ID: ${{ steps.database.outputs.database_id }}
+        run: echo "::add-mask::$MRAI_LIVE_D1_DATABASE_ID"
+      - name: Derive versioned keys and register masks
+        id: keys
+        env:
+          MRAI_MASTER_SECRET_V1: ${{ secrets.MRAI_MASTER_SECRET_V1 }}
+          MRAI_MASTER_SECRET_V2: ${{ secrets.MRAI_MASTER_SECRET_V2 }}
+          MRAI_MASTER_SECRET_V3: ${{ secrets.MRAI_MASTER_SECRET_V3 }}
+          MRAI_MASTER_KEYS_FILE: ${{ runner.temp }}/mrai-derived-keys.json
+        run: |
+          set -euo pipefail
+          node scripts/derive-master-keys.js "$MRAI_MASTER_KEYS_FILE"
+      - name: Refuse outbound activation while queued sends exist
+        if: inputs.outbound_enabled == 'on'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          MRAI_LIVE_D1_DATABASE_ID: ${{ steps.database.outputs.database_id }}
+          MRAI_LIVE_D1_DATABASE_NAME: mrai-live-test-db
+        run: node scripts/check-live-outbox.js
+      - name: Prepare fixed Worker config with requested validated flags
+        env:
+          MRAI_LIVE_D1_DATABASE_ID: ${{ steps.database.outputs.database_id }}
+          MRAI_LIVE_D1_DATABASE_NAME: mrai-live-test-db
+          MRAI_LIVE_WORKER_NAME: mrai-live-test
+          MRAI_WRANGLER_CONFIG: ${{ runner.temp }}/wrangler-live.json
+          MRAI_ACTIVE_SEAL_KEY_ID: ${{ steps.keys.outputs.active_seal_key_id }}
+          MRAI_ACTIVE_HMAC_KEY_ID: ${{ steps.keys.outputs.active_hmac_key_id }}
+          INTERPRETER_ENABLED: ${{ inputs.interpreter_enabled }}
+          CORE_REPLIES: ${{ inputs.core_replies }}
+          CHANNEL_TEST_ACK: ${{ inputs.channel_test_ack }}
+          OUTBOUND_ENABLED: ${{ inputs.outbound_enabled }}
+          PUBLIC_ENDPOINT: ${{ inputs.public_endpoint }}
+        run: node scripts/prepare-live-config.js
+      - name: Deploy fixed Worker with approved flags
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          MRAI_LIVE_WRANGLER_CONFIG: ${{ runner.temp }}/wrangler-live.json
+        run: |
+          set -euo pipefail
+          npx wrangler deploy --config "$MRAI_LIVE_WRANGLER_CONFIG"
+      - name: Reinstall seal key map through stdin only
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          MRAI_LIVE_WRANGLER_CONFIG: ${{ runner.temp }}/wrangler-live.json
+          MRAI_MASTER_KEYS_FILE: ${{ runner.temp }}/mrai-derived-keys.json
+        run: |
+          set -euo pipefail
+          node -e 'const fs=require("node:fs");process.stdout.write(JSON.parse(fs.readFileSync(process.env.MRAI_MASTER_KEYS_FILE,"utf8")).MRAI_SEAL_KEYS)' | npx wrangler secret put MRAI_SEAL_KEYS --config "$MRAI_LIVE_WRANGLER_CONFIG"
+      - name: Reinstall HMAC key map through stdin only
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          MRAI_LIVE_WRANGLER_CONFIG: ${{ runner.temp }}/wrangler-live.json
+          MRAI_MASTER_KEYS_FILE: ${{ runner.temp }}/mrai-derived-keys.json
+        run: |
+          set -euo pipefail
+          node -e 'const fs=require("node:fs");process.stdout.write(JSON.parse(fs.readFileSync(process.env.MRAI_MASTER_KEYS_FILE,"utf8")).MRAI_HMAC_KEYS)' | npx wrangler secret put MRAI_HMAC_KEYS --config "$MRAI_LIVE_WRANGLER_CONFIG"
+      - name: Validate Green API settings before installing secrets
+        env:
+          GREEN_API_INSTANCE_ID: ${{ secrets.GREEN_API_INSTANCE_ID }}
+          GREEN_API_API_TOKEN: ${{ secrets.GREEN_API_API_TOKEN }}
+          GREEN_API_WEBHOOK_TOKEN: ${{ secrets.GREEN_API_WEBHOOK_TOKEN }}
+          GREEN_API_BASE_URL: ${{ secrets.GREEN_API_BASE_URL }}
+        run: node scripts/validate-green-api-config.js
+      - name: Install Green API credentials through stdin only
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          MRAI_LIVE_WRANGLER_CONFIG: ${{ runner.temp }}/wrangler-live.json
+          GREEN_API_INSTANCE_ID: ${{ secrets.GREEN_API_INSTANCE_ID }}
+          GREEN_API_API_TOKEN: ${{ secrets.GREEN_API_API_TOKEN }}
+          GREEN_API_WEBHOOK_TOKEN: ${{ secrets.GREEN_API_WEBHOOK_TOKEN }}
+          GREEN_API_BASE_URL: ${{ secrets.GREEN_API_BASE_URL }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$GREEN_API_INSTANCE_ID" | npx wrangler secret put GREEN_API_INSTANCE_ID --config "$MRAI_LIVE_WRANGLER_CONFIG"
+          printf '%s' "$GREEN_API_API_TOKEN" | npx wrangler secret put GREEN_API_API_TOKEN --config "$MRAI_LIVE_WRANGLER_CONFIG"
+          printf '%s' "$GREEN_API_WEBHOOK_TOKEN" | npx wrangler secret put GREEN_API_WEBHOOK_TOKEN --config "$MRAI_LIVE_WRANGLER_CONFIG"
+          printf '%s' "$GREEN_API_BASE_URL" | npx wrangler secret put GREEN_API_BASE_URL --config "$MRAI_LIVE_WRANGLER_CONFIG"
+      - name: Remove temporary key material
+        if: always()
+        env:
+          MRAI_MASTER_KEYS_FILE: ${{ runner.temp }}/mrai-derived-keys.json
+        run: |
+          set -euo pipefail
+          if [ -f "$MRAI_MASTER_KEYS_FILE" ]; then
+            node -e 'const fs=require("node:fs");const p=process.env.MRAI_MASTER_KEYS_FILE;const n=fs.statSync(p).size;fs.writeFileSync(p,Buffer.alloc(n));fs.unlinkSync(p)'
+          fi

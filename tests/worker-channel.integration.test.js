@@ -54,7 +54,7 @@ function d1Adapter(database, { failOutboundBatchOnce = false } = {}) {
   };
 }
 
-async function fixture({ failOutboundBatchOnce = false, ack = "on", coreReplies } = {}) {
+async function fixture({ failOutboundBatchOnce = false, ack = "on", coreReplies, outbound = "off" } = {}) {
   const database = new DatabaseSync(":memory:");
   database.exec("PRAGMA foreign_keys = ON");
   database.exec(await readFile(new URL("../migrations/0001_core_foundation.sql", import.meta.url), "utf8"));
@@ -70,7 +70,8 @@ async function fixture({ failOutboundBatchOnce = false, ack = "on", coreReplies 
     GREEN_API_API_TOKEN: "test-api-token",
     GREEN_API_BASE_URL: "https://api.green-api.com",
     CHANNEL_TEST_ACK: ack,
-    CORE_REPLIES: coreReplies
+    CORE_REPLIES: coreReplies,
+    OUTBOUND_ENABLED: outbound
   };
   const keys = createEnvKeyProvider(env);
   const hmac = createHmacHasher({ keyProvider: keys, cryptoImpl: webcrypto });
@@ -159,7 +160,7 @@ test("worker rejects bad tokens and oversized streaming bodies without writes; u
 });
 
 test("worker deduplicates inbound messages and sends one fixed acknowledgement", async () => {
-  const { database, env } = await fixture();
+  const { database, env } = await fixture({ outbound: "on" });
   const originalFetch = globalThis.fetch;
   let sends = 0;
   try {
@@ -180,7 +181,7 @@ test("worker deduplicates inbound messages and sends one fixed acknowledgement",
 });
 
 test("worker recovers a crash between durable ingress and acknowledgement enqueue", async () => {
-  const { database, env } = await fixture({ failOutboundBatchOnce: true });
+  const { database, env } = await fixture({ failOutboundBatchOnce: true, outbound: "on" });
   const originalFetch = globalThis.fetch;
   let sends = 0;
   try {
@@ -203,7 +204,7 @@ test("worker recovers a crash between durable ingress and acknowledgement enqueu
 });
 
 test("out-of-order and ordinary receipts match only their exact outbound messages", async () => {
-  const { database, env } = await fixture();
+  const { database, env } = await fixture({ outbound: "on" });
   const originalFetch = globalThis.fetch;
   let sends = 0;
   try {
@@ -241,7 +242,7 @@ test("out-of-order and ordinary receipts match only their exact outbound message
 });
 
 test("a provider timeout becomes UNKNOWN and is never automatically resent", async () => {
-  const { database, env } = await fixture();
+  const { database, env } = await fixture({ outbound: "on" });
   const originalFetch = globalThis.fetch;
   let sends = 0;
   let timeout = true;
@@ -296,6 +297,26 @@ test("CORE_REPLIES disables the temporary acknowledgement only when its value is
     };
     assert.equal((await fetchWorker(env, messageBody("inbound-core-replies"))).status, 200);
     assert.equal(database.prepare("SELECT COUNT(*) AS n FROM inbound_events WHERE provider_event_type='incomingMessageReceived'").get().n, 1);
+    assert.equal(database.prepare("SELECT COUNT(*) AS n FROM outbound_messages").get().n, 0);
+    assert.equal(sends, 0);
+  } finally {
+    globalThis.fetch = originalFetch;
+    database.close();
+  }
+});
+
+test("worker outbound path remains off by default even when test acknowledgements are configured", async () => {
+  const { database, env } = await fixture({ ack: "on" });
+  const originalFetch = globalThis.fetch;
+  let sends = 0;
+  try {
+    globalThis.fetch = async () => {
+      sends++;
+      return new Response(JSON.stringify({ idMessage: "must-not-send" }), { status: 200 });
+    };
+    assert.equal((await fetchWorker(env, messageBody("inbound-outbound-default-off"))).status, 200);
+    await runScheduled(env);
+    assert.equal(database.prepare("SELECT COUNT(*) AS n FROM inbound_events WHERE provider_message_id='inbound-outbound-default-off'").get().n, 1);
     assert.equal(database.prepare("SELECT COUNT(*) AS n FROM outbound_messages").get().n, 0);
     assert.equal(sends, 0);
   } finally {
