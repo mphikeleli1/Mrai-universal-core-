@@ -198,7 +198,9 @@ test("emergency stop cannot reach deploy when exact D1 lookup fails", async () =
   });
   assert.notEqual(failedLookup.status, 0, "an unavailable D1 lookup must fail");
   const lookupStep = workflow.slice(workflow.lastIndexOf("      - name:", lookup), deploy);
-  const deployStep = workflow.slice(deploy - workflow.lastIndexOf("      - name:", deploy));
+  const deployStepStart = workflow.lastIndexOf("      - name:", deploy);
+  const deployStep = workflow.slice(deployStepStart, deploy);
+  assert.doesNotMatch(deployStep, /if: always|if: failure/);
   assert.match(lookupStep, /set -euo pipefail/);
   assert.match(lookupStep, /output="\$\(node scripts\/resolve-live-database\.js\)"/);
   assert.doesNotMatch(lookupStep, /\|\|/);
