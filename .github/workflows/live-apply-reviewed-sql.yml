@@ -41,6 +41,11 @@ jobs:
           [[ "$SQL_PATH" =~ ^sql/live-reviewed/[a-z0-9_-]+\.sql$ ]]
           test -f "$SQL_PATH"
           echo "Commit and SQL path checks: PASS"
+      - name: Verify isolated Cloudflare account inventory
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: node scripts/guard-live-account.js
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: 22
