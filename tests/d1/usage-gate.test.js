@@ -409,7 +409,8 @@ test("an expired lease is not swept while valid and becomes uncertain after expi
   await usage.sweep();
   row=await db.prepare("SELECT status FROM usage_reservations WHERE reservation_id=?").bind(result.reservationId).first();
   assert.equal(row.status,"UNCERTAIN");
-  assert.equal((await costWindow()).reserved_cost_micro_zar,3);
+  const windows=await db.prepare("SELECT kind,window_start,reserved_cost_micro_zar,actual_cost_micro_zar FROM platform_cost_windows ORDER BY kind,window_start").all();
+  assert.equal((await costWindow()).reserved_cost_micro_zar,3,JSON.stringify({clockValue,windows:windows.results}));
 });
 
 test("a new policy version does not change an already-created monthly period",async()=>{
