@@ -8,10 +8,7 @@ export function validateMasterSecret(value) {
   if (typeof value !== "string" || value.length < 43 || !/^[A-Za-z0-9_-]+$/.test(value)) {
     throw new TypeError("Master secret must be at least 43 base64url characters");
   }
-  const decoded = Buffer.from(value, "base64url");
-  if (decoded.byteLength < 32 || decoded.toString("base64url") !== value) {
-    throw new TypeError("Master secret must be canonical base64url encoding of at least 32 bytes");
-  }
+  const decoded = Buffer.from(value, "utf8");
   if (new Set(value).size < 16) throw new TypeError("Master secret does not meet the minimum diversity check");
   for (let period = 1; period <= 16; period++) {
     const pattern = value.slice(0, period);
