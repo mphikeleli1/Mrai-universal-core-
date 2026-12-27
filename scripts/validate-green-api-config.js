@@ -1,15 +1,12 @@
 const instanceId = process.env.GREEN_API_INSTANCE_ID;
 const apiToken = process.env.GREEN_API_API_TOKEN;
-const webhookToken = process.env.GREEN_API_WEBHOOK_TOKEN;
 const baseUrl = process.env.GREEN_API_BASE_URL;
 
 if (typeof instanceId !== "string" || !/^\d{6,20}$/.test(instanceId)) {
   throw new TypeError("Green API instance ID is missing or invalid");
 }
-for (const [name, value, minimum] of [["API token", apiToken, 20], ["webhook token", webhookToken, 32]]) {
-  if (typeof value !== "string" || value.length < minimum) {
-    throw new TypeError("Green API " + name + " is missing or invalid");
-  }
+if (typeof apiToken !== "string" || apiToken.length < 20 || apiToken.trim() !== apiToken) {
+  throw new TypeError("Green API API token is missing or invalid");
 }
 let parsed;
 try {
