@@ -7,6 +7,7 @@ import { delimiter,dirname,join,resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { createD1UsageGate } from "../../src/infrastructure/interpretation/d1-usage-gate.js";
 import { createD1InterpretationJobRepository } from "../../src/infrastructure/interpretation/job-repository.js";
+import { sha256Hex } from "../../src/core/security/canonical-json.js";
 
 function findWrangler() {
   for(const directory of (process.env.PATH??"").split(delimiter)) {
@@ -111,6 +112,29 @@ async function costWindow() {
   const day=new Date(Date.UTC(date.getUTCFullYear(),date.getUTCMonth(),date.getUTCDate())).toISOString();
   return db.prepare("SELECT reserved_cost_micro_zar,actual_cost_micro_zar FROM platform_cost_windows WHERE kind='day' AND window_start=?").bind(day).first();
 }
+
+test("migration seed configuration audit hashes match canonical table rows",async()=>{
+  const cases=[
+    {auditId:"migration-policy",table:"usage_policies",row:await db.prepare(
+      "SELECT policy_id,code FROM usage_policies WHERE policy_id='fair-use'").first()},
+    {auditId:"migration-policy-version",table:"usage_policy_versions",row:await db.prepare(
+      "SELECT policy_version_id,policy_id,effective_from,included_milli,period_utc_offset_minutes,created_at FROM usage_policy_versions WHERE policy_version_id='fair-use-v1'").first()},
+    {auditId:"migration-warning-80",table:"usage_policy_warnings",row:await db.prepare(
+      "SELECT policy_version_id,threshold_pct FROM usage_policy_warnings WHERE policy_version_id='fair-use-v1' AND threshold_pct=80").first()},
+    {auditId:"migration-warning-100",table:"usage_policy_warnings",row:await db.prepare(
+      "SELECT policy_version_id,threshold_pct FROM usage_policy_warnings WHERE policy_version_id='fair-use-v1' AND threshold_pct=100").first()},
+    {auditId:"migration-weight-text",table:"operation_weights",row:await db.prepare(
+      "SELECT op_type,weight_milli,effective_from FROM operation_weights WHERE op_type='interpretation_text'").first()},
+    {auditId:"migration-weight-local",table:"operation_weights",row:await db.prepare(
+      "SELECT op_type,weight_milli,effective_from FROM operation_weights WHERE op_type='local_result'").first()}
+  ];
+  for(const item of cases){
+    assert.ok(item.row,item.auditId+" seeded row exists");
+    const audit=await db.prepare("SELECT table_name,after_hash FROM config_audit WHERE audit_id=?").bind(item.auditId).first();
+    assert.equal(audit.table_name,item.table);
+    assert.equal(audit.after_hash,await sha256Hex({table:item.table,row:{...item.row}}),item.auditId+" canonical hash");
+  }
+});
 
 test("missing cost bounds or platform limits deny before any usage reservation",async()=>{
   await seedJob("missing-config-owner","missing-config-job");
