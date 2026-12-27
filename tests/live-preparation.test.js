@@ -169,6 +169,10 @@ test("Green API config accepts documented HTTPS hosts and rejects unsafe URLs", 
     encoding: "utf8", env: { ...base, GREEN_API_BASE_URL: "https://api.greenapi.com/" }
   });
   assert.equal(universal.status, 0, universal.stderr);
+  const alternateUniversal = spawnSync(process.execPath, ["scripts/validate-green-api-config.js"], {
+    encoding: "utf8", env: { ...base, GREEN_API_BASE_URL: "https://api.green-api.com/" }
+  });
+  assert.equal(alternateUniversal.status, 0, alternateUniversal.stderr);
   for (const unsafe of [
     "http://1234.api.green-api.com/",
     "https://user:pass@1234.api.green-api.com/",
