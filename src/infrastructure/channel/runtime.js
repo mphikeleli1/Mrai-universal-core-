@@ -13,6 +13,7 @@ import { createD1ChannelOutboxRepository } from "../d1/channel-outbox-repository
 import { createD1InterpretationJobRepository } from "../interpretation/job-repository.js";
 import { createInterpretationRunner } from "../interpretation/runner.js";
 import { createFakeInterpreter } from "../interpretation/fake-interpreter.js";
+import { createCloudflareAiInterpreter } from "../interpretation/cloudflare-ai-interpreter.js";
 import { createInterpretationSweeper } from "../interpretation/sweeper.js";
 import { selectUsageGate } from "../interpretation/usage-gates.js";
 import { createD1UsageGate } from "../interpretation/d1-usage-gate.js";
@@ -70,7 +71,11 @@ export function createChannelRuntime(env, { fetchImpl = fetch } = {}) {
   const taskRepository = createD1TaskRepository(env.DB,{now:()=>new Date(clock.now())});
   const capabilityRegistry = createCapabilityRegistry([]);
   const contextProvider = createD1IntakeContextProvider({db:env.DB,payloadSealer,capabilityRegistry});
-  const interpreterPort = createFakeInterpreter();
+  const realInterpreterConfigured = env.APP_ENV === "production" || env.APP_ENV === "preview" ||
+    env.AI_PRIMARY_MODEL !== undefined || env.AI_FALLBACK_MODEL !== undefined;
+  const interpreterPort = realInterpreterConfigured
+    ? createCloudflareAiInterpreter({ env, usageGate, enforcement: env.USAGE_ENFORCEMENT })
+    : createFakeInterpreter();
   const interpretationRunner = createInterpretationRunner({
     jobRepository:interpretationJobs,interpreterPort,usageGate,payloadSealer,
     activeSealKeyId,clock,idGenerator,contextProvider,capabilityRegistry,appEnv:env.APP_ENV,

@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "mrAI interpretation output v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["v","kind","language","summary","capability_id","clarification","confidence","flags"],
+  "properties": {
+    "v": {"const": 1},
+    "kind": {"type":"string","enum":["propose","clarify","informational","unsupported","refuse"]},
+    "language": {"type":"string","maxLength":12,"pattern":"^[^\\u0000-\\u001f\\u007f-\\u009f]*$"},
+    "summary": {"type":"string","maxLength":300,"pattern":"^[^\\u0000-\\u001f\\u007f-\\u009f]*$"},
+    "capability_id": {"anyOf":[{"type":"string","pattern":"^[a-z0-9][a-z0-9._-]{0,79}$"},{"type":"null"}]},
+    "clarification": {"anyOf":[{"type":"string","minLength":1,"maxLength":300,"pattern":"^[^\\s\\u0000-\\u001f\\u007f-\\u009f](?:.*[^\\s\\u0000-\\u001f\\u007f-\\u009f])?$"},{"type":"null"}]},
+    "confidence": {"type":"string","enum":["low","medium","high"]},
+    "flags": {"type":"array","maxItems":4,"uniqueItems":true,"items":{"type":"string","enum":["approval_attempt","sensitive_data","possible_injection","multi_intent","emergency"]}}
+  },
+  "allOf": [
+    {"if":{"properties":{"kind":{"const":"clarify"}},"required":["kind"]},"then":{"properties":{"clarification":{"type":"string","minLength":1,"maxLength":300}}},"else":{"properties":{"clarification":{"type":"null"}}}},
+    {"if":{"properties":{"kind":{"const":"propose"}},"required":["kind"]},"then":{"properties":{"capability_id":{"type":"string","pattern":"^[a-z0-9][a-z0-9._-]{0,79}$"}}}},
+    {"if":{"properties":{"kind":{"enum":["informational","unsupported","refuse"]}},"required":["kind"]},"then":{"properties":{"capability_id":{"type":"null"}}}}
+  ]
+}
