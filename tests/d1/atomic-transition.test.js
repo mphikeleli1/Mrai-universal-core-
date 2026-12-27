@@ -352,7 +352,9 @@ test("D1 rejects stale fencing, recovers expired leases with a new generation an
   assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM protected_payloads WHERE payload_id='stale-result-payload'").first()).n,0);
   assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM usage_commits WHERE reservation_id LIKE 'stale-res-%'").first()).n,0);
 
-  await db.prepare("UPDATE interpretation_jobs SET lease_expires_at='2026-12-25T09:59:59.000Z' WHERE job_id=?").bind(candidate.job_id).run();
+  await db.prepare("UPDATE interpretation_jobs SET lease_expires_at='2026-12-25T09:59:59.000Z',current_reservation_id=NULL WHERE job_id=?").bind(candidate.job_id).run();
+  // This test uses a fake gate with no persisted reservation row; real reservation
+  // recovery and uncertain-cost retention are covered by usage-gate.test.js.
   assert.equal(await jobs.recoverExpiredRunning({gate}),1);
   const recovered=await db.prepare("SELECT status,generation,current_reservation_id FROM interpretation_jobs WHERE job_id=?").bind(candidate.job_id).first();
   assert.equal(recovered.status,"PENDING");
@@ -494,7 +496,7 @@ test("D1 keeps a 60-second interpretation inside the minimum 120-second lease", 
   const jobs=createD1InterpretationJobRepository(db,{clock,idGenerator:ids});
   assert.equal(await jobs.createRecentJobs({limit:10}),1);
   const candidate=await jobs.findNextPending();
-  const claimed=await jobs.claim({jobId:candidate.job_id,generation:0,reservationId:"lease-reservation",fencingToken:"lease-fence"});
+  const claimed=await jobs.claim({jobId:candidate.job_id,generation:0,reservationId:null,fencingToken:"lease-fence"});
   assert.equal(Date.parse(claimed.lease_expires_at)-time,120000);
   const gate={prepareRelease(){return [];}};
   time+=60000; // Simulated maximum 60-second provider-call window.
