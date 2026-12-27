@@ -47,10 +47,29 @@ export function assertDedicatedAccountResources({ databases, workers, allowMissi
   return true;
 }
 
+export function validateCloudflareCredentials({ accountId, token }) {
+  const missing = [];
+  const malformed = [];
+
+  if (typeof accountId !== "string" || accountId.length === 0) missing.push("CLOUDFLARE_ACCOUNT_ID");
+  else if (!/^[a-f0-9]{32}$/i.test(accountId)) malformed.push("CLOUDFLARE_ACCOUNT_ID");
+
+  if (typeof token !== "string" || token.length === 0) missing.push("CLOUDFLARE_API_TOKEN");
+  else if (token.length < 20 || token.trim() !== token) malformed.push("CLOUDFLARE_API_TOKEN");
+
+  if (missing.length > 0 || malformed.length > 0) {
+    const details = [];
+    if (missing.length > 0) details.push("missing: " + missing.join(", "));
+    if (malformed.length > 0) details.push("malformed: " + malformed.join(", "));
+    throw new TypeError("Cloudflare credentials " + details.join("; ") + ". Refusing remote operation.");
+  }
+  return true;
+}
+
 export async function guardLiveAccount({ accountId, token, fetchImpl = fetch }) {
-  if (typeof accountId !== "string" || !/^[a-f0-9]{32}$/i.test(accountId) ||
-      typeof token !== "string" || token.length < 20 || typeof fetchImpl !== "function") {
-    throw new TypeError("Cloudflare account credentials are missing or invalid");
+  validateCloudflareCredentials({ accountId, token });
+  if (typeof fetchImpl !== "function") {
+    throw new TypeError("Cloudflare resource fetcher is invalid; refusing remote operation");
   }
   const [databases, workers] = await Promise.all([
     listAll({ accountId, token, path: "d1/database", fetchImpl }),
