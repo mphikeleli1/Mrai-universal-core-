@@ -17,7 +17,7 @@ try {
 } catch {
   throw new TypeError("Green API base URL is missing or invalid");
 }
-const documentedHost = parsed.hostname === "api.greenapi.com" ||
+const documentedHost = parsed.hostname === "api.greenapi.com" || parsed.hostname === "api.green-api.com" ||
   /^[a-z0-9-]+\.api\.green-api\.com$/i.test(parsed.hostname);
 if (parsed.protocol !== "https:" || parsed.username || parsed.password ||
     parsed.port || parsed.pathname !== "/" || parsed.search || parsed.hash || !documentedHost) {
