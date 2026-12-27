@@ -22,7 +22,13 @@ The repository is public. GitHub's current documentation says required reviewers
 4. Do not enable self-review prevention if B is both the workflow initiator and required reviewer; B must be able to approve their own explicitly initiated run. Do not allow administrator bypass if the setting is available.
 5. Only after protection is saved, add the environment secrets listed below.
 
-GitHub does not let a workflow file create or enforce its own environment protection rules. A missing or incorrectly configured environment is a setup blocker; do not add secrets until the gate is confirmed in repository Settings.
+GitHub does not let a workflow file create or enforce its own environment protection rules. A missing or incorrectly configured environment is a setup blocker; do not add secrets until the protection rule is visibly configured.
+
+## One unavoidable Cloudflare dashboard action
+
+Cloudflare's current Workers authorization rules do not allow an API token to create a brand-new Worker. Creating one requires Workers Admin at product scope, and Cloudflare says API tokens do not support that platform-level Developer Platform role. Therefore GitHub cannot create the first Worker with the narrow token.
+
+Before running the deploy workflow, B must create an empty Worker named `mrai-live-test` once in the Cloudflare dashboard, with no route or public `workers.dev` URL enabled. The workflow checks that this exact Worker already exists and fails closed if it does not. GitHub then handles deployments and secret installation. No other routine Cloudflare dashboard work is intended.
 
 ## GitHub environment secrets
 
@@ -42,20 +48,21 @@ The workflow derives 32-byte AES/HMAC keys with HKDF-SHA256. The salt is fixed t
 
 ## Cloudflare API token: minimum permissions and limits
 
-Use an account-owned token scoped to this Cloudflare account only. Do not use the existing all-access token.
+Do not use the existing all-access token.
 
 The workflows need:
-- **Account -> D1 -> Edit**: create the new D1 database and apply migrations/approved SQL.
-- **Workers Scripts Edit** for Worker script and secret changes.
-- **Workers Admin** at the Workers product/account scope to create a brand-new Worker. Cloudflare's Workers authorization docs say a new Worker cannot be created with per-Worker Editor access; Admin is required at product scope. Once the Worker exists, future tokens may be restricted to that individual Worker with Editor access.
+- **Account -> D1 -> Edit**: create the new D1 database, apply migrations/approved SQL, and run the small route/outbox safety queries.
+- **Account -> Workers Scripts -> Edit**: deploy code and install Worker secrets on an existing Worker. Cloudflare documents this as the Editor role at the Workers product scope: it can update/deploy existing Workers but cannot create or delete Workers.
 
-Cloudflare's current API-token permission reference lists **Workers Scripts Edit**, while its Workers authorization documentation separately describes the **Workers Admin** role. The exact mapping between the current API-token selector and the newer Workers Admin role is **not verified here**. This is the one permission detail that must be confirmed in Cloudflare's token UI/docs before creating the token. Do not substitute the old all-access token or guess if the dashboard does not offer the required permission. No Zone permissions, User permissions, KV, R2, Queues, Workers Routes, Workers AI, billing, or global account permissions are required by these workflows.
+Cloudflare's published API-token permission list exposes `Workers Scripts Edit` at account scope. It does not list a per-Worker token permission in that selector. The published Workers role docs describe individual-Worker Editor scope, but the current API-token docs do not confirm that this narrower scope can be selected for this token. **Treat per-Worker token scope as unverified.** If the token UI offers an individual-Worker Editor permission scoped only to `mrai-live-test`, use that. If it does not, an account-scoped `Workers Scripts Edit` token can modify every existing Worker in this Cloudflare account. Do not accept that broader scope without Claude's explicit security approval; a dedicated Cloudflare account for this project is the safer alternative.
 
-After the narrow token is created and confirmed working, revoke the existing all-access token. Do not revoke it before the replacement is safely stored and tested.
+No Zone permissions, User permissions, KV, R2, Queues, Workers Routes, Workers AI, billing, or global account permissions are required by these workflows.
+
+After a replacement token is safely stored and confirmed working, revoke the existing all-access token. Do not revoke it before then.
 
 ## Fixed targets and safeguards
 
-- Worker: `mrai-live-test`.
+- Worker: `mrai-live-test` (must be created manually once; GitHub only updates it).
 - D1 database: `mrai-live-test-db`.
 - Both targets are hard-coded and checked by scripts. The legacy databases `myai_v25_db` and `mrai-preview-db` are explicitly rejected.
 - The live config is generated in runner temporary storage; the repository's local Wrangler config and migrations 0001-0005 remain unchanged.
@@ -69,7 +76,7 @@ After the narrow token is created and confirmed working, revoke the existing all
 ## Workflow inventory
 
 - `live-create-database.yml`: dry-run defaults to true and performs local checks only. Remote creation/migrations require dry_run=false and the protected environment.
-- `live-deploy-worker.yml`: deploys only the fixed Worker against the fixed new D1, with all execution flags off, then installs the derived key maps through stdin.
+- `live-deploy-worker.yml`: deploys only the pre-created fixed Worker against the fixed new D1, with all execution flags off, then installs the derived key maps through stdin.
 - `live-apply-reviewed-sql.yml`: accepts only a path under `sql/live-reviewed/` and applies the file from the exact checked-out main SHA.
 - `live-provision-test-routes.yml`: dry-run defaults to true; remote route provisioning requires a separate manual run and protected environment approval.
 - `live-set-flags.yml`: manual-only, protected, exact-SHA workflow; all flags default off and outbound activation is blocked while pending sends exist.
