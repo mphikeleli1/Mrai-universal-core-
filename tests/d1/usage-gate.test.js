@@ -400,6 +400,9 @@ test("an expired lease is not swept while valid and becomes uncertain after expi
   await seedCostConfig();
   await seedJob("lease-owner","lease-job");
   const usage=gate(),result=await reserve("lease-owner","lease-job",usage);
+  assert.equal(result.allowed,true,JSON.stringify(result));
+  const reservedBeforeSweep=await costWindow();
+  assert.equal(reservedBeforeSweep.reserved_cost_micro_zar,3,"cost must be reserved before lease sweeping");
   await claim("lease-job",result.reservationId,"2026-12-26T21:02:00.000Z");
   clockValue="2026-12-26T21:01:01.000Z";
   await usage.sweep();
