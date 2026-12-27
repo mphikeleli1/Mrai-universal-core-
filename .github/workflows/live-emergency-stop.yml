@@ -1,0 +1,75 @@
+name: mrAI emergency stop - disable execution and public endpoint
+
+on:
+  workflow_dispatch:
+    inputs:
+      expected_commit_sha:
+        description: Exact main commit SHA being approved
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mrai-live-operations
+  cancel-in-progress: false
+
+jobs:
+  emergency-stop:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: mrai-live
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Verify exact approved main commit
+        env:
+          EXPECTED_SHA: ${{ inputs.expected_commit_sha }}
+        run: |
+          set -euo pipefail
+          actual="$(git rev-parse HEAD)"
+          [[ "$EXPECTED_SHA" =~ ^[0-9a-f]{40}$ && "$EXPECTED_SHA" == "$actual" ]]
+          echo "Commit check: PASS"
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22
+      - name: Install pinned Wrangler
+        run: npm ci
+      - name: Resolve exact approved D1 database before preparing any deployment
+        id: database
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          MRAI_LIVE_D1_DATABASE_NAME: mrai-live-test-db
+        run: |
+          set -euo pipefail
+          output="$(node scripts/resolve-live-database.js)"
+          printf '%s\\n' "$output" | sed '/^database_id=/!d' >> "$GITHUB_OUTPUT"
+      - name: Mask resolved D1 identifier
+        env:
+          MRAI_LIVE_D1_DATABASE_ID: ${{ steps.database.outputs.database_id }}
+        run: echo "::add-mask::$MRAI_LIVE_D1_DATABASE_ID"
+      - name: Prepare complete fail-closed configuration
+        env:
+          MRAI_LIVE_D1_DATABASE_ID: ${{ steps.database.outputs.database_id }}
+          MRAI_LIVE_D1_DATABASE_NAME: mrai-live-test-db
+          MRAI_LIVE_WORKER_NAME: mrai-live-test
+          MRAI_WRANGLER_CONFIG: ${{ runner.temp }}/wrangler-emergency-stop.json
+          INTERPRETER_ENABLED: "off"
+          CORE_REPLIES: "off"
+          CHANNEL_TEST_ACK: "off"
+          OUTBOUND_ENABLED: "off"
+          PUBLIC_ENDPOINT: "off"
+        run: node scripts/prepare-live-config.js
+      - name: Deploy complete emergency-stop configuration
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          MRAI_LIVE_WRANGLER_CONFIG: ${{ runner.temp }}/wrangler-emergency-stop.json
+        run: |
+          set -euo pipefail
+          npx wrangler deploy --config "$MRAI_LIVE_WRANGLER_CONFIG"
