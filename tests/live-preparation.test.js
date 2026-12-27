@@ -184,3 +184,22 @@ test("Green API config accepts documented HTTPS hosts and rejects unsafe URLs", 
     assert.notEqual(invalid.status, 0, unsafe);
   }
 });
+
+
+test("emergency stop cannot reach deploy when exact D1 lookup fails", async () => {
+  const workflow = await readFile(new URL("../.github/workflows/live-emergency-stop.yml", import.meta.url), "utf8");
+  const lookup = workflow.indexOf("node scripts/resolve-live-database.js");
+  const deploy = workflow.indexOf("npx wrangler deploy --config");
+  assert.ok(lookup >= 0, "emergency stop must resolve the approved D1 database");
+  assert.ok(deploy > lookup, "deployment must be strictly after database resolution");
+  const lookupStep = workflow.slice(workflow.lastIndexOf("      - name:", lookup), deploy);
+  assert.match(lookupStep, /set -euo pipefail/);
+  assert.match(lookupStep, /output="\$\(node scripts\/resolve-live-database\.js\)"/);
+  assert.doesNotMatch(lookupStep, /\|\|/);
+  assert.doesNotMatch(workflow, /--var|fallback|wrangler deploy.*database_id/);
+  assert.match(workflow, /OUTBOUND_ENABLED: "off"/);
+  assert.match(workflow, /PUBLIC_ENDPOINT: "off"/);
+  assert.match(workflow, /INTERPRETER_ENABLED: "off"/);
+  assert.match(workflow, /CORE_REPLIES: "off"/);
+  assert.match(workflow, /CHANNEL_TEST_ACK: "off"/);
+});
