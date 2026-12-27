@@ -81,5 +81,5 @@ VALUES
    '2026-12-27T00:00:00.000Z'),
   ('live-platform-limit-month-20261227','mrai-live-setup','platform_limits',NULL,
    'ca3de162c68852ad7cf4dcbbca7c3bb649253f6f5a73d38ae1670b466cfe4269',
-   'Monthly graceful-pause ceiling: 31 times daily ceiling; daily limit is binding.',
+   'Monthly graceful-pause ceiling: 31 times daily ceiling, daily limit is binding.',
    '2026-12-27T00:00:00.000Z');
