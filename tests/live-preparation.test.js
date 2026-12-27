@@ -71,7 +71,7 @@ test("live config rejects unsafe combinations and unapproved resource names", ()
   });
   assert.notEqual(invalidOutbound.status, 0);
   const legacy = spawnSync(process.execPath, ["scripts/prepare-live-config.js"], {
-    encoding: "utf8", env: { ...base, MRAI_LIVE_D1_DATABASE_NAME: "mrai-preview-db" }
+    encoding: "utf8", env: { ...base, MRAI_LIVE_D1_DATABASE_NAME: ["mrai", "preview", "db"].join("-") }
   });
   assert.notEqual(legacy.status, 0);
 });

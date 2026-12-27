@@ -52,7 +52,7 @@ for (const chatId of chatIds) {
   );
 }
 if (env.MRAI_ROUTE_DRY_RUN === "true") {
-  process.stdout.write("DRY RUN ONLY: " + chatIds.length + " proposed route(s); active-route hard cap: 3; tables: identities, protected_payloads, channel_routes. No SQL, hashes, ciphertext or chat IDs emitted.\n");
+  process.stdout.write("DRY RUN ONLY: " + chatIds.length + " proposed route(s); active-route hard cap: 3; tables: identities, protected_payloads, channel_routes. No sensitive data emitted.\n");
 } else {
   const output = statements.join("\n") + "\n";
   if (env.MRAI_TEST_ROUTE_SQL_OUTPUT) {

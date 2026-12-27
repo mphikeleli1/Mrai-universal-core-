@@ -22,7 +22,7 @@ function readRouteChatId(plaintext, ownerUserId, payload) {
     throw new TypeError("Route address ownership or purpose mismatch");
   }
   const value = parseClosedPayload(plaintext, ["v", "chatId"], "route address");
-  if (value.v !== 1 || typeof value.chatId !== "string" || !/^\\d{8,15}@c\\.us$/.test(value.chatId)) {
+  if (value.v !== 1 || typeof value.chatId !== "string" || !/^\d{8,15}@c\.us$/.test(value.chatId)) {
     throw new TypeError("Invalid route address");
   }
   return value.chatId;
@@ -44,6 +44,7 @@ export function createChannelOutboxDrainer({
       throw new TypeError("Incomplete " + name);
     }
   }
+
   const outboundEnabled = enabled === "on";
 
   return async function drain(limit = 10) {

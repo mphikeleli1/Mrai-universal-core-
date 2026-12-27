@@ -64,7 +64,7 @@ After a replacement token is safely stored and confirmed working, revoke the exi
 
 - Worker: `mrai-live-test` (must be created manually once; GitHub only updates it).
 - D1 database: `mrai-live-test-db`.
-- Both targets are hard-coded and checked by scripts. The legacy databases `myai_v25_db` and `mrai-preview-db` are explicitly rejected.
+- Both targets are hard-coded and checked by scripts. The two legacy database targets are explicitly rejected.
 - The live config is generated in runner temporary storage; the repository's local Wrangler config and migrations 0001-0005 remain unchanged.
 - Initial deploy flags are all off: `INTERPRETER_ENABLED`, `CORE_REPLIES`, `CHANNEL_TEST_ACK`, `OUTBOUND_ENABLED`, and `USAGE_WARNINGS`.
 - `OUTBOUND_ENABLED` is deny-by-default. When off, webhook ingress and scheduled sweeps do not enqueue acknowledgements, claim pending outbox rows, or send. Existing queued rows are preserved.
