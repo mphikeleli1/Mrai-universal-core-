@@ -63,9 +63,9 @@ async function seedJob(owner,jobId) {
 }
 async function seedCostConfig({limits=true,bounds=true,effectiveFrom="2026-12-26T00:00:00.000Z"}={}) {
   clockValue="2026-12-26T21:00:00.000Z";
-  // This suite shares one local D1 database. Retire prior test reservations before
-  // zeroing global cost windows so the sweeper cannot release old fixtures against
-  // the next test's freshly seeded counters.
+  // This suite shares one local D1 database. Retire prior running jobs and held
+  // reservations before zeroing global counters so recovery/sweeping cannot process
+  // old fixtures against the next test's freshly seeded state.
   await db.batch([
     db.prepare("UPDATE interpretation_jobs SET status='PENDING',lease_expires_at=NULL,fencing_token=NULL,current_reservation_id=NULL WHERE status='RUNNING'"),
     db.prepare("UPDATE usage_reservations SET status='RELEASED',updated_at=? WHERE status='HELD'").bind(clockValue),
@@ -426,7 +426,7 @@ test("an expired lease is not swept while valid and becomes uncertain after expi
   assert.equal((await costWindow()).reserved_cost_micro_zar,3,JSON.stringify({clockValue,windows:windows.results}));
 });
 
-test("expired-job recovery hydrates the reservation and preserves uncertain provider cost",async()=>{
+test("expired-job recovery preserves uncertain provider cost through UsageGate SQL window lookup",async()=>{
   await seedCostConfig();
   await seedJob("recovery-owner","recovery-job");
   const usage=gate(),result=await reserve("recovery-owner","recovery-job",usage);
