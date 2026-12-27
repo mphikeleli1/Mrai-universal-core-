@@ -31,6 +31,13 @@ jobs:
         with:
           ref: main
           persist-credentials: false
+      - name: Verify required environment secrets are present
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          MRAI_MASTER_SECRET_V1: ${{ secrets.MRAI_MASTER_SECRET_V1 }}
+          MRAI_TEST_CHAT_ID_1: ${{ secrets.MRAI_TEST_CHAT_ID_1 }}
+        run: node scripts/check-required-secrets.js CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID MRAI_MASTER_SECRET_V1 MRAI_TEST_CHAT_ID_1
       - name: Verify exact approved main commit
         env:
           EXPECTED_SHA: ${{ inputs.expected_commit_sha }}

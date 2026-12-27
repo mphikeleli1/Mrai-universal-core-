@@ -30,6 +30,11 @@ jobs:
         with:
           ref: main
           persist-credentials: false
+      - name: Verify required environment secrets are present
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: node scripts/check-required-secrets.js CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID
       - name: Verify exact approved main commit
         env:
           EXPECTED_SHA: ${{ inputs.expected_commit_sha }}
