@@ -28,7 +28,7 @@ GitHub does not let a workflow file create or enforce its own environment protec
 
 Cloudflare's current Workers authorization rules do not allow an API token to create a brand-new Worker. Creating one requires Workers Admin at product scope, and Cloudflare says API tokens do not support that platform-level Developer Platform role. Therefore GitHub cannot create the first Worker with the narrow token.
 
-Before running the deploy workflow, B must create a dedicated Cloudflare account for the new mrAI core, then create an empty Worker named `mrai-live-test` in that account, with no route or public `workers.dev` URL enabled. The account must contain no legacy mrAI databases or production Workers. The workflow checks that this exact Worker already exists and fails closed if it does not. GitHub then handles deployments and secret installation. This extra account is the isolation boundary required by the documented token scopes.
+Before running the deploy workflow, B must create a dedicated Cloudflare account for the new mrAI core, then create an empty Worker named `mrai-live-test` in that account. Dashboard-created Workers may have `workers.dev` enabled by default: B must explicitly turn that URL off immediately after creating the placeholder and verify it is off. Do not add a route. The account must contain no legacy mrAI databases or production Workers. The workflow checks that this exact Worker already exists and fails closed if it does not. GitHub then handles deployments and secret installation. This extra account is the isolation boundary required by the documented token scopes.
 
 ## GitHub environment secrets
 
@@ -38,6 +38,7 @@ Add these only to the `mrai-live` environment, never repository-wide secrets:
 - `CLOUDFLARE_ACCOUNT_ID`: Cloudflare account ID.
 - `MRAI_MASTER_SECRET_V1`: one high-entropy, random base64url secret of at least 43 characters (at least 32 random bytes).
 - `MRAI_TEST_CHAT_ID_1`: B's own authorised WhatsApp individual chat ID, entered only in GitHub Environment secrets. Add `_2` and `_3` only after separate approval.
+- `GREEN_API_INSTANCE_ID`, `GREEN_API_API_TOKEN`, `GREEN_API_WEBHOOK_TOKEN`, and `GREEN_API_BASE_URL`: Green API instance settings, stored only as `mrai-live` environment secrets and installed on the Worker using Wrangler stdin. Do not add these until the Green API validation change is merged. Copy the base URL from the selected instance in the Green API console; validation accepts the documented universal HTTPS host `https://api.greenapi.com` or an instance host under `*.api.green-api.com`, and rejects credentials, ports, paths, queries, fragments, and non-HTTPS URLs.
 - Future rotation may add `MRAI_MASTER_SECRET_V2` and later versioned secrets. Keep older versions while data encrypted with them still exists.
 
 Generate the master secret with the phone password manager's random password generator, using only base64url-safe characters. Reject repeated-character or patterned output. Never paste it into ChatGPT, Claude, GitHub files, workflow inputs, or logs. Keep a backup in the password manager. **If this master secret is lost, mrAI cannot decrypt data sealed with keys derived from it.** Losing it can make sealed user data permanently inaccessible.
@@ -64,13 +65,13 @@ After a replacement token is safely stored and confirmed working, revoke the exi
 
 - Worker: `mrai-live-test` (must be created manually once; GitHub only updates it).
 - D1 database: `mrai-live-test-db`.
-- Both targets are hard-coded and checked by scripts. The two legacy database targets are explicitly rejected.
+- Both targets are hard-coded and checked by scripts. Every remote workflow first lists all D1 databases and Workers in the selected Cloudflare account and refuses to continue unless the account contains exactly the single approved D1 database and the single approved Worker. This catches a wrong account ID or token before any remote change. The two legacy database targets are explicitly rejected.
 - The live config is generated in runner temporary storage; the repository's local Wrangler config and migrations 0001-0005 remain unchanged.
-- Initial deploy flags are all off: `INTERPRETER_ENABLED`, `CORE_REPLIES`, `CHANNEL_TEST_ACK`, `OUTBOUND_ENABLED`, and `USAGE_WARNINGS`.
+- Initial deploy flags are all off: `INTERPRETER_ENABLED`, `CORE_REPLIES`, `CHANNEL_TEST_ACK`, `OUTBOUND_ENABLED`, `USAGE_WARNINGS`, and the public `workers.dev` endpoint. The flag workflow exposes a separate `public_endpoint` choice, default off; enable it only at the authenticated webhook setup step. `preview_urls` remain off.
 - `OUTBOUND_ENABLED` is deny-by-default. When off, webhook ingress and scheduled sweeps do not enqueue acknowledgements, claim pending outbox rows, or send. Existing queued rows are preserved.
 - The route provisioner derives keys in memory, reads chat IDs only from environment secrets, caps routes at three using conditional SQL, writes generated SQL only to runner temporary storage, applies it directly to D1, and deletes the temporary file. Dry-run output is limited to route counts and table names.
 - D1 manages transactions itself; generated SQL contains no `BEGIN`, `COMMIT`, or other transaction-control statements. The multi-statement D1 request is submitted as a batch.
-- The flag workflow defaults every flag to off. It refuses unsafe combinations, and refuses to turn outbound on unless the pending outbox count is verified as zero.
+- The flag workflow defaults every execution flag and the public endpoint to off. It refuses unsafe combinations, and refuses to turn outbound on unless the pending outbox count is verified as zero. Green API settings are validated against the documented HTTPS host patterns and installed as Worker secrets via stdin in both deploy and flag workflows.
 - The abort path must first turn `OUTBOUND_ENABLED` off and stop any flag workflow, then disable `INTERPRETER_ENABLED`, `CORE_REPLIES`, and `CHANNEL_TEST_ACK`, clear the Green API webhook, and verify no pending outbound send is being drained. Disabling only the interpreter/reply flags is not an outbound kill switch.
 
 ## Workflow inventory
