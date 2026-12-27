@@ -17,6 +17,7 @@ test("isolated Worker deployment requires only the three Green API connection se
   assert.match(deploy, /randomBytes\(36\)\.toString\("base64url"\)/);
   assert.match(deploy, /test "\$\{#token\}" -eq 48/);
   assert.match(deploy, /::add-mask::/);
+  assert.ok(deploy.includes("printf '::add-mask::%s\\n' \"$token\""), "mask command must use a real newline escape");
   assert.match(deploy, /npx wrangler secret list --format json --config/);
   assert.match(deploy, /secrets\.some\(\(entry\) => entry\.name === "GREEN_API_WEBHOOK_TOKEN"\)/);
   assert.match(deploy, /if \[ "\$token_status" = "present" \]; then[\s\S]*?preserving it\./);
