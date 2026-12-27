@@ -20,12 +20,15 @@ const interpreterEnabled = flag("INTERPRETER_ENABLED");
 const coreReplies = flag("CORE_REPLIES");
 const channelTestAck = flag("CHANNEL_TEST_ACK");
 const outboundEnabled = flag("OUTBOUND_ENABLED");
+const publicEndpoint = flag("PUBLIC_ENDPOINT");
 if (coreReplies === "on" && interpreterEnabled !== "on") throw new TypeError("Core replies require the interpreter gate");
 if (coreReplies === "on" && channelTestAck === "on") throw new TypeError("Core replies and test acknowledgements are mutually exclusive");
 if (outboundEnabled === "on" && coreReplies !== "on" && channelTestAck !== "on") {
   throw new TypeError("Outbound requires an explicitly enabled reply or test-ack path");
 }
 source.name = workerName;
+source.workers_dev = publicEndpoint === "on";
+source.preview_urls = false;
 source.main = resolve(root, "src/worker.js");
 source.d1_databases = source.d1_databases.map(binding => {
   if (binding.binding !== "DB") throw new TypeError("Unexpected D1 binding");
