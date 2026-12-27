@@ -27,7 +27,7 @@ for (const name of requiredNames) {
 }
 
 if (missing.length > 0 || malformed.length > 0) {
-  process.stderr.write("Confirm the GitHub environment name is exactly mrai-live.\n");
+  process.stderr.write("Confirm the environment name is exactly mrai-live.\n");
   if (missing.length > 0) process.stderr.write("Missing secrets: " + missing.join(", ") + "\n");
   if (malformed.length > 0) process.stderr.write("Malformed secrets: " + malformed.join(", ") + "\n");
   process.exitCode = 1;
