@@ -4,7 +4,8 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
-import { deriveMasterKeyMaps } from "../src/infrastructure/crypto/master-key-derivation.js";
+import { deriveMasterKeyMaps, validateMasterSecret } from "../src/infrastructure/crypto/master-key-derivation.js";
+import { assertDedicatedAccountResources, guardLiveAccount } from "../scripts/guard-live-account.js";
 
 function key(seed) {
   const bytes = Uint8Array.from({ length: 32 }, (_, i) => (seed + i) & 255);
@@ -74,4 +75,49 @@ test("live config rejects unsafe combinations and unapproved resource names", ()
     encoding: "utf8", env: { ...base, MRAI_LIVE_D1_DATABASE_NAME: ["mrai", "preview", "db"].join("-") }
   });
   assert.notEqual(legacy.status, 0);
+});
+
+test("master secret accepts password-manager base64url characters without canonical base64 decoding", () => {
+  const canonical = key(9);
+  const replacement = canonical.endsWith("A") ? "B" : "A";
+  const passwordManagerValue = canonical.slice(0, -1) + replacement;
+  assert.equal(passwordManagerValue.length, 43);
+  assert.doesNotThrow(() => validateMasterSecret(passwordManagerValue));
+  assert.throws(() => validateMasterSecret("A".repeat(50)));
+});
+
+test("dedicated account tripwire accepts only the single approved Worker and D1", () => {
+  assert.equal(assertDedicatedAccountResources({
+    databases: [{ name: "mrai-live-test-db" }],
+    workers: [{ id: "mrai-live-test" }]
+  }), true);
+  assert.throws(() => assertDedicatedAccountResources({
+    databases: [{ name: "mrai-live-test-db" }, { name: ["myai", "v25", "db"].join("_") }],
+    workers: [{ id: "mrai-live-test" }]
+  }), /unexpected D1/);
+  assert.throws(() => assertDedicatedAccountResources({
+    databases: [{ name: "mrai-live-test-db" }],
+    workers: [{ id: "mrai-live-test" }, { id: "old-worker" }]
+  }), /unexpected Worker/);
+});
+
+test("dedicated account tripwire queries both Cloudflare resource inventories", async () => {
+  const requested = [];
+  const fetchImpl = async url => {
+    requested.push(new URL(url).pathname);
+    const isDatabase = new URL(url).pathname.endsWith("/d1/database");
+    return new Response(JSON.stringify({
+      success: true,
+      result: isDatabase ? [{ name: "mrai-live-test-db" }] : [{ id: "mrai-live-test" }],
+      result_info: { total_pages: 1 }
+    }), { status: 200, headers: { "content-type": "application/json" } });
+  };
+  await guardLiveAccount({
+    accountId: "a".repeat(32),
+    token: "t".repeat(32),
+    fetchImpl
+  });
+  assert.equal(requested.length, 2);
+  assert.ok(requested.some(path => path.endsWith("/d1/database")));
+  assert.ok(requested.some(path => path.endsWith("/workers/scripts")));
 });
