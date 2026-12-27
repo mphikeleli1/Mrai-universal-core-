@@ -52,6 +52,18 @@ test("required secret check rejects malformed Cloudflare credentials without exp
   assert.doesNotMatch(result.stdout + result.stderr, new RegExp(shortToken));
 });
 
+
+test("required secret check refuses the legacy Zweepee Cloudflare account ID", () => {
+  const result = runCheck(
+    ["CLOUDFLARE_ACCOUNT_ID"],
+    { CLOUDFLARE_ACCOUNT_ID: "afaaee91a3dc92ff6240c7f3a6643308" }
+  );
+  assert.equal(result.status, 1);
+  assert.match(result.stdout, /CLOUDFLARE_ACCOUNT_ID: REFUSED/);
+  assert.match(result.stderr, /Refused legacy account: CLOUDFLARE_ACCOUNT_ID/);
+  assert.doesNotMatch(result.stdout + result.stderr, /afaaee91a3dc92ff6240c7f3a6643308/);
+});
+
 test("required secret check rejects invalid secret-name arguments", () => {
   const result = runCheck(["CLOUDFLARE_API_TOKEN;echo-bad"], {});
   assert.equal(result.status, 2);
