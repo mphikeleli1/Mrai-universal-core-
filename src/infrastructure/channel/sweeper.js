@@ -1,6 +1,6 @@
 export function createChannelSweeper({
   outboxRepository, inboundRepository, acknowledgementService, drain, clock, idGenerator,
-  acknowledgementEnabled, interpretationSweeper, intakeSweeper
+  acknowledgementEnabled, interpretationSweeper, intakeSweeper, usageGate
 }) {
   for (const [name, target, methods] of [
     ["outboxRepository", outboxRepository, ["markExpiredSendingUnknown"]],
@@ -39,6 +39,9 @@ export function createChannelSweeper({
       const intake = intakeSweeper
         ? await intakeSweeper.run()
         : Object.freeze({handled:0,expired:0,disabled:true});
+      const usage = typeof usageGate?.sweep==="function"
+        ? await usageGate.sweep()
+        : Object.freeze({expired:0,reconciled:0,settled:0,warnings:0});
       const drained = await drain(10);
       return Object.freeze({
         expired,
@@ -46,7 +49,8 @@ export function createChannelSweeper({
         drained: drained.processed,
         acknowledgements: acknowledgements.enqueued,
         interpretations,
-        intake
+        intake,
+        usage
       });
     }
   });

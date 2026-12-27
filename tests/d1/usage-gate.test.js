@@ -1,0 +1,614 @@
+import { test,before,after } from "node:test";
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { createRequire } from "node:module";
+import { existsSync,mkdirSync,mkdtempSync,realpathSync,rmSync } from "node:fs";
+import { delimiter,dirname,join,resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+import { createD1UsageGate } from "../../src/infrastructure/interpretation/d1-usage-gate.js";
+import { createD1InterpretationJobRepository } from "../../src/infrastructure/interpretation/job-repository.js";
+import { sha256Hex } from "../../src/core/security/canonical-json.js";
+
+function findWrangler() {
+  for(const directory of (process.env.PATH??"").split(delimiter)) {
+    const executable=join(directory,process.platform==="win32"?"wrangler.cmd":"wrangler");
+    if(!existsSync(executable)) continue;
+    try {
+      const real=realpathSync(executable),root=dirname(dirname(real));
+      return createRequire(join(root,"package.json")).resolve("wrangler");
+    } catch {}
+  }
+  throw new Error("Wrangler was not found. Run this file through npm run test:d1.");
+}
+const wrangler=await import(pathToFileURL(findWrangler()).href);
+const root=resolve(new URL("../..",import.meta.url).pathname);
+const localDir=join(root,".local");
+mkdirSync(localDir,{recursive:true});
+const persistPath=mkdtempSync(join(localDir,"d1-usage-"));
+const configPath=join(root,"wrangler.jsonc");
+let proxy,db,clockValue="2026-12-26T21:00:00.000Z";
+let id=0,auditSeq=0;
+const ids={next:()=> "usage-test-"+(++id)};
+const clock={now:()=>clockValue};
+const now=()=>clockValue;
+const auditHash="a".repeat(64);
+
+before(async()=>{
+  execFileSync("wrangler",["d1","migrations","apply","mrai-core-local-tests","--local","--config",configPath,"--persist-to",persistPath],
+    {cwd:root,stdio:"inherit",env:{...process.env,CLOUDFLARE_SEND_METRICS:"false"}});
+  proxy=await wrangler.getPlatformProxy({configPath,persist:{path:join(persistPath,"v3")},remoteBindings:false});
+  db=proxy.env.DB;
+});
+after(async()=>{
+  await proxy?.dispose?.();
+  rmSync(persistPath,{recursive:true,force:true});
+});
+
+async function seedOwner(owner) {
+  await db.prepare("INSERT OR IGNORE INTO identities(user_id,lookup_hash,lookup_key_id,status,created_at,updated_at) VALUES(?,?,?,'active',?,?)")
+    .bind(owner,"lookup-"+owner,"key-1",now(),now()).run();
+  await db.prepare("INSERT OR IGNORE INTO conversations(conversation_id,owner_user_id,channel,status,created_at,updated_at) VALUES(?,?,'whatsapp','active',?,?)")
+    .bind("conversation-"+owner,owner,now(),now()).run();
+}
+async function seedJob(owner,jobId) {
+  await seedOwner(owner);
+  const eventId="event-"+jobId;
+  await db.prepare(`INSERT INTO inbound_events
+    (event_id,channel,provider_message_id,provider_event_type,provider_status,owner_user_id,conversation_id,
+     payload_id,provider_timestamp,received_at,processing_status)
+    VALUES(?,'whatsapp',?,'incomingMessageReceived',NULL,?,?,NULL,?,?, 'RECEIVED_PENDING_INTERPRETATION')`)
+    .bind(eventId,"provider-"+jobId,owner,"conversation-"+owner,1798405200,now()).run();
+  await db.prepare(`INSERT INTO interpretation_jobs
+    (job_id,inbound_event_id,owner_user_id,status,created_at,updated_at)
+    VALUES(?,?,?,'PENDING',?,?)`).bind(jobId,eventId,owner,now(),now()).run();
+}
+async function seedCostConfig({limits=true,bounds=true,effectiveFrom="2026-12-26T00:00:00.000Z"}={}) {
+  clockValue="2026-12-26T21:00:00.000Z";
+  // This suite shares one local D1 database. Retire prior running jobs and held
+  // reservations before zeroing global counters so recovery/sweeping cannot process
+  // old fixtures against the next test's freshly seeded state.
+  await db.batch([
+    db.prepare("UPDATE interpretation_jobs SET status='PENDING',lease_expires_at=NULL,fencing_token=NULL,current_reservation_id=NULL WHERE status='RUNNING'"),
+    db.prepare("UPDATE usage_reservations SET status='RELEASED',updated_at=? WHERE status='HELD'").bind(clockValue),
+    db.prepare("UPDATE usage_reservation_allocations SET status='RELEASED' WHERE status='HELD'"),
+    db.prepare("UPDATE usage_periods SET reserved_milli=0"),
+    db.prepare("UPDATE platform_cost_windows SET reserved_cost_micro_zar=0,actual_cost_micro_zar=0")
+  ]);
+  if(bounds) {
+    const roles=["primary","primary_retry","fallback"];
+    for(const role of roles) await db.prepare(`INSERT OR IGNORE INTO operation_cost_bounds
+      (op_type,model_role,max_input_tokens,max_output_tokens,input_price_micro_zar_per_mtok,
+       output_price_micro_zar_per_mtok,worst_case_cost_micro_zar,currency,effective_from)
+      VALUES('interpretation_text',?,21008,400,1,1,1,'ZAR',?)`)
+      .bind(role,effectiveFrom).run();
+  }
+  if(limits) await db.batch([
+    db.prepare("INSERT OR IGNORE INTO platform_limits(kind,limit_cost_micro_zar,currency,effective_from) VALUES('day',1000000,'ZAR',?)").bind(effectiveFrom),
+    db.prepare("INSERT OR IGNORE INTO platform_limits(kind,limit_cost_micro_zar,currency,effective_from) VALUES('month',5000000,'ZAR',?)").bind(effectiveFrom)
+  ]);
+  await db.prepare(`INSERT INTO config_audit(audit_id,actor,table_name,before_hash,after_hash,reason,effective_at)
+    VALUES('usage-test-config-'||?,'test','test_config',NULL,?,'D1 usage gate fixture','2026-12-26T00:00:00.000Z')`)
+    .bind(String(++auditSeq),auditHash).run();
+}
+function gate() { return createD1UsageGate({db,clock,idGenerator:ids}); }
+async function reserve(owner,jobId,usageGate=gate()) {
+  return usageGate.reserve({jobId,generation:0,ownerUserId:owner,idempotencyKey:"interp:"+jobId+":0"});
+}
+async function claim(jobId,reservationId,lease="2026-12-26T21:02:00.000Z") {
+  await db.prepare(`UPDATE interpretation_jobs SET status='RUNNING',lease_expires_at=?,
+    fencing_token=?,current_reservation_id=?,updated_at=? WHERE job_id=? AND status='PENDING'`)
+    .bind(lease,"fence-"+jobId,reservationId,now(),jobId).run();
+}
+async function finish(jobId) {
+  await db.prepare(`UPDATE interpretation_jobs SET status='DONE',lease_expires_at=NULL,
+    fencing_token=NULL,updated_at=? WHERE job_id=? AND status='RUNNING'`).bind(now(),jobId).run();
+}
+async function snapshot(owner) {
+  return db.prepare("SELECT included_milli,used_milli,reserved_milli FROM usage_periods WHERE user_id=?")
+    .bind(owner).first();
+}
+async function costWindow() {
+  const date=new Date(clockValue);
+  const day=new Date(Date.UTC(date.getUTCFullYear(),date.getUTCMonth(),date.getUTCDate())).toISOString();
+  return db.prepare("SELECT reserved_cost_micro_zar,actual_cost_micro_zar FROM platform_cost_windows WHERE kind='day' AND window_start=?").bind(day).first();
+}
+
+test("migration seed configuration audit hashes match canonical table rows",async()=>{
+  const cases=[
+    {auditId:"migration-policy",table:"usage_policies",row:await db.prepare(
+      "SELECT policy_id,code FROM usage_policies WHERE policy_id='fair-use'").first()},
+    {auditId:"migration-policy-version",table:"usage_policy_versions",row:await db.prepare(
+      "SELECT policy_version_id,policy_id,effective_from,included_milli,period_utc_offset_minutes,created_at FROM usage_policy_versions WHERE policy_version_id='fair-use-v1'").first()},
+    {auditId:"migration-warning-80",table:"usage_policy_warnings",row:await db.prepare(
+      "SELECT policy_version_id,threshold_pct FROM usage_policy_warnings WHERE policy_version_id='fair-use-v1' AND threshold_pct=80").first()},
+    {auditId:"migration-warning-100",table:"usage_policy_warnings",row:await db.prepare(
+      "SELECT policy_version_id,threshold_pct FROM usage_policy_warnings WHERE policy_version_id='fair-use-v1' AND threshold_pct=100").first()},
+    {auditId:"migration-weight-text",table:"operation_weights",row:await db.prepare(
+      "SELECT op_type,weight_milli,effective_from FROM operation_weights WHERE op_type='interpretation_text'").first()},
+    {auditId:"migration-weight-local",table:"operation_weights",row:await db.prepare(
+      "SELECT op_type,weight_milli,effective_from FROM operation_weights WHERE op_type='local_result'").first()}
+  ];
+  for(const item of cases){
+    assert.ok(item.row,item.auditId+" seeded row exists");
+    const audit=await db.prepare("SELECT table_name,after_hash FROM config_audit WHERE audit_id=?").bind(item.auditId).first();
+    assert.equal(audit.table_name,item.table);
+    assert.equal(audit.after_hash,await sha256Hex({table:item.table,row:{...item.row}}),item.auditId+" canonical hash");
+  }
+});
+
+test("missing cost bounds or platform limits deny before any usage reservation",async()=>{
+  await seedJob("missing-config-owner","missing-config-job");
+  const result=await reserve("missing-config-owner","missing-config-job");
+  assert.equal(result.allowed,false);
+  assert.equal(result.reason,"COST_BOUND_UNAVAILABLE");
+  assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM usage_reservations").first()).n,0);
+  for(const role of ["primary","primary_retry"]) await db.prepare(`INSERT INTO operation_cost_bounds
+    (op_type,model_role,max_input_tokens,max_output_tokens,input_price_micro_zar_per_mtok,
+     output_price_micro_zar_per_mtok,worst_case_cost_micro_zar,currency,effective_from)
+    VALUES('interpretation_text',?,21008,400,1,1,1,'ZAR','2026-12-26T00:00:00.000Z')`).bind(role).run();
+  await db.batch([
+    db.prepare("INSERT INTO platform_limits(kind,limit_cost_micro_zar,currency,effective_from) VALUES('day',1000000,'ZAR','2026-12-26T00:00:00.000Z')"),
+    db.prepare("INSERT INTO platform_limits(kind,limit_cost_micro_zar,currency,effective_from) VALUES('month',5000000,'ZAR','2026-12-26T00:00:00.000Z')")
+  ]);
+  await seedJob("missing-role-owner","missing-role-job");
+  const missingRole=await reserve("missing-role-owner","missing-role-job");
+  assert.equal(missingRole.allowed,false);
+  assert.equal(missingRole.reason,"COST_BOUND_UNAVAILABLE");
+});
+
+test("reserve snapshots all three role bounds and commit settles only the recorded attempt",async()=>{
+  await seedCostConfig();
+  await seedJob("commit-owner","commit-job");
+  const usage=gate(),result=await reserve("commit-owner","commit-job",usage);
+  assert.equal(result.allowed,true);
+  assert.equal(result.estCostMicroZar,3);
+  assert.equal(result.estPrimaryMicroZar,1);
+  assert.equal(result.estRetryMicroZar,1);
+  assert.equal(result.estFallbackMicroZar,1);
+  assert.equal((await snapshot("commit-owner")).reserved_milli,1000);
+  await claim("commit-job",result.reservationId);
+  await db.prepare(`INSERT INTO interpretation_attempts
+    (attempt_id,job_id,attempt_number,fencing_token,model_role,model_id,prompt_version,prompt_sha256,
+     outcome,reason_code,attempted_at)
+    VALUES('commit-attempt','commit-job',1,?,'primary','model-a','v2',?,'valid',NULL,?)`)
+    .bind("fence-commit-job","b".repeat(64),now()).run();
+  await finish("commit-job");
+  const settled=await db.batch(usage.prepareCommit(result,"interpretation_text"));
+  assert.equal(settled.length,6);
+  assert.ok(settled.every(item=>Number(item.meta?.changes??item.changes??0)===1));
+  const period=await snapshot("commit-owner");
+  assert.equal(period.used_milli,1000);
+  assert.equal(period.reserved_milli,0);
+  const reservation=await db.prepare("SELECT status FROM usage_reservations WHERE reservation_id=?").bind(result.reservationId).first();
+  assert.equal(reservation.status,"COMMITTED");
+  const ledger=await db.prepare("SELECT kind,units_milli,cost_micro_zar FROM usage_ledger WHERE reservation_id=? AND kind='COMMIT'")
+    .bind(result.reservationId).first();
+  assert.deepEqual(ledger,{kind:"COMMIT",units_milli:1000,cost_micro_zar:1});
+  const windows=await db.prepare("SELECT reserved_cost_micro_zar,actual_cost_micro_zar FROM platform_cost_windows WHERE kind='day'").first();
+  assert.equal(windows.reserved_cost_micro_zar,0);
+  assert.equal(windows.actual_cost_micro_zar,1);
+  const repeated=await db.batch(usage.prepareCommit(result,"interpretation_text"));
+  assert.ok(repeated.every(item=>Number(item.meta?.changes??item.changes??0)===0));
+});
+
+test("local_result releases reserved interpretation units and cost with a zero-unit ledger entry",async()=>{
+  await seedCostConfig();
+  await seedJob("local-owner","local-job");
+  const usage=gate(),result=await reserve("local-owner","local-job",usage);
+  assert.equal(result.allowed,true);
+  await claim("local-job",result.reservationId);
+  await finish("local-job");
+  const settled=await db.batch(usage.prepareCommit(result,"local_result"));
+  assert.ok(settled.every(item=>Number(item.meta?.changes??item.changes??0)===1));
+  const period=await snapshot("local-owner");
+  assert.equal(period.used_milli,0);
+  assert.equal(period.reserved_milli,0);
+  const ledger=await db.prepare("SELECT units_milli,cost_micro_zar FROM usage_ledger WHERE reservation_id=? AND kind='COMMIT'")
+    .bind(result.reservationId).first();
+  assert.deepEqual(ledger,{units_milli:0,cost_micro_zar:0});
+});
+
+test("real D1 completion rolls back at every statement boundary and commits job plus UsageGate together",async()=>{
+  const boundaries=[
+    {name:"job completion",table:"interpretation_jobs",event:"UPDATE",when:job=>`NEW.job_id='${job}' AND NEW.status='DONE'`},
+    {name:"sealed result payload",table:"protected_payloads",event:"INSERT",when:(_,payload)=>`NEW.payload_id='${payload}'`},
+    {name:"interpretation insert",table:"interpretations",event:"INSERT",when:(_,__,interpretation)=>`NEW.interpretation_id='${interpretation}'`},
+    {name:"usage period counter",table:"usage_periods",event:"UPDATE",when:(_,__,___,period)=>`OLD.period_id='${period}'`},
+    {name:"UTC day cost counter",table:"platform_cost_windows",event:"UPDATE",when:()=>`OLD.kind='day'`},
+    {name:"UTC month cost counter",table:"platform_cost_windows",event:"UPDATE",when:()=>`OLD.kind='month'`},
+    {name:"usage commit ledger",table:"usage_ledger",event:"INSERT",when:(_,__,___,____,reservation)=>`NEW.idempotency_key='commit:${reservation}'`},
+    {name:"reservation status",table:"usage_reservations",event:"UPDATE",when:(_,__,___,____,reservation)=>`OLD.reservation_id='${reservation}' AND NEW.status='COMMITTED'`},
+    {name:"allocation status",table:"usage_reservation_allocations",event:"UPDATE",when:(_,__,___,____,reservation)=>`OLD.reservation_id='${reservation}' AND NEW.status='COMMITTED'`}
+  ];
+  for(let index=0;index<boundaries.length;index++){
+    await seedCostConfig();
+    const owner="atomic-usage-owner-"+index,jobId="atomic-usage-job-"+index;
+    await seedJob(owner,jobId);
+    const usage=gate(),reservation=await reserve(owner,jobId,usage);
+    assert.equal(reservation.allowed,true);
+    await claim(jobId,reservation.reservationId);
+    const job=await db.prepare("SELECT job_id,owner_user_id,fencing_token FROM interpretation_jobs WHERE job_id=?").bind(jobId).first();
+    await db.prepare(`INSERT INTO interpretation_attempts
+      (attempt_id,job_id,attempt_number,fencing_token,model_role,model_id,prompt_version,prompt_sha256,
+       outcome,reason_code,attempted_at)
+      VALUES(?,?,1,?,'primary','model-primary','v1',?,'valid',NULL,?)`)
+      .bind("atomic-usage-attempt-"+index,jobId,job.fencing_token,"d".repeat(64),now()).run();
+    const payloadId="atomic-usage-payload-"+index;
+    const interpretationId="atomic-usage-interpretation-"+index;
+    const payload={payloadId,ownerUserId:owner,keyId:"seal-1",algorithm:"AES-256-GCM",
+      nonceB64:"bm9uY2U=",ciphertextB64:"Y2lwaGVydGV4dA==",authTagB64:"YXV0aFRhZw=="};
+    const result={kind:"informational",confidence:"high"};
+    const repository=createD1InterpretationJobRepository(db,{clock,idGenerator:ids});
+    const item=boundaries[index],trigger="force_usage_completion_boundary_"+index;
+    const condition=item.when(jobId,payloadId,interpretationId,reservation.periodId,reservation.reservationId);
+    await db.prepare(`CREATE TRIGGER ${trigger} BEFORE ${item.event} ON ${item.table}
+      WHEN ${condition}
+      BEGIN SELECT RAISE(ABORT,'forced usage completion boundary'); END`).run();
+    await assert.rejects(repository.complete({
+      job,interpretationId,payload,result,reservation,gate:usage,operationType:"interpretation_text"
+    }),/forced usage completion boundary/,item.name);
+    await db.prepare(`DROP TRIGGER ${trigger}`).run();
+
+    const jobAfter=await db.prepare("SELECT status FROM interpretation_jobs WHERE job_id=?").bind(jobId).first();
+    const reservationAfter=await db.prepare("SELECT status FROM usage_reservations WHERE reservation_id=?").bind(reservation.reservationId).first();
+    const allocationAfter=await db.prepare("SELECT status FROM usage_reservation_allocations WHERE reservation_id=?").bind(reservation.reservationId).first();
+    const periodAfter=await db.prepare("SELECT used_milli,reserved_milli FROM usage_periods WHERE period_id=?").bind(reservation.periodId).first();
+    const costsAfter=await costWindow();
+    assert.equal(jobAfter.status,"RUNNING",item.name+" job rollback");
+    assert.equal(reservationAfter.status,"HELD",item.name+" reservation rollback");
+    assert.equal(allocationAfter.status,"HELD",item.name+" allocation rollback");
+    assert.equal(periodAfter.used_milli,0,item.name+" usage rollback");
+    assert.equal(periodAfter.reserved_milli,1000,item.name+" reserved usage rollback");
+    assert.equal(costsAfter.reserved_cost_micro_zar,3,item.name+" reserved cost rollback");
+    assert.equal(costsAfter.actual_cost_micro_zar,0,item.name+" actual cost rollback");
+    assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM protected_payloads WHERE payload_id=?").bind(payloadId).first()).n,0,item.name+" payload rollback");
+    assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM interpretations WHERE interpretation_id=?").bind(interpretationId).first()).n,0,item.name+" interpretation rollback");
+    assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM usage_ledger WHERE reservation_id=? AND kind='COMMIT'").bind(reservation.reservationId).first()).n,0,item.name+" ledger rollback");
+
+    assert.equal((await repository.complete({
+      job,interpretationId,payload,result,reservation,gate:usage,operationType:"interpretation_text"
+    })).status,"done",item.name+" retry");
+    const repeatedCommit=await db.batch(usage.prepareCommit(reservation,"interpretation_text"));
+    assert.ok(repeatedCommit.every(item=>Number(item.meta?.changes??item.changes??0)===0),item.name+" repeated commit is a no-op");
+    const finalJob=await db.prepare("SELECT status FROM interpretation_jobs WHERE job_id=?").bind(jobId).first();
+    const finalReservation=await db.prepare("SELECT status FROM usage_reservations WHERE reservation_id=?").bind(reservation.reservationId).first();
+    const finalAllocation=await db.prepare("SELECT status FROM usage_reservation_allocations WHERE reservation_id=?").bind(reservation.reservationId).first();
+    const finalPeriod=await db.prepare("SELECT used_milli,reserved_milli FROM usage_periods WHERE period_id=?").bind(reservation.periodId).first();
+    const finalCosts=await costWindow();
+    assert.equal(finalJob.status,"DONE");
+    assert.equal(finalReservation.status,"COMMITTED");
+    assert.equal(finalAllocation.status,"COMMITTED");
+    assert.equal(finalPeriod.used_milli,1000);
+    assert.equal(finalPeriod.reserved_milli,0);
+    assert.equal(finalCosts.reserved_cost_micro_zar,0);
+    assert.equal(finalCosts.actual_cost_micro_zar,1);
+    assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM usage_ledger WHERE reservation_id=? AND kind='COMMIT'").bind(reservation.reservationId).first()).n,1);
+  }
+});
+
+test("never-claimed reservation is safely released exactly once",async()=>{
+  await seedCostConfig();
+  await seedJob("safe-owner","safe-job");
+  const usage=gate(),result=await reserve("safe-owner","safe-job",usage);
+  assert.equal(result.allowed,true);
+  const first=await db.batch(usage.prepareRelease(result));
+  assert.equal(first.filter(item=>Number(item.meta?.changes??item.changes??0)===1).length,6);
+  const period=await snapshot("safe-owner");
+  assert.equal(period.reserved_milli,0);
+  const row=await db.prepare("SELECT status FROM usage_reservations WHERE reservation_id=?").bind(result.reservationId).first();
+  assert.equal(row.status,"RELEASED");
+  const second=await db.batch(usage.prepareRelease(result));
+  assert.equal(second.filter(item=>Number(item.meta?.changes??item.changes??0)===1).length,0);
+});
+
+test("expired claimed reservation becomes UNCERTAIN and retains full cost until upper-bound settlement",async()=>{
+  await seedCostConfig();
+  await seedJob("uncertain-owner","uncertain-job");
+  const usage=gate(),result=await reserve("uncertain-owner","uncertain-job",usage);
+  await claim("uncertain-job",result.reservationId,"2026-12-26T20:59:00.000Z");
+  const released=await db.batch(usage.prepareRelease(result));
+  assert.equal(released.filter(item=>Number(item.meta?.changes??item.changes??0)===1).length,6);
+  const row=await db.prepare("SELECT status FROM usage_reservations WHERE reservation_id=?").bind(result.reservationId).first();
+  assert.equal(row.status,"UNCERTAIN");
+  assert.equal((await snapshot("uncertain-owner")).reserved_milli,0);
+  const before=await db.prepare("SELECT reserved_cost_micro_zar FROM platform_cost_windows WHERE kind='day'").first();
+  assert.equal(before.reserved_cost_micro_zar,3);
+  await db.prepare("UPDATE usage_reservations SET updated_at='2026-12-25T20:00:00.000Z' WHERE reservation_id=?")
+    .bind(result.reservationId).run();
+  const swept=await usage.sweep();
+  assert.equal(swept.settled,1);
+  const after=await db.prepare("SELECT reserved_cost_micro_zar,actual_cost_micro_zar FROM platform_cost_windows WHERE kind='day'").first();
+  assert.equal(after.reserved_cost_micro_zar,0);
+  assert.equal(after.actual_cost_micro_zar,3);
+  const settled=await db.prepare("SELECT status FROM usage_reservations WHERE reservation_id=?").bind(result.reservationId).first();
+  assert.equal(settled.status,"UNCERTAIN_SETTLED");
+  const repeated=await usage.sweep();
+  assert.equal(repeated.settled,0);
+  assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM usage_ledger WHERE reservation_id=? AND kind='COST_SETTLED_UPPER_BOUND'")
+    .bind(result.reservationId).first()).n,1);
+  const final=await db.prepare("SELECT reserved_cost_micro_zar,actual_cost_micro_zar FROM platform_cost_windows WHERE kind='day'").first();
+  assert.equal(final.reserved_cost_micro_zar,0);
+  assert.equal(final.actual_cost_micro_zar,3);
+});
+
+test("concurrent reservations enforce the 150-interpretation monthly allowance",async()=>{
+  await seedCostConfig();
+  const owner="concurrency-owner";
+  await seedOwner(owner);
+  const jobs=Array.from({length:200},(_,i)=>"concurrent-job-"+i);
+  for(const job of jobs) await seedJob(owner,job);
+  const usage=gate();
+  const results=await Promise.all(jobs.map(job=>reserve(owner,job,usage)));
+  assert.equal(results.filter(result=>result.allowed).length,150);
+  assert.equal((await snapshot(owner)).reserved_milli,150000);
+  await seedJob(owner,"concurrent-overflow");
+  const overflow=await reserve(owner,"concurrent-overflow",usage);
+  assert.equal(overflow.allowed,false);
+  assert.equal(overflow.reason,"ALLOWANCE_EXHAUSTED");
+});
+
+test("same idempotency key concurrently returns one held reservation",async()=>{
+  await seedCostConfig();
+  await seedJob("idempotent-owner","idempotent-job");
+  const usage=gate();
+  const args={jobId:"idempotent-job",generation:0,ownerUserId:"idempotent-owner",idempotencyKey:"interp:idempotent-job:0"};
+  const [a,b]=await Promise.all([usage.reserve(args),usage.reserve(args)]);
+  assert.equal(a.allowed,true);
+  assert.equal(b.allowed,true);
+  assert.equal(a.reservationId,b.reservationId);
+  assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM usage_reservations WHERE job_id='idempotent-job'").first()).n,1);
+});
+
+
+test("FAILED_FINAL with recorded attempts settles only known provider cost",async()=>{
+  await seedCostConfig();
+  await seedJob("known-owner","known-job");
+  const usage=gate(),result=await reserve("known-owner","known-job",usage);
+  await claim("known-job",result.reservationId);
+  await db.prepare(`INSERT INTO interpretation_attempts
+    (attempt_id,job_id,attempt_number,fencing_token,model_role,model_id,prompt_version,prompt_sha256,
+     outcome,reason_code,attempted_at)
+    VALUES('known-attempt','known-job',1,?,'primary','model-a','v2',?,'timeout','PROVIDER_TIMEOUT',?)`)
+    .bind("fence-known-job","c".repeat(64),now()).run();
+  await db.prepare(`UPDATE interpretation_jobs SET status='FAILED_FINAL',lease_expires_at=NULL,
+    fencing_token=NULL,updated_at=? WHERE job_id='known-job'`).bind(now()).run();
+  const results=await db.batch(usage.prepareRelease(result));
+  assert.equal(results.filter(item=>Number(item.meta?.changes??item.changes??0)===1).length,6);
+  const win=await db.prepare("SELECT reserved_cost_micro_zar,actual_cost_micro_zar FROM platform_cost_windows WHERE kind='day'").first();
+  assert.equal(win.reserved_cost_micro_zar,0);
+  assert.equal(win.actual_cost_micro_zar,1);
+  const ledger=await db.prepare("SELECT kind,cost_micro_zar FROM usage_ledger WHERE reservation_id=? AND kind='RELEASE'")
+    .bind(result.reservationId).first();
+  assert.equal(ledger.cost_micro_zar,1);
+});
+
+test("later job generation keeps provider cost UNCERTAIN until reviewed reconciliation",async()=>{
+  await seedCostConfig();
+  await seedJob("generation-owner","generation-job");
+  const usage=gate(),result=await reserve("generation-owner","generation-job",usage);
+  await db.prepare(`UPDATE interpretation_jobs SET generation=1,status='PENDING',
+    current_reservation_id=NULL,lease_expires_at=NULL,fencing_token=NULL,updated_at=? WHERE job_id='generation-job'`)
+    .bind(now()).run();
+  const released=await db.batch(usage.prepareRelease(result));
+  assert.equal(released.filter(item=>Number(item.meta?.changes??item.changes??0)===1).length,6);
+  const row=await db.prepare("SELECT status FROM usage_reservations WHERE reservation_id=?").bind(result.reservationId).first();
+  assert.equal(row.status,"UNCERTAIN");
+  const held=await db.prepare("SELECT reserved_cost_micro_zar FROM platform_cost_windows WHERE kind='day'").first();
+  assert.equal(held.reserved_cost_micro_zar,3);
+  await db.prepare(`INSERT INTO usage_cost_reconciliations
+    (reservation_id,reconciled_actual_micro_zar,evidence_note,actor,created_at)
+    VALUES(?,2,'Reviewed provider billing evidence','reviewer',?)`).bind(result.reservationId,now()).run();
+  const swept=await usage.sweep();
+  assert.equal(swept.reconciled,1);
+  const settled=await db.prepare("SELECT status FROM usage_reservations WHERE reservation_id=?").bind(result.reservationId).first();
+  assert.equal(settled.status,"UNCERTAIN_SETTLED");
+  const costs=await db.prepare("SELECT reserved_cost_micro_zar,actual_cost_micro_zar FROM platform_cost_windows WHERE kind='day'").first();
+  assert.equal(costs.reserved_cost_micro_zar,0);
+  assert.equal(costs.actual_cost_micro_zar,2);
+  const repeated=await usage.sweep();
+  assert.equal(repeated.reconciled,0);
+  assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM usage_ledger WHERE reservation_id=? AND kind='COST_RECONCILED'")
+    .bind(result.reservationId).first()).n,1);
+  const final=await db.prepare("SELECT reserved_cost_micro_zar,actual_cost_micro_zar FROM platform_cost_windows WHERE kind='day'").first();
+  assert.equal(final.reserved_cost_micro_zar,0);
+  assert.equal(final.actual_cost_micro_zar,2);
+});
+
+test("reconciliation cannot exceed the reservation upper bound",async()=>{
+  await seedCostConfig();
+  await seedJob("reconcile-bound-owner","reconcile-bound-job");
+  const result=await reserve("reconcile-bound-owner","reconcile-bound-job");
+  await assert.rejects(db.prepare(`INSERT INTO usage_cost_reconciliations
+    (reservation_id,reconciled_actual_micro_zar,evidence_note,actor,created_at)
+    VALUES(?,4,'Over upper bound','reviewer',?)`).bind(result.reservationId,now()).run(),/reconciled cost exceeds reserved upper bound/);
+});
+
+test("cost bounds below minimum token capacity and platform ceilings deny closed",async()=>{
+  await seedCostConfig();
+  await seedJob("invalid-bound-owner","invalid-bound-job");
+  await db.prepare(`INSERT INTO operation_cost_bounds
+    (op_type,model_role,max_input_tokens,max_output_tokens,input_price_micro_zar_per_mtok,
+     output_price_micro_zar_per_mtok,worst_case_cost_micro_zar,currency,effective_from)
+    VALUES('interpretation_text','primary',21007,400,1,1,1,'ZAR','2026-12-26T21:00:01.000Z')`).run();
+  clockValue="2026-12-26T21:01:00.000Z";
+  const invalid=await reserve("invalid-bound-owner","invalid-bound-job");
+  assert.equal(invalid.allowed,false);
+  assert.equal(invalid.reason,"COST_BOUND_INVALID");
+
+});
+
+test("understated cost-bound rows are rejected by the database CHECK",async()=>{
+  await assert.rejects(db.prepare(`INSERT INTO operation_cost_bounds
+    (op_type,model_role,max_input_tokens,max_output_tokens,input_price_micro_zar_per_mtok,
+     output_price_micro_zar_per_mtok,worst_case_cost_micro_zar,currency,effective_from)
+    VALUES('invalid_fixture','primary',21008,400,1,1,0,'ZAR','2026-12-26T00:00:00.000Z')`).run(),/CHECK constraint failed/);
+});
+
+test("usage configuration cannot be updated or deleted",async()=>{
+  await seedCostConfig();
+  await assert.rejects(db.prepare("UPDATE operation_weights SET weight_milli=2000 WHERE op_type='interpretation_text'")
+    .run(),/usage configuration is immutable/);
+  await assert.rejects(db.prepare("DELETE FROM platform_limits WHERE kind='day'").run(),/usage configuration is immutable/);
+});
+
+
+test("platform day and month ceilings deny combined worst-case reservations",async()=>{
+  await seedCostConfig();
+  clockValue="2026-12-26T21:00:02.000Z";
+  for(const role of ["primary","primary_retry","fallback"]) await db.prepare(`INSERT OR IGNORE INTO operation_cost_bounds
+    (op_type,model_role,max_input_tokens,max_output_tokens,input_price_micro_zar_per_mtok,
+     output_price_micro_zar_per_mtok,worst_case_cost_micro_zar,currency,effective_from)
+    VALUES('interpretation_text',?,21008,400,1,1,1,'ZAR',?)`).bind(role,now()).run();
+  clockValue="2026-12-26T21:00:03.000Z";
+  await db.batch([
+    db.prepare("INSERT INTO platform_limits(kind,limit_cost_micro_zar,currency,effective_from) VALUES('day',1,'ZAR',?)").bind(now()),
+    db.prepare("INSERT INTO platform_limits(kind,limit_cost_micro_zar,currency,effective_from) VALUES('month',1,'ZAR',?)").bind(now())
+  ]);
+  clockValue="2026-12-26T21:00:04.000Z";
+  await seedJob("platform-ceiling-owner","platform-ceiling-job");
+  const result=await reserve("platform-ceiling-owner","platform-ceiling-job");
+  assert.equal(result.allowed,false);
+  assert.equal(result.reason,"COST_CEILING_REACHED");
+});
+
+
+test("usage warnings enqueue the exact 80 and 100 percent notices once by idempotency key",async()=>{
+  await seedCostConfig();
+  await seedJob("warning-owner","warning-job");
+  const base=gate(),reservation=await reserve("warning-owner","warning-job",base);
+  assert.equal(reservation.allowed,true);
+  await db.prepare("UPDATE usage_periods SET used_milli=120000,reserved_milli=0 WHERE user_id='warning-owner'").run();
+  const queued=new Map(),sealedTexts=[];
+  const warningGate=createD1UsageGate({
+    db,clock,idGenerator:ids,warningsEnabled:"on",
+    payloadSealer:{seal:async value=>{
+      sealedTexts.push(JSON.parse(value.plaintext).text);
+      return {payloadId:value.payloadId,ownerUserId:value.ownerUserId,purpose:value.purpose,
+        keyId:value.keyId,algorithm:"AES-256-GCM",nonceB64:"n",ciphertextB64:"c",authTagB64:"t"};
+    }},
+    activeSealKeyId:"seal-active",
+    outboxRepository:{enqueue:async({message})=>{
+      if(queued.has(message.idempotencyKey)) return {queued:false,duplicate:true};
+      queued.set(message.idempotencyKey,message);
+      return {queued:true};
+    }}
+  });
+  const first=await warningGate.sweep();
+  assert.equal(first.warnings,1);
+  assert.deepEqual(sealedTexts,["You have used 80% of your free monthly interpretations."]);
+  await db.prepare("UPDATE usage_periods SET used_milli=150000 WHERE user_id='warning-owner'").run();
+  const second=await warningGate.sweep();
+  assert.equal(second.warnings,1);
+  assert.equal(queued.size,2);
+  assert.deepEqual(sealedTexts.slice(-2),[
+    "You have used 80% of your free monthly interpretations.",
+    "You have used all of your free monthly interpretations for this month."
+  ]);
+  await warningGate.sweep();
+  assert.equal(queued.size,2);
+  assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM usage_warnings_sent WHERE period_id=?")
+    .bind(reservation.periodId).first()).n,2);
+});
+
+
+test("stale generation cannot reserve or pass the reservation completion guard",async()=>{
+  await seedCostConfig();
+  await seedJob("stale-owner","stale-job");
+  await db.prepare("UPDATE interpretation_jobs SET generation=1 WHERE job_id='stale-job'").run();
+  const usage=gate();
+  const denied=await usage.reserve({jobId:"stale-job",generation:0,ownerUserId:"stale-owner",idempotencyKey:"interp:stale-job:0"});
+  assert.equal(denied.allowed,false);
+  assert.equal(denied.reason,"STALE_GENERATION");
+  assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM usage_reservations WHERE job_id='stale-job'").first()).n,0);
+});
+
+test("an expired lease is not swept while valid and becomes uncertain after expiry",async()=>{
+  await seedCostConfig();
+  await seedJob("lease-owner","lease-job");
+  const usage=gate(),result=await reserve("lease-owner","lease-job",usage);
+  assert.equal(result.allowed,true,JSON.stringify(result));
+  const reservedBeforeSweep=await costWindow();
+  assert.equal(reservedBeforeSweep.reserved_cost_micro_zar,3,"cost must be reserved before lease sweeping");
+  await claim("lease-job",result.reservationId,"2026-12-26T21:02:00.000Z");
+  clockValue="2026-12-26T21:01:01.000Z";
+  await usage.sweep();
+  let row=await db.prepare("SELECT status FROM usage_reservations WHERE reservation_id=?").bind(result.reservationId).first();
+  assert.equal(row.status,"HELD");
+  clockValue="2026-12-26T21:03:00.000Z";
+  await usage.sweep();
+  row=await db.prepare("SELECT status FROM usage_reservations WHERE reservation_id=?").bind(result.reservationId).first();
+  assert.equal(row.status,"UNCERTAIN");
+  const windows=await db.prepare("SELECT kind,window_start,reserved_cost_micro_zar,actual_cost_micro_zar FROM platform_cost_windows ORDER BY kind,window_start").all();
+  assert.equal((await costWindow()).reserved_cost_micro_zar,3,JSON.stringify({clockValue,windows:windows.results}));
+});
+
+test("expired-job recovery preserves uncertain provider cost through UsageGate SQL window lookup",async()=>{
+  await seedCostConfig();
+  await seedJob("recovery-owner","recovery-job");
+  const usage=gate(),result=await reserve("recovery-owner","recovery-job",usage);
+  assert.equal(result.allowed,true);
+  await claim("recovery-job",result.reservationId,"2026-12-26T21:02:00.000Z");
+  clockValue="2026-12-26T21:03:00.000Z";
+  const repository=createD1InterpretationJobRepository(db,{clock,idGenerator:ids});
+  assert.equal(await repository.recoverExpiredRunning({gate:usage}),1);
+  const job=await db.prepare("SELECT status,generation,current_reservation_id FROM interpretation_jobs WHERE job_id='recovery-job'").first();
+  assert.equal(job.status,"PENDING");
+  assert.equal(job.generation,1);
+  assert.equal(job.current_reservation_id,null);
+  const reservation=await db.prepare("SELECT status FROM usage_reservations WHERE reservation_id=?").bind(result.reservationId).first();
+  assert.equal(reservation.status,"UNCERTAIN");
+  assert.equal((await snapshot("recovery-owner")).reserved_milli,0);
+  assert.equal((await costWindow()).reserved_cost_micro_zar,3);
+  assert.equal(await repository.recoverExpiredRunning({gate:usage}),0);
+});
+
+test("a new policy version does not change an already-created monthly period",async()=>{
+  await seedCostConfig();
+  await seedJob("policy-owner","policy-job-one");
+  const usage=gate(),first=await reserve("policy-owner","policy-job-one",usage);
+  await db.prepare(`INSERT INTO usage_policy_versions
+    (policy_version_id,policy_id,effective_from,included_milli,period_utc_offset_minutes,created_at)
+    VALUES('fair-use-v2','fair-use','2026-12-26T21:00:01.000Z',200000,120,'2026-12-26T21:00:01.000Z')`).run();
+  await db.batch([
+    db.prepare("INSERT INTO usage_policy_warnings(policy_version_id,threshold_pct) VALUES('fair-use-v2',80)"),
+    db.prepare("INSERT INTO usage_policy_warnings(policy_version_id,threshold_pct) VALUES('fair-use-v2',100)")
+  ]);
+  clockValue="2026-12-26T21:00:02.000Z";
+  await seedJob("policy-owner","policy-job-two");
+  const second=await reserve("policy-owner","policy-job-two",usage);
+  assert.equal(second.allowed,true);
+  assert.equal(second.periodId,first.periodId);
+  const period=await db.prepare("SELECT policy_version_id,included_milli,reserved_milli FROM usage_periods WHERE period_id=?")
+    .bind(first.periodId).first();
+  assert.equal(period.policy_version_id,"fair-use-v1");
+  assert.equal(period.included_milli,150000);
+  assert.equal(period.reserved_milli,2000);
+});
+
+test("a reservation crossing the SAST month boundary commits to its original period and UTC cost window",async()=>{
+  await seedCostConfig({effectiveFrom:"2026-12-31T21:59:29.000Z"});
+  await seedJob("boundary-owner","boundary-job");
+  clockValue="2026-12-31T21:59:30.000Z";
+  const usage=gate(),result=await reserve("boundary-owner","boundary-job",usage);
+  assert.equal(result.allowed,true,JSON.stringify(result));
+  const periodBefore=await db.prepare("SELECT period_start,period_end FROM usage_periods WHERE period_id=?")
+    .bind(result.periodId).first();
+  assert.equal(periodBefore.period_start,"2026-11-30T22:00:00.000Z");
+  assert.equal(periodBefore.period_end,"2026-12-31T22:00:00.000Z");
+  await claim("boundary-job",result.reservationId,"2027-01-01T22:05:00.000Z");
+  await db.prepare(`INSERT INTO interpretation_attempts
+    (attempt_id,job_id,attempt_number,fencing_token,model_role,model_id,prompt_version,prompt_sha256,
+     outcome,reason_code,attempted_at)
+    VALUES('boundary-attempt','boundary-job',1,?,'primary','model-a','v2',?,'valid',NULL,'2026-12-31T22:01:00.000Z')`)
+    .bind("fence-boundary-job","d".repeat(64)).run();
+  clockValue="2026-12-31T22:01:00.000Z";
+  await finish("boundary-job");
+  const results=await db.batch(usage.prepareCommit(result,"interpretation_text"));
+  assert.ok(results.every(item=>Number(item.meta?.changes??item.changes??0)===1));
+  const periodAfter=await db.prepare("SELECT period_start,used_milli FROM usage_periods WHERE period_id=?")
+    .bind(result.periodId).first();
+  assert.equal(periodAfter.period_start,"2026-11-30T22:00:00.000Z");
+  assert.equal(periodAfter.used_milli,1000);
+  const oldDay=await db.prepare("SELECT actual_cost_micro_zar FROM platform_cost_windows WHERE kind='day' AND window_start='2026-12-31T00:00:00.000Z'").first();
+  assert.equal(oldDay.actual_cost_micro_zar,1);
+});
