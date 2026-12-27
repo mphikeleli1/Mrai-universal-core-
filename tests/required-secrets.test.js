@@ -52,7 +52,6 @@ test("required secret check rejects malformed Cloudflare credentials without exp
   assert.doesNotMatch(result.stdout + result.stderr, new RegExp(shortToken));
 });
 
-
 test("required secret check refuses the legacy Zweepee Cloudflare account ID", () => {
   const result = runCheck(
     ["CLOUDFLARE_ACCOUNT_ID"],
@@ -112,8 +111,7 @@ test("all live workflow jobs bind secret access to the protected environment", (
   }
 });
 
-
-test("isolated live secret diagnostic is dispatch-only, protected, and makes no external calls", () => {
+test("isolated live secret diagnostic is dispatch-only, protected, and performs no external calls", () => {
   const workflow = readFileSync(
     new URL("../.github/workflows/live-check-secrets.yml", import.meta.url),
     "utf8"
@@ -122,18 +120,18 @@ test("isolated live secret diagnostic is dispatch-only, protected, and makes no 
   assert.match(workflow, /^on:\n  workflow_dispatch:\s*$/m);
   assert.match(workflow, /^permissions:\n  contents: read\s*$/m);
   assert.match(workflow, /^    environment: mrai-live\s*$/m);
-  assert.doesNotMatch(workflow, /actions\/checkout|setup-node|npm |wrangler|curl |wget |fetch\(/i);
-  assert.match(workflow, /GITHUB_REPOSITORY/);
-  assert.match(workflow, /GITHUB_REF/);
-
+  assert.match(workflow, /actions\/checkout@/);
+  assert.match(workflow, /actions\/setup-node@/);
+  assert.match(workflow, /node scripts\/check-required-secrets\.js/);
+  assert.doesNotMatch(workflow, /wrangler|curl |wget |fetch\(/i);
   for (const name of [
     "MRAI_TEST_CHAT_ID_1",
     "MRAI_MASTER_SECRET_V1",
+    "MRAI_MASTER_SECRET_V2",
+    "MRAI_MASTER_SECRET_V3",
     "CLOUDFLARE_ACCOUNT_ID",
     "CLOUDFLARE_API_TOKEN"
   ]) {
     assert.ok(workflow.includes(name + ": ${{ secrets." + name + " }}"));
   }
-  assert.match(workflow, /printf '%s: PASS/);
-  assert.match(workflow, /printf '%s: FAIL/);
 });
