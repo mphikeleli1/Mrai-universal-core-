@@ -53,6 +53,7 @@ The current inbound path accepts a WhatsApp sender only when its sender number r
 - A valid incoming message from a sender without an active route is returned as \`not_allowlisted\`; the Worker acknowledges the webhook with HTTP 200 and does not enqueue an acknowledgement or user-facing reply for that sender.
 - The allowlist is not a public sign-up mechanism. Do not add senders during cutover unless they are explicitly authorised and the route-provisioning step has separate approval.
 - Provider status events are handled as status evidence; they do not create an authorised user route.
+- An authorised test number is the number the operator sends a message **from** using their own phone. The bot's own WhatsApp number is the number linked to the Green API instance.
 - Keep the authorised test list limited to the approved numbers. Do not assume that the old bot's user base is automatically imported.
 
 ## Pre-cutover checklist (must be completed and approved separately)
