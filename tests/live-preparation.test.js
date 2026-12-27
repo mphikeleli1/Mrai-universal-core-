@@ -48,6 +48,8 @@ test("live Wrangler config is fixed to isolated names and defaults every executi
     assert.equal(config.vars.INTERPRETER_ENABLED, "off");
     assert.equal(config.vars.CORE_REPLIES, "off");
     assert.equal(config.vars.CHANNEL_TEST_ACK, "off");
+    assert.equal(config.workers_dev, false);
+    assert.equal(config.preview_urls, false);
     assert.ok(config.main.endsWith("/src/worker.js"));
     assert.ok(config.d1_databases[0].migrations_dir.endsWith("/migrations"));
   } finally {
@@ -120,4 +122,55 @@ test("dedicated account tripwire queries both Cloudflare resource inventories", 
   assert.equal(requested.length, 2);
   assert.ok(requested.some(path => path.endsWith("/d1/database")));
   assert.ok(requested.some(path => path.endsWith("/workers/scripts")));
+});
+
+test("live config enables public workers.dev only when explicitly requested", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "mrai-live-public-"));
+  const output = join(directory, "wrangler.json");
+  try {
+    const result = spawnSync(process.execPath, ["scripts/prepare-live-config.js"], {
+      encoding: "utf8",
+      env: {
+        ...process.env,
+        MRAI_LIVE_D1_DATABASE_ID: "11111111-2222-3333-4444-555555555555",
+        MRAI_LIVE_D1_DATABASE_NAME: "mrai-live-test-db",
+        MRAI_LIVE_WORKER_NAME: "mrai-live-test",
+        MRAI_WRANGLER_CONFIG: output,
+        PUBLIC_ENDPOINT: "on"
+      }
+    });
+    assert.equal(result.status, 0, result.stderr);
+    const config = JSON.parse(await readFile(output, "utf8"));
+    assert.equal(config.workers_dev, true);
+    assert.equal(config.preview_urls, false);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("Green API config accepts documented HTTPS hosts and rejects unsafe URLs", () => {
+  const base = {
+    ...process.env,
+    GREEN_API_INSTANCE_ID: "1234567890",
+    GREEN_API_API_TOKEN: "a".repeat(32),
+    GREEN_API_WEBHOOK_TOKEN: "b".repeat(32)
+  };
+  const valid = spawnSync(process.execPath, ["scripts/validate-green-api-config.js"], {
+    encoding: "utf8", env: { ...base, GREEN_API_BASE_URL: "https://1234.api.green-api.com/" }
+  });
+  assert.equal(valid.status, 0, valid.stderr);
+  const universal = spawnSync(process.execPath, ["scripts/validate-green-api-config.js"], {
+    encoding: "utf8", env: { ...base, GREEN_API_BASE_URL: "https://api.greenapi.com/" }
+  });
+  assert.equal(universal.status, 0, universal.stderr);
+  for (const unsafe of [
+    "http://1234.api.green-api.com/",
+    "https://user:pass@1234.api.green-api.com/",
+    "https://evil.example/"
+  ]) {
+    const invalid = spawnSync(process.execPath, ["scripts/validate-green-api-config.js"], {
+      encoding: "utf8", env: { ...base, GREEN_API_BASE_URL: unsafe }
+    });
+    assert.notEqual(invalid.status, 0, unsafe);
+  }
 });
