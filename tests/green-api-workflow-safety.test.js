@@ -18,10 +18,10 @@ test("isolated Worker deployment requires only the three Green API connection se
   assert.match(deploy, /test "\$\{#token\}" -eq 48/);
   assert.match(deploy, /::add-mask::/);
   assert.match(deploy, /npx wrangler secret list --format json --config/);
-  assert.match(deploy, /secrets\\.some\\(\\(entry\\) => entry\\.name === "GREEN_API_WEBHOOK_TOKEN"\\)/);
-  assert.match(deploy, /if \\[ "\$token_status" = "present" \\]; then[\\s\\S]*?preserving it\\./);
-  assert.match(deploy, /elif \\[ "\$token_status" = "absent" \\]; then[\\s\\S]*?randomBytes\\(36\\)/);
-  assert.match(deploy, /printf '%s' "\$token" \\| npx wrangler secret put GREEN_API_WEBHOOK_TOKEN/);
+  assert.match(deploy, /secrets\.some\(\(entry\) => entry\.name === "GREEN_API_WEBHOOK_TOKEN"\)/);
+  assert.match(deploy, /if \[ "\$token_status" = "present" \]; then[\s\S]*?preserving it\./);
+  assert.match(deploy, /elif \[ "\$token_status" = "absent" \]; then[\s\S]*?randomBytes\(36\)/);
+  assert.match(deploy, /printf '%s' "\$token" \| npx wrangler secret put GREEN_API_WEBHOOK_TOKEN/);
   assert.ok(deploy.indexOf("npx wrangler secret list") < deploy.indexOf("randomBytes(36)"), "existing secret must be checked before generating a token");
   assert.doesNotMatch(deploy, /check-required-secrets\.js[^\n]*GREEN_API_WEBHOOK_TOKEN/);
 });
