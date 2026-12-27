@@ -322,6 +322,13 @@ test("expired claimed reservation becomes UNCERTAIN and retains full cost until 
   assert.equal(after.actual_cost_micro_zar,3);
   const settled=await db.prepare("SELECT status FROM usage_reservations WHERE reservation_id=?").bind(result.reservationId).first();
   assert.equal(settled.status,"UNCERTAIN_SETTLED");
+  const repeated=await usage.sweep();
+  assert.equal(repeated.settled,0);
+  assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM usage_ledger WHERE reservation_id=? AND kind='COST_SETTLED_UPPER_BOUND'")
+    .bind(result.reservationId).first()).n,1);
+  const final=await db.prepare("SELECT reserved_cost_micro_zar,actual_cost_micro_zar FROM platform_cost_windows WHERE kind='day'").first();
+  assert.equal(final.reserved_cost_micro_zar,0);
+  assert.equal(final.actual_cost_micro_zar,3);
 });
 
 test("concurrent reservations enforce the 150-interpretation monthly allowance",async()=>{
@@ -398,6 +405,13 @@ test("later job generation keeps provider cost UNCERTAIN until reviewed reconcil
   const costs=await db.prepare("SELECT reserved_cost_micro_zar,actual_cost_micro_zar FROM platform_cost_windows WHERE kind='day'").first();
   assert.equal(costs.reserved_cost_micro_zar,0);
   assert.equal(costs.actual_cost_micro_zar,2);
+  const repeated=await usage.sweep();
+  assert.equal(repeated.reconciled,0);
+  assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM usage_ledger WHERE reservation_id=? AND kind='COST_RECONCILED'")
+    .bind(result.reservationId).first()).n,1);
+  const final=await db.prepare("SELECT reserved_cost_micro_zar,actual_cost_micro_zar FROM platform_cost_windows WHERE kind='day'").first();
+  assert.equal(final.reserved_cost_micro_zar,0);
+  assert.equal(final.actual_cost_micro_zar,2);
 });
 
 test("reconciliation cannot exceed the reservation upper bound",async()=>{
