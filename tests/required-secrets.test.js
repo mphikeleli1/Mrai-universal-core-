@@ -120,8 +120,9 @@ test("isolated live secret diagnostic is dispatch-only, protected, and makes no 
     "CLOUDFLARE_ACCOUNT_ID",
     "CLOUDFLARE_API_TOKEN"
   ]) {
-    assert.match(workflow, new RegExp(name + ": \\?\\$\\{\\{ secrets\\." + name + " \\}\\}"));
-    assert.match(workflow, new RegExp(name + ": PASS"));
-    assert.match(workflow, new RegExp(name + ": FAIL"));
+    assert.ok(workflow.includes(name + ": ${{ secrets." + name + " }}"));
+  }
+  assert.match(workflow, /printf '%s: PASS/);
+  assert.match(workflow, /printf '%s: FAIL/);
   }
 });
