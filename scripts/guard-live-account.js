@@ -1,0 +1,62 @@
+import { LIVE_DATABASE_NAME, LIVE_WORKER_NAME } from "./guard-live-target.js";
+
+function assertExactResources(databases, workers) {
+  const databaseNames = databases.map(item => item?.name).sort();
+  const workerNames = workers.map(item => item?.id ?? item?.name).sort();
+  if (databaseNames.length !== 1 || databaseNames[0] !== LIVE_DATABASE_NAME) {
+    throw new Error("Cloudflare account contains an unexpected D1 resource; refusing remote operation");
+  }
+  if (workerNames.length !== 1 || workerNames[0] !== LIVE_WORKER_NAME) {
+    throw new Error("Cloudflare account contains an unexpected Worker; refusing remote operation");
+  }
+}
+
+async function listAll({ accountId, token, path, fetchImpl }) {
+  const all = [];
+  for (let page = 1; page <= 100; page++) {
+    const url = new URL(`https://api.cloudflare.com/client/v4/accounts/${accountId}/${path}`);
+    url.searchParams.set("page", String(page));
+    url.searchParams.set("per_page", "100");
+    const response = await fetchImpl(url, {
+      method: "GET",
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }
+    });
+    if (!response.ok) throw new Error("Cloudflare account resource check failed; refusing remote operation");
+    const body = await response.json();
+    if (body?.success !== true || !Array.isArray(body.result)) {
+      throw new Error("Cloudflare account resource check returned an invalid response; refusing remote operation");
+    }
+    all.push(...body.result);
+    const totalPages = Number(body.result_info?.total_pages ?? page);
+    if (page >= totalPages) return all;
+  }
+  throw new Error("Cloudflare account resource listing exceeded its safety limit");
+}
+
+export function assertDedicatedAccountResources({ databases, workers }) {
+  if (!Array.isArray(databases) || !Array.isArray(workers)) {
+    throw new TypeError("Cloudflare resource lists are required");
+  }
+  assertExactResources(databases, workers);
+  return true;
+}
+
+export async function guardLiveAccount({ accountId, token, fetchImpl = fetch }) {
+  if (typeof accountId !== "string" || !/^[a-f0-9]{32}$/i.test(accountId) ||
+      typeof token !== "string" || token.length < 20 || typeof fetchImpl !== "function") {
+    throw new TypeError("Cloudflare account credentials are missing or invalid");
+  }
+  const [databases, workers] = await Promise.all([
+    listAll({ accountId, token, path: "d1/database", fetchImpl }),
+    listAll({ accountId, token, path: "workers/scripts", fetchImpl })
+  ]);
+  assertDedicatedAccountResources({ databases, workers });
+  process.stdout.write("Dedicated Cloudflare account isolation check: PASS.\n");
+}
+
+if (import.meta.url === `file://${process.argv[1]}`) {
+  await guardLiveAccount({
+    accountId: process.env.CLOUDFLARE_ACCOUNT_ID,
+    token: process.env.CLOUDFLARE_API_TOKEN
+  });
+}
