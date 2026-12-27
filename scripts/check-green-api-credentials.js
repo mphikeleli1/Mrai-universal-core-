@@ -1,3 +1,5 @@
+import { pathToFileURL } from "node:url";
+
 const MIN_API_TOKEN_LENGTH = 20;
 const ALLOWED_HOST = /^(?:api\.greenapi\.com|api\.green-api\.com|[a-z0-9-]+\.api\.green-api\.com)$/i;
 
@@ -73,6 +75,6 @@ async function main() {
   }
 }
 
-if (process.argv[1] && new URL(import.meta.url).pathname === new URL("file://" + process.argv[1]).pathname) {
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   await main();
 }
