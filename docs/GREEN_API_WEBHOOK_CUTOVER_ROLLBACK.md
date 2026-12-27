@@ -18,7 +18,7 @@ The Worker code accepts:
 - \`POST /webhook/whatsapp\` for Green API webhook events.
 - \`GET /health\` for a basic health response.
 
-The deployment workflow installs the three Green API connection credentials from the protected \`mrai-live\` environment. It generates a fresh 48-character cryptographically random \`GREEN_API_WEBHOOK_TOKEN\` inside the runner, registers it with GitHub Actions masking, and pipes it directly to Wrangler over stdin. The token is not a GitHub environment secret, workflow output, artifact, or log value. No person needs to create, copy, or receive it.
+The deployment workflow installs the three Green API connection credentials from the protected \`mrai-live\` environment. It generates a fresh 48-character cryptographically random \`GREEN_API_WEBHOOK_TOKEN\` inside the runner, registers it with GitHub Actions masking, and pipes it directly to Wrangler over stdin. The token is not a GitHub environment secret, workflow output, artifact, or log value. No person needs to create, copy, or receive it. The separate flag-change workflow deliberately does not overwrite or require this Worker secret; it remains installed across ordinary flag-only deployments.
 
 Until a separately approved cutover, the generated token is unknown outside the Worker secret store and the Green API instance remains configured to send webhooks to its existing destination. The new webhook endpoint therefore remains closed to unauthenticated requests and receives no events from the existing instance.
 
