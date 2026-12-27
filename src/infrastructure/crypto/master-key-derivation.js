@@ -4,19 +4,33 @@ const SALT = Buffer.from("mrai-master-key-derivation-v1", "utf8");
 const VERSION_PATTERN = /^v[1-9][0-9]*$/;
 const KEY_ID_PATTERN = /^[a-z0-9][a-z0-9-]{2,31}$/;
 
-export function validateMasterSecret(value) {
-  if (typeof value !== "string" || value.length < 43 || !/^[A-Za-z0-9_-]+$/.test(value)) {
-    throw new TypeError("Master secret must be at least 43 base64url characters");
-  }
-  const decoded = Buffer.from(value, "utf8");
-  if (new Set(value).size < 16) throw new TypeError("Master secret does not meet the minimum diversity check");
+export function classifyMasterSecret(value) {
+  if (typeof value !== "string") return "TOO_SHORT";
+  if (/\s/.test(value)) return "CONTAINS_WHITESPACE";
+  if (value.length < 43) return "TOO_SHORT";
+  if (!/^[A-Za-z0-9_-]+$/.test(value)) return "CONTAINS_DISALLOWED_CHARACTER";
+  if (new Set(value).size < 16) return "LOW_DIVERSITY";
   for (let period = 1; period <= 16; period++) {
     const pattern = value.slice(0, period);
     if (pattern.repeat(Math.ceil(value.length / period)).slice(0, value.length) === value) {
-      throw new TypeError("Master secret must not be a repeated pattern");
+      return "REPEATED_PATTERN";
     }
   }
-  return decoded;
+  return "PASS";
+}
+
+export function validateMasterSecret(value) {
+  const status = classifyMasterSecret(value);
+  if (status === "LOW_DIVERSITY") {
+    throw new TypeError("Master secret does not meet the minimum diversity check");
+  }
+  if (status === "REPEATED_PATTERN") {
+    throw new TypeError("Master secret must not be a repeated pattern");
+  }
+  if (status !== "PASS") {
+    throw new TypeError("Master secret must be at least 43 base64url characters");
+  }
+  return Buffer.from(value, "utf8");
 }
 
 export function deriveMasterKeyMaps(masterSecrets) {
