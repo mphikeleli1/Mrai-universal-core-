@@ -118,6 +118,10 @@ jobs:
           set -euo pipefail
           output="$(node scripts/resolve-live-database.js)"
           printf '%s\n' "$output" | sed '/^database_id=/!d' >> "$GITHUB_OUTPUT"
+      - name: Mask resolved D1 identifier
+        env:
+          MRAI_LIVE_D1_DATABASE_ID: ${{ steps.database.outputs.database_id }}
+        run: node scripts/mask-live-identifiers.js
       - name: Enforce three-route cap before provisioning
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
