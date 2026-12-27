@@ -1,79 +1,85 @@
 -- REVIEW DRAFT ONLY. Do not apply until Claude reviews and explicitly approves.
--- Target: the isolated mrai-live-test-db only, through live-apply-reviewed-sql.yml.
--- No transaction-control statements: D1 executes this file as one atomic batch.
+-- Target: isolated mrai-live-test-db only, through live-apply-reviewed-sql.yml.
+-- This SQL is ONE layer of the free-tier control, not a no-charge guarantee.
+--
+-- ACCOUNT PRECONDITION (must be confirmed manually by B in Cloudflare Billing):
+-- Workers plan is Free AND no payment method is saved. Cloudflare Free refuses
+-- usage beyond its daily allowance (HTTP 429 / error 3036); it does not bill
+-- overage on this plan. Code cannot inspect or prove the account billing state.
+-- If this precondition is not true, DO NOT enable any model execution.
 --
 -- Model: @cf/meta/llama-3.3-70b-instruct-fp8-fast
--- Cloudflare Workers AI pricing page (last updated 2026-12-23):
--- https://developers.cloudflare.com/workers-ai/platform/pricing/
--- Input: USD 0.293 / million tokens = 26,668 Neurons / million tokens.
--- Output: USD 2.253 / million tokens = 204,805 Neurons / million tokens.
--- Cloudflare Workers AI billing: USD 0.011 / 1,000 Neurons.
--- Free allocation: 10,000 Neurons/day, reset 00:00 UTC.
+-- The deploy configuration must pin this exact model. No paid provider, paid
+-- model, or alternative model is permitted in the live-test deployment.
+-- Cloudflare Free allowance reference: 10,000 Neurons/day (subject to account
+-- plan and Cloudflare policy). UsageGate ceilings below are a graceful pause,
+-- not the hard no-charge protection.
 --
--- FX source: SARS Rates of Exchange, 2026-12-27:
--- https://tools.sars.gov.za/rex/Rates/MultipleDefault.aspx
--- SARS reports USD 0.055591 per ZAR (USD per rand).
--- Inverted for costing: ZAR 17.988523322120487 per USD.
--- This is the published SARS customs conversion rate, not a market mid-rate.
+-- ENGINEERING PEG, NOT A MARKET PRICE:
+-- 1 Neuron = 200 micro-ZAR. This deliberately conservative engineering peg is
+-- used only to express the Free allowance and pause ceilings in the existing
+-- ZAR schema. At launch, replace it with new append-only effective_from rows
+-- using the then-current real model price and documented FX rate.
 --
--- Existing core token bounds apply to EACH role: 21,008 input / 400 output.
--- The same model is configured for primary and fallback slots; each of the
--- three roles is separately reserved before inference.
--- USD prices converted to integer micro-ZAR per million tokens, rounded UP:
--- input 5,270,638; output 40,528,144.
--- Per-role worst-case: CEIL((21008*5270638 + 400*40528144)/1000000)
--- = 126,937 micro-ZAR. Combined three-role reservation = 380,811 micro-ZAR.
+-- Per-role token bounds: 21,008 input / 400 output.
+-- Input price: 26,668 * 200 = 5,333,600 micro-ZAR per million tokens.
+-- Output price: 204,805 * 200 = 40,961,000 micro-ZAR per million tokens.
+-- Per-role CHECK ceiling:
+-- CEIL((21008*5333600 + 400*40961000)/1000000) = 128,433 micro-ZAR.
+-- The gate reserves all three roles (primary, retry, fallback) together:
+-- 385,299 micro-ZAR worst-case reservation per message.
 --
--- Platform ceilings are deliberately conservative:
--- day: 8,500 Neurons equivalent (85% of the 10,000/day Free allowance)
---      = R1.681927, rounded UP to the next micro-ZAR.
--- month: 240,000 Neurons equivalent; below 8,500*30 = 255,000 Neurons
---        = R47.489702, rounded UP to the next micro-ZAR.
--- These are monetary equivalents using Cloudflare's published $0.011/1,000
--- Neuron rate and the SARS FX rate above. They are not Cloudflare billing rows.
+-- Daily pause ceiling: 9,000 Neurons * 200 = 1,800,000 micro-ZAR.
+-- This leaves 1,000 Neurons of margin below the stated 10,000/day allowance.
+-- Monthly pause ceiling: 31 * daily ceiling = 55,800,000 micro-ZAR.
+-- The daily ceiling is binding. Assuming a completed message uses only the
+-- primary role at the configured token bound (~642 Neurons), this is roughly
+-- 11 completed messages/day; retries/fallbacks consume more of the allowance.
 --
--- Audit hashes are SHA-256(canonical JSON {table,row}), using the repository's
--- src/core/security/canonical-json.js key-sorted JSON representation.
--- Hashes below were calculated from the exact inserted row values.
--- Effective timestamp is 2026-12-27T00:00:00.000Z; configuration is append-only.
+-- Cloudflare Free exhaustion (error 3036 / HTTP 429) remains retryable-then-
+-- safe-failure in the existing adapter. No paid fallback is allowed.
 --
--- This SQL inserts configuration only. It does not change flags, routes,
--- webhook configuration, Worker deployment, or send/receive WhatsApp messages.
+-- Audit hashes are SHA-256(canonical JSON {table,row}) using the repository's
+-- key-sorted canonical JSON. Hashes below match the exact inserted row values.
+-- Effective timestamp: 2026-12-27T00:00:00.000Z; configuration is append-only.
+--
+-- Inserts configuration only. Does not change flags, routes, webhook settings,
+-- Worker deployment, or send/receive WhatsApp messages.
 
 INSERT INTO operation_cost_bounds
   (op_type,model_role,max_input_tokens,max_output_tokens,
    input_price_micro_zar_per_mtok,output_price_micro_zar_per_mtok,
    worst_case_cost_micro_zar,currency,effective_from)
 VALUES
-  ('interpretation_text','primary',21008,400,5270638,40528144,126937,'ZAR','2026-12-27T00:00:00.000Z'),
-  ('interpretation_text','primary_retry',21008,400,5270638,40528144,126937,'ZAR','2026-12-27T00:00:00.000Z'),
-  ('interpretation_text','fallback',21008,400,5270638,40528144,126937,'ZAR','2026-12-27T00:00:00.000Z');
+  ('interpretation_text','primary',21008,400,5333600,40961000,128433,'ZAR','2026-12-27T00:00:00.000Z'),
+  ('interpretation_text','primary_retry',21008,400,5333600,40961000,128433,'ZAR','2026-12-27T00:00:00.000Z'),
+  ('interpretation_text','fallback',21008,400,5333600,40961000,128433,'ZAR','2026-12-27T00:00:00.000Z');
 
 INSERT INTO platform_limits(kind,limit_cost_micro_zar,currency,effective_from)
 VALUES
-  ('day',1681927,'ZAR','2026-12-27T00:00:00.000Z'),
-  ('month',47489702,'ZAR','2026-12-27T00:00:00.000Z');
+  ('day',1800000,'ZAR','2026-12-27T00:00:00.000Z'),
+  ('month',55800000,'ZAR','2026-12-27T00:00:00.000Z');
 
 INSERT INTO config_audit
   (audit_id,actor,table_name,before_hash,after_hash,reason,effective_at)
 VALUES
   ('live-cost-bound-primary-20261227','mrai-live-setup','operation_cost_bounds',NULL,
-   '129084a2c51628dd4ef5def22a783614d41fe055eead4c04b541acc41ab343f7',
-   'Reviewed model price bound; primary role; Cloudflare Workers AI pricing and SARS 2026-12-27 FX.',
+   '958aa3f6fb166e8cef7fcb534f8013db22297ecd13940b36b18dfeb9cfcb9c1f',
+   'Conservative engineering peg: 1 Neuron = 200 micro-ZAR; primary role; not a market price.',
    '2026-12-27T00:00:00.000Z'),
   ('live-cost-bound-primary-retry-20261227','mrai-live-setup','operation_cost_bounds',NULL,
-   '14d8f660557b3d1268d0a4c02685dda4cd687afbbde06ed5fde09189f315408a',
-   'Reviewed model price bound; primary_retry role; Cloudflare Workers AI pricing and SARS 2026-12-27 FX.',
+   '31aaf60105baa037b9c2cd1c3aa1b7ce3826d9bc0dfdb873da706a0c31a6a153',
+   'Conservative engineering peg: 1 Neuron = 200 micro-ZAR; primary_retry role; not a market price.',
    '2026-12-27T00:00:00.000Z'),
   ('live-cost-bound-fallback-20261227','mrai-live-setup','operation_cost_bounds',NULL,
-   'db46fc42b19d4cd61482fd4f026dae3e9e148561cb29b3d24890a001c355f654',
-   'Reviewed model price bound; fallback role; Cloudflare Workers AI pricing and SARS 2026-12-27 FX.',
+   '8abefe31fe73b2617700807c9aae5d6dcf7984bd3a6eeaaab33249167f8ddc83',
+   'Conservative engineering peg: 1 Neuron = 200 micro-ZAR; fallback role; not a market price.',
    '2026-12-27T00:00:00.000Z'),
   ('live-platform-limit-day-20261227','mrai-live-setup','platform_limits',NULL,
-   '6455639dc3130960b516244fef5d5579df16a33d467b709ecf67d1d12758662d',
-   'Daily platform ceiling: 8500 Neuron-equivalent budget, below Cloudflare Free 10000 Neurons/day.',
+   '24b7dd8ed8196d251c619cef78deb25d1fa24ddf1f2981b9d42bab0428caabf4',
+   'Daily graceful-pause ceiling: 9000 Neuron-equivalent; 1 Neuron = 200 micro-ZAR; not charge protection.',
    '2026-12-27T00:00:00.000Z'),
   ('live-platform-limit-month-20261227','mrai-live-setup','platform_limits',NULL,
-   'a8ed2c5630f88ca443f89be713e022dbd15d14329493fdea15021b9f129efbf0',
-   'Monthly platform ceiling: 240000 Neuron-equivalent budget, below 30 days at the 8500 daily ceiling.',
+   'ca3de162c68852ad7cf4dcbbca7c3bb6492539eae3f5f6a73d38ae1670b466cfe',
+   'Monthly graceful-pause ceiling: 31 times daily ceiling; daily limit is binding.',
    '2026-12-27T00:00:00.000Z');
