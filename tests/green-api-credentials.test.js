@@ -28,16 +28,52 @@ test("Green API credential check performs only the documented read-only GetSetti
   assert.equal(captured.init.cache, "no-store");
 });
 
-test("Green API credential check rejects unapproved hosts before making a request", async () => {
-  let called = false;
-  await assert.rejects(
-    checkGreenApiCredentials({
-      env: { ...env, GREEN_API_BASE_URL: "https://api.attacker.example" },
-      fetchImpl: async () => { called = true; return new Response("{}"); }
-    }),
-    /not an approved HTTPS API host/
-  );
-  assert.equal(called, false);
+test("Green API credential check accepts documented universal and four-digit instance hosts", async () => {
+  for (const baseUrl of [
+    "https://7107.api.greenapi.com",
+    "https://7103.api.green-api.com",
+    "https://api.greenapi.com"
+  ]) {
+    let requestedHost;
+    const result = await checkGreenApiCredentials({
+      env: { ...env, GREEN_API_BASE_URL: baseUrl },
+      fetchImpl: async url => {
+        requestedHost = new URL(url).hostname;
+        return new Response(JSON.stringify({ wid: "27820001111@c.us" }), { status: 200 });
+      }
+    });
+    assert.equal(result.hostname, new URL(baseUrl).hostname);
+    assert.equal(requestedHost, new URL(baseUrl).hostname);
+  }
+});
+
+test("Green API credential check rejects malformed and lookalike hosts before making a request", async () => {
+  const rejected = [
+    "https://7107.api.greenapi.com.evil.com",
+    "https://evil7107.api.greenapi.com",
+    "https://7107.api.greenapi.co",
+    "https://api.greenapi.com.attacker.net",
+    "http://7107.api.greenapi.com",
+    "https://7107.api.greenapi.com:8443",
+    "https://user@7107.api.greenapi.com",
+    "https://7107.api.greenapi.com/path",
+    "https://7107.api.greenapi.com?x=1",
+    "https://7107.api.greenapi.com#fragment",
+    "https://123.api.greenapi.com",
+    "https://12345.api.greenapi.com"
+  ];
+  for (const baseUrl of rejected) {
+    let called = false;
+    await assert.rejects(
+      checkGreenApiCredentials({
+        env: { ...env, GREEN_API_BASE_URL: baseUrl },
+        fetchImpl: async () => { called = true; return new Response("{}"); }
+      }),
+      /not an approved HTTPS API host/,
+      baseUrl
+    );
+    assert.equal(called, false, baseUrl);
+  }
 });
 
 test("Green API credential check rejects HTTP errors without exposing provider response content", async () => {

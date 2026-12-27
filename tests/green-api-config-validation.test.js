@@ -29,7 +29,38 @@ test("Green API deploy validation does not require a manually supplied webhook t
   assert.doesNotMatch(result.stdout + result.stderr, /WEBHOOK_TOKEN|webhook token/);
 });
 
-test("Green API deploy validation still rejects malformed instance IDs and API URLs", () => {
+test("Green API deploy validation accepts universal and four-digit instance hosts", () => {
+  for (const baseUrl of [
+    "https://7107.api.greenapi.com",
+    "https://7103.api.green-api.com",
+    "https://api.greenapi.com"
+  ]) {
+    const result = run({ ...valid, GREEN_API_BASE_URL: baseUrl });
+    assert.equal(result.status, 0, baseUrl + ": " + result.stderr);
+  }
+});
+
+test("Green API deploy validation rejects malformed and lookalike hosts", () => {
+  const rejected = [
+    "https://7107.api.greenapi.com.evil.com",
+    "https://evil7107.api.greenapi.com",
+    "https://7107.api.greenapi.co",
+    "https://api.greenapi.com.attacker.net",
+    "http://7107.api.greenapi.com",
+    "https://7107.api.greenapi.com:8443",
+    "https://user@7107.api.greenapi.com",
+    "https://7107.api.greenapi.com/path",
+    "https://7107.api.greenapi.com?x=1",
+    "https://7107.api.greenapi.com#fragment",
+    "https://123.api.greenapi.com",
+    "https://12345.api.greenapi.com"
+  ];
+  for (const baseUrl of rejected) {
+    const result = run({ ...valid, GREEN_API_BASE_URL: baseUrl });
+    assert.notEqual(result.status, 0, baseUrl);
+  }
+});
+
+test("Green API deploy validation rejects malformed instance IDs", () => {
   assert.notEqual(run({ ...valid, GREEN_API_INSTANCE_ID: "not-numeric" }).status, 0);
-  assert.notEqual(run({ ...valid, GREEN_API_BASE_URL: "http://api.green-api.com" }).status, 0);
 });

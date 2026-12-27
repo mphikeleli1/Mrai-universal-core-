@@ -1,7 +1,7 @@
 import { pathToFileURL } from "node:url";
+import { GREEN_API_ALLOWED_HOST } from "./green-api-host.js";
 
 const MIN_API_TOKEN_LENGTH = 20;
-const ALLOWED_HOST = /^(?:api\.greenapi\.com|api\.green-api\.com|[a-z0-9-]+\.api\.green-api\.com)$/i;
 
 function readConfig(env) {
   const instanceId = env.GREEN_API_INSTANCE_ID;
@@ -20,7 +20,7 @@ function readConfig(env) {
     throw new TypeError("Green API base URL is missing or invalid");
   }
   if (parsed.protocol !== "https:" || parsed.username || parsed.password || parsed.port ||
-      parsed.pathname !== "/" || parsed.search || parsed.hash || !ALLOWED_HOST.test(parsed.hostname)) {
+      parsed.pathname !== "/" || parsed.search || parsed.hash || !GREEN_API_ALLOWED_HOST.test(parsed.hostname)) {
     throw new TypeError("Green API base URL is not an approved HTTPS API host");
   }
   return Object.freeze({ instanceId, apiToken, baseUrl: parsed.origin, hostname: parsed.hostname });
