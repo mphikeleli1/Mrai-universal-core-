@@ -17,12 +17,18 @@ jobs:
         with:
           ref: main
           persist-credentials: false
+      - name: Verify required environment secrets are present
+        env:
+          GREEN_API_INSTANCE_ID: ${{ secrets.GREEN_API_INSTANCE_ID }}
+          GREEN_API_API_TOKEN: ${{ secrets.GREEN_API_API_TOKEN }}
+          GREEN_API_BASE_URL: ${{ secrets.GREEN_API_BASE_URL }}
+        run: node scripts/check-required-secrets.js GREEN_API_INSTANCE_ID GREEN_API_API_TOKEN GREEN_API_BASE_URL
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: 22
       - name: Verify Green API credentials using read-only GetSettings
         env:
-          GREEN_API_INSTANCE_ID: \${{ secrets.GREEN_API_INSTANCE_ID }}
-          GREEN_API_API_TOKEN: \${{ secrets.GREEN_API_API_TOKEN }}
-          GREEN_API_BASE_URL: \${{ secrets.GREEN_API_BASE_URL }}
+          GREEN_API_INSTANCE_ID: ${{ secrets.GREEN_API_INSTANCE_ID }}
+          GREEN_API_API_TOKEN: ${{ secrets.GREEN_API_API_TOKEN }}
+          GREEN_API_BASE_URL: ${{ secrets.GREEN_API_BASE_URL }}
         run: node scripts/check-green-api-credentials.js
