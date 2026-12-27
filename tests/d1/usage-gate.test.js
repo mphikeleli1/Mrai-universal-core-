@@ -62,7 +62,15 @@ async function seedJob(owner,jobId) {
 }
 async function seedCostConfig({limits=true,bounds=true,effectiveFrom="2026-12-26T00:00:00.000Z"}={}) {
   clockValue="2026-12-26T21:00:00.000Z";
-  await db.prepare("UPDATE platform_cost_windows SET reserved_cost_micro_zar=0,actual_cost_micro_zar=0").run();
+  // This suite shares one local D1 database. Retire prior test reservations before
+  // zeroing global cost windows so the sweeper cannot release old fixtures against
+  // the next test's freshly seeded counters.
+  await db.batch([
+    db.prepare("UPDATE usage_reservations SET status='RELEASED',updated_at=? WHERE status='HELD'").bind(clockValue),
+    db.prepare("UPDATE usage_reservation_allocations SET status='RELEASED' WHERE status='HELD'"),
+    db.prepare("UPDATE usage_periods SET reserved_milli=0"),
+    db.prepare("UPDATE platform_cost_windows SET reserved_cost_micro_zar=0,actual_cost_micro_zar=0")
+  ]);
   if(bounds) {
     const roles=["primary","primary_retry","fallback"];
     for(const role of roles) await db.prepare(`INSERT OR IGNORE INTO operation_cost_bounds
@@ -194,7 +202,7 @@ test("expired claimed reservation becomes UNCERTAIN and retains full cost until 
   await seedJob("uncertain-owner","uncertain-job");
   const usage=gate(),result=await reserve("uncertain-owner","uncertain-job",usage);
   await claim("uncertain-job",result.reservationId,"2026-12-26T20:59:00.000Z");
-  const released=await db.batch(usage.prepareRelease({reservationId:result.reservationId}));
+  const released=await db.batch(usage.prepareRelease(result));
   assert.equal(released.filter(item=>Number(item.meta?.changes??item.changes??0)===1).length,6);
   const row=await db.prepare("SELECT status FROM usage_reservations WHERE reservation_id=?").bind(result.reservationId).first();
   assert.equal(row.status,"UNCERTAIN");
@@ -253,7 +261,7 @@ test("FAILED_FINAL with recorded attempts settles only known provider cost",asyn
     .bind("fence-known-job","c".repeat(64),now()).run();
   await db.prepare(`UPDATE interpretation_jobs SET status='FAILED_FINAL',lease_expires_at=NULL,
     fencing_token=NULL,updated_at=? WHERE job_id='known-job'`).bind(now()).run();
-  const results=await db.batch(usage.prepareRelease({reservationId:result.reservationId}));
+  const results=await db.batch(usage.prepareRelease(result));
   assert.equal(results.filter(item=>Number(item.meta?.changes??item.changes??0)===1).length,6);
   const win=await db.prepare("SELECT reserved_cost_micro_zar,actual_cost_micro_zar FROM platform_cost_windows WHERE kind='day'").first();
   assert.equal(win.reserved_cost_micro_zar,0);
@@ -270,7 +278,7 @@ test("later job generation keeps provider cost UNCERTAIN until reviewed reconcil
   await db.prepare(`UPDATE interpretation_jobs SET generation=1,status='PENDING',
     current_reservation_id=NULL,lease_expires_at=NULL,fencing_token=NULL,updated_at=? WHERE job_id='generation-job'`)
     .bind(now()).run();
-  const released=await db.batch(usage.prepareRelease({reservationId:result.reservationId}));
+  const released=await db.batch(usage.prepareRelease(result));
   assert.equal(released.filter(item=>Number(item.meta?.changes??item.changes??0)===1).length,6);
   const row=await db.prepare("SELECT status FROM usage_reservations WHERE reservation_id=?").bind(result.reservationId).first();
   assert.equal(row.status,"UNCERTAIN");
