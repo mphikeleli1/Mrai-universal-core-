@@ -33,3 +33,17 @@ test("Cloudflare credential validation reports malformed credentials separately"
     }
   );
 });
+
+test("Cloudflare credential validation refuses the legacy Zweepee account ID", () => {
+  assert.throws(
+    () => validateCloudflareCredentials({
+      accountId: "afaaee91a3dc92ff6240c7f3a6643308",
+      token: validToken
+    }),
+    error => {
+      assert.match(error.message, /refused legacy account/);
+      assert.doesNotMatch(error.message, /afaaee91a3dc92ff6240c7f3a6643308/);
+      return true;
+    }
+  );
+});
