@@ -268,9 +268,8 @@ test("real D1 completion rolls back at every statement boundary and commits job 
     assert.equal((await repository.complete({
       job,interpretationId,payload,result,reservation,gate:usage,operationType:"interpretation_text"
     })).status,"done",item.name+" retry");
-    assert.equal((await repository.complete({
-      job,interpretationId,payload,result,reservation,gate:usage,operationType:"interpretation_text"
-    })).status,"rejected",item.name+" repeat is a no-op");
+    const repeatedCommit=await db.batch(usage.prepareCommit(reservation,"interpretation_text"));
+    assert.ok(repeatedCommit.every(item=>Number(item.meta?.changes??item.changes??0)===0),item.name+" repeated commit is a no-op");
     const finalJob=await db.prepare("SELECT status FROM interpretation_jobs WHERE job_id=?").bind(jobId).first();
     const finalReservation=await db.prepare("SELECT status FROM usage_reservations WHERE reservation_id=?").bind(reservation.reservationId).first();
     const finalAllocation=await db.prepare("SELECT status FROM usage_reservation_allocations WHERE reservation_id=?").bind(reservation.reservationId).first();
