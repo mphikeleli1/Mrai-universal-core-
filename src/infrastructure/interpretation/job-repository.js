@@ -226,7 +226,18 @@ export function createD1InterpretationJobRepository(db, { clock, idGenerator, le
       `).bind(now).all();
       let recovered = 0;
       for (const row of rows.results || []) {
-        const reservation = row.current_reservation_id ? { reservationId: row.current_reservation_id } : null;
+        const reservationRow = row.current_reservation_id
+          ? await db.prepare(`
+            SELECT reservation_id,created_at FROM usage_reservations WHERE reservation_id=?
+          `).bind(row.current_reservation_id).first()
+          : null;
+        // A running job with a reservation must carry the reservation's original
+        // timestamp into UsageGate so cost is accounted against its original UTC
+        // day/month windows. If the row is missing, fail closed and do not requeue.
+        if (row.current_reservation_id && !reservationRow) continue;
+        const reservation = reservationRow
+          ? { reservationId: reservationRow.reservation_id, createdAt: reservationRow.created_at }
+          : null;
         const statements = [];
         if (reservation) {
           const release = gate.prepareRelease(reservation, "interpretation_text");
