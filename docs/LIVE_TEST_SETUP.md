@@ -28,7 +28,7 @@ GitHub does not let a workflow file create or enforce its own environment protec
 
 Cloudflare's current Workers authorization rules do not allow an API token to create a brand-new Worker. Creating one requires Workers Admin at product scope, and Cloudflare says API tokens do not support that platform-level Developer Platform role. Therefore GitHub cannot create the first Worker with the narrow token.
 
-Before running the deploy workflow, B must create an empty Worker named `mrai-live-test` once in the Cloudflare dashboard, with no route or public `workers.dev` URL enabled. The workflow checks that this exact Worker already exists and fails closed if it does not. GitHub then handles deployments and secret installation. No other routine Cloudflare dashboard work is intended.
+Before running the deploy workflow, B must create a dedicated Cloudflare account for the new mrAI core, then create an empty Worker named `mrai-live-test` in that account, with no route or public `workers.dev` URL enabled. The account must contain no legacy mrAI databases or production Workers. The workflow checks that this exact Worker already exists and fails closed if it does not. GitHub then handles deployments and secret installation. This extra account is the isolation boundary required by the documented token scopes.
 
 ## GitHub environment secrets
 
@@ -51,10 +51,10 @@ The workflow derives 32-byte AES/HMAC keys with HKDF-SHA256. The salt is fixed t
 Do not use the existing all-access token.
 
 The workflows need:
-- **Account -> D1 -> Edit**: create the new D1 database, apply migrations/approved SQL, and run the small route/outbox safety queries.
-- **Account -> Workers Scripts -> Edit**: deploy code and install Worker secrets on an existing Worker. Cloudflare documents this as the Editor role at the Workers product scope: it can update/deploy existing Workers but cannot create or delete Workers.
+- **Account -> D1 -> Edit**: create the new D1 database, apply migrations/approved SQL, and run the small route/outbox safety queries. Cloudflare documents this as an account permission, not a per-database permission. It can write every D1 database in the selected account; the D1 API endpoints are account-scoped. No per-D1 API-token scope is documented.
+- **Account -> Workers Scripts -> Edit**: deploy code and install Worker secrets on an existing Worker. Cloudflare documents this as the Editor role at the Workers product scope: it can update/deploy existing Workers but cannot create or delete Workers. This permission is also account-wide across existing Workers.
 
-Cloudflare's published API-token permission list exposes `Workers Scripts Edit` at account scope. It does not list a per-Worker token permission in that selector. The published Workers role docs describe individual-Worker Editor scope, but the current API-token docs do not confirm that this narrower scope can be selected for this token. **Treat per-Worker token scope as unverified.** If the token UI offers an individual-Worker Editor permission scoped only to `mrai-live-test`, use that. If it does not, an account-scoped `Workers Scripts Edit` token can modify every existing Worker in this Cloudflare account. Do not accept that broader scope without Claude's explicit security approval; a dedicated Cloudflare account for this project is the safer alternative.
+**Do not create this token in the existing Cloudflare account if that account contains legacy mrAI databases or production Workers.** The scripts' fixed-name guards prevent accidental targeting, but they cannot narrow the token's underlying authority. Use a dedicated Cloudflare account containing only this new mrAI test Worker and D1 database. In that isolated account, the two account-level permissions are confined to the new project's resources. The exact per-Worker API-token scope remains unverified and is not relied upon.
 
 No Zone permissions, User permissions, KV, R2, Queues, Workers Routes, Workers AI, billing, or global account permissions are required by these workflows.
 

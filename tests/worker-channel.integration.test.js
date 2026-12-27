@@ -204,7 +204,7 @@ test("worker recovers a crash between durable ingress and acknowledgement enqueu
 });
 
 test("out-of-order and ordinary receipts match only their exact outbound messages", async () => {
-  const { database, env } = await fixture();
+  const { database, env } = await fixture({ outbound: "on" });
   const originalFetch = globalThis.fetch;
   let sends = 0;
   try {
@@ -242,7 +242,7 @@ test("out-of-order and ordinary receipts match only their exact outbound message
 });
 
 test("a provider timeout becomes UNKNOWN and is never automatically resent", async () => {
-  const { database, env } = await fixture();
+  const { database, env } = await fixture({ outbound: "on" });
   const originalFetch = globalThis.fetch;
   let sends = 0;
   let timeout = true;
