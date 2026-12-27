@@ -8,7 +8,7 @@ This repository is public. Workflow inputs and Actions logs are public. Therefor
 - Never put a phone number, WhatsApp chat ID, API token, master secret, key, ciphertext, or personal data in a workflow input, commit, issue, or log.
 - Test chat IDs are read only from GitHub environment secrets: `MRAI_TEST_CHAT_ID_1`, then optionally `_2` and `_3`. The SQL inserts enforce a hard maximum of three active routes, including routes already present.
 - Every live workflow is `workflow_dispatch` only, has `contents: read`, checks out `main`, verifies the exact expected commit SHA, uses a shared concurrency lock, and references the protected `mrai-live` environment.
-- No live workflow is triggered by push, pull request, or `pull_request_target`. Each workflow refuses to run unless dispatched from `main`.
+- No live workflow is triggered by push, pull request, or `pull_request_target`. Each workflow has a defense-in-depth main-ref check. The protected environment's deployment-branch restriction to `main` is the hard boundary; a branch can change its own workflow guard.
 - Actions are pinned to full commit SHAs. No workflow prints secret values or uploads generated SQL/key files as artifacts.
 - Pull-request code receives no Cloudflare secrets. Live workflows can only run from `main` after merge and require the protected environment approval.
 
@@ -22,7 +22,7 @@ The repository is public. GitHub's current documentation says required reviewers
 4. Do not enable self-review prevention if B is both the workflow initiator and required reviewer; B must be able to approve their own explicitly initiated run. Do not allow administrator bypass if the setting is available.
 5. Only after protection is saved, add the environment secrets listed below.
 
-GitHub does not let a workflow file create or enforce its own environment protection rules. A missing or incorrectly configured environment is a setup blocker; do not add secrets until the protection rule is visibly configured.
+GitHub does not let a workflow file create or enforce its own environment protection rules. A missing or incorrectly configured environment is a setup blocker; do not add secrets until the required reviewer and `main`-only deployment restriction are visibly configured. The branch restriction is essential because a workflow file on a feature branch could be modified to remove its own main-ref check.
 
 ## One unavoidable Cloudflare dashboard action
 
