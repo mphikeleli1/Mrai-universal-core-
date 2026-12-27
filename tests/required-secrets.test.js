@@ -70,10 +70,10 @@ test("all live workflow jobs bind secret access to the protected environment", (
 
   for (const relativePath of workflowPaths) {
     const workflow = readFileSync(new URL(relativePath, import.meta.url), "utf8");
-    const jobsStart = workflow.indexOf("\\njobs:\\n");
+    const jobsStart = workflow.indexOf("\njobs:\n");
     assert.notEqual(jobsStart, -1, relativePath + " must declare jobs");
     const jobsSection = workflow.slice(jobsStart + 7);
-    const starts = [...jobsSection.matchAll(/^  ([A-Za-z0-9_-]+):\\s*$/gm)];
+    const starts = [...jobsSection.matchAll(/^  ([A-Za-z0-9_-]+):\s*$/gm)];
     assert.ok(starts.length > 0, relativePath + " must contain jobs");
 
     for (let index = 0; index < starts.length; index++) {
@@ -81,14 +81,14 @@ test("all live workflow jobs bind secret access to the protected environment", (
       const end = index + 1 < starts.length ? starts[index + 1].index : jobsSection.length;
       const block = jobsSection.slice(start, end);
       const jobName = starts[index][1];
-      const hasEnvironment = /^    environment:\\s*\\S+/m.test(block);
+      const hasEnvironment = /^    environment:\s*\S+/m.test(block);
 
       if (!hasEnvironment) {
-        assert.doesNotMatch(block, /\\$\\{\\{\\s*secrets\\./, relativePath + " job " + jobName + " must not reference secrets without an environment");
+        assert.doesNotMatch(block, /\$\{\{\s*secrets\./, relativePath + " job " + jobName + " must not reference secrets without an environment");
         continue;
       }
 
-      const stepStarts = block.split("\\n").filter(line => /^      - /.test(line));
+      const stepStarts = block.split("\n").filter(line => /^      - /.test(line));
       const checkoutIndex = stepStarts.findIndex(line => line.includes("actions/checkout@"));
       assert.notEqual(checkoutIndex, -1, relativePath + " job " + jobName + " must checkout first");
       assert.equal(
