@@ -208,6 +208,85 @@ test("local_result releases reserved interpretation units and cost with a zero-u
   assert.deepEqual(ledger,{units_milli:0,cost_micro_zar:0});
 });
 
+test("real D1 completion rolls back at every statement boundary and commits job plus UsageGate together",async()=>{
+  const boundaries=[
+    {name:"job completion",table:"interpretation_jobs",event:"UPDATE",when:job=>`NEW.job_id='${job}' AND NEW.status='DONE'`},
+    {name:"sealed result payload",table:"protected_payloads",event:"INSERT",when:(_,payload)=>`NEW.payload_id='${payload}'`},
+    {name:"interpretation insert",table:"interpretations",event:"INSERT",when:(_,__,interpretation)=>`NEW.interpretation_id='${interpretation}'`},
+    {name:"usage period counter",table:"usage_periods",event:"UPDATE",when:(_,__,___,period)=>`OLD.period_id='${period}'`},
+    {name:"UTC day cost counter",table:"platform_cost_windows",event:"UPDATE",when:()=>`OLD.kind='day'`},
+    {name:"UTC month cost counter",table:"platform_cost_windows",event:"UPDATE",when:()=>`OLD.kind='month'`},
+    {name:"usage commit ledger",table:"usage_ledger",event:"INSERT",when:(_,__,___,____,reservation)=>`NEW.idempotency_key='commit:${reservation}'`},
+    {name:"reservation status",table:"usage_reservations",event:"UPDATE",when:(_,__,___,____,reservation)=>`OLD.reservation_id='${reservation}' AND NEW.status='COMMITTED'`},
+    {name:"allocation status",table:"usage_reservation_allocations",event:"UPDATE",when:(_,__,___,____,reservation)=>`OLD.reservation_id='${reservation}' AND NEW.status='COMMITTED'`}
+  ];
+  for(let index=0;index<boundaries.length;index++){
+    await seedCostConfig();
+    const owner="atomic-usage-owner-"+index,jobId="atomic-usage-job-"+index;
+    await seedJob(owner,jobId);
+    const usage=gate(),reservation=await reserve(owner,jobId,usage);
+    assert.equal(reservation.allowed,true);
+    await claim(jobId,reservation.reservationId);
+    const job=await db.prepare("SELECT job_id,owner_user_id,fencing_token FROM interpretation_jobs WHERE job_id=?").bind(jobId).first();
+    await db.prepare(`INSERT INTO interpretation_attempts
+      (attempt_id,job_id,attempt_number,fencing_token,model_role,model_id,prompt_version,prompt_sha256,
+       outcome,reason_code,attempted_at)
+      VALUES(?,?,1,?,'primary','model-primary','v1',?,'valid',NULL,?)`)
+      .bind("atomic-usage-attempt-"+index,jobId,job.fencing_token,"d".repeat(64),now()).run();
+    const payloadId="atomic-usage-payload-"+index;
+    const interpretationId="atomic-usage-interpretation-"+index;
+    const payload={payloadId,ownerUserId:owner,keyId:"seal-1",algorithm:"AES-256-GCM",
+      nonceB64:"bm9uY2U=",ciphertextB64:"Y2lwaGVydGV4dA==",authTagB64:"YXV0aFRhZw=="};
+    const result={kind:"informational",confidence:"high"};
+    const repository=createD1InterpretationJobRepository(db,{clock,idGenerator:ids});
+    const item=boundaries[index],trigger="force_usage_completion_boundary_"+index;
+    const condition=item.when(jobId,payloadId,interpretationId,reservation.periodId,reservation.reservationId);
+    await db.prepare(`CREATE TRIGGER ${trigger} BEFORE ${item.event} ON ${item.table}
+      WHEN ${condition}
+      BEGIN SELECT RAISE(ABORT,'forced usage completion boundary'); END`).run();
+    await assert.rejects(repository.complete({
+      job,interpretationId,payload,result,reservation,gate:usage,operationType:"interpretation_text"
+    }),/forced usage completion boundary/,item.name);
+    await db.prepare(`DROP TRIGGER ${trigger}`).run();
+
+    const jobAfter=await db.prepare("SELECT status FROM interpretation_jobs WHERE job_id=?").bind(jobId).first();
+    const reservationAfter=await db.prepare("SELECT status FROM usage_reservations WHERE reservation_id=?").bind(reservation.reservationId).first();
+    const allocationAfter=await db.prepare("SELECT status FROM usage_reservation_allocations WHERE reservation_id=?").bind(reservation.reservationId).first();
+    const periodAfter=await db.prepare("SELECT used_milli,reserved_milli FROM usage_periods WHERE period_id=?").bind(reservation.periodId).first();
+    const costsAfter=await costWindow();
+    assert.equal(jobAfter.status,"RUNNING",item.name+" job rollback");
+    assert.equal(reservationAfter.status,"HELD",item.name+" reservation rollback");
+    assert.equal(allocationAfter.status,"HELD",item.name+" allocation rollback");
+    assert.equal(periodAfter.used_milli,0,item.name+" usage rollback");
+    assert.equal(periodAfter.reserved_milli,1000,item.name+" reserved usage rollback");
+    assert.equal(costsAfter.reserved_cost_micro_zar,3,item.name+" reserved cost rollback");
+    assert.equal(costsAfter.actual_cost_micro_zar,0,item.name+" actual cost rollback");
+    assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM protected_payloads WHERE payload_id=?").bind(payloadId).first()).n,0,item.name+" payload rollback");
+    assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM interpretations WHERE interpretation_id=?").bind(interpretationId).first()).n,0,item.name+" interpretation rollback");
+    assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM usage_ledger WHERE reservation_id=? AND kind='COMMIT'").bind(reservation.reservationId).first()).n,0,item.name+" ledger rollback");
+
+    assert.equal((await repository.complete({
+      job,interpretationId,payload,result,reservation,gate:usage,operationType:"interpretation_text"
+    })).status,"done",item.name+" retry");
+    assert.equal((await repository.complete({
+      job,interpretationId,payload,result,reservation,gate:usage,operationType:"interpretation_text"
+    })).status,"rejected",item.name+" repeat is a no-op");
+    const finalJob=await db.prepare("SELECT status FROM interpretation_jobs WHERE job_id=?").bind(jobId).first();
+    const finalReservation=await db.prepare("SELECT status FROM usage_reservations WHERE reservation_id=?").bind(reservation.reservationId).first();
+    const finalAllocation=await db.prepare("SELECT status FROM usage_reservation_allocations WHERE reservation_id=?").bind(reservation.reservationId).first();
+    const finalPeriod=await db.prepare("SELECT used_milli,reserved_milli FROM usage_periods WHERE period_id=?").bind(reservation.periodId).first();
+    const finalCosts=await costWindow();
+    assert.equal(finalJob.status,"DONE");
+    assert.equal(finalReservation.status,"COMMITTED");
+    assert.equal(finalAllocation.status,"COMMITTED");
+    assert.equal(finalPeriod.used_milli,1000);
+    assert.equal(finalPeriod.reserved_milli,0);
+    assert.equal(finalCosts.reserved_cost_micro_zar,0);
+    assert.equal(finalCosts.actual_cost_micro_zar,1);
+    assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM usage_ledger WHERE reservation_id=? AND kind='COMMIT'").bind(reservation.reservationId).first()).n,1);
+  }
+});
+
 test("never-claimed reservation is safely released exactly once",async()=>{
   await seedCostConfig();
   await seedJob("safe-owner","safe-job");
