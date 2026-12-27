@@ -8,7 +8,7 @@ const checker = readFileSync(new URL("../scripts/check-green-api-credentials.js"
 
 test("isolated Worker deployment requires only the three Green API connection secrets", () => {
   for (const name of ["GREEN_API_INSTANCE_ID", "GREEN_API_API_TOKEN", "GREEN_API_BASE_URL"]) {
-    assert.ok(deploy.includes(name + ": $" + "{ secrets." + name + " }}"));
+    assert.ok(deploy.includes(name + ": $" + "{{ secrets." + name + " }}"));
     assert.ok(deploy.includes("secret put " + name + " --config"));
   }
   assert.doesNotMatch(deploy, /GREEN_API_WEBHOOK_TOKEN:\s*\$\{\{\s*secrets\./);
