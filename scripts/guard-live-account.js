@@ -27,8 +27,12 @@ async function listAll({ accountId, token, path, fetchImpl }) {
       throw new Error("Cloudflare account resource check returned an invalid response; refusing remote operation");
     }
     all.push(...body.result);
-    const totalPages = Number(body.result_info?.total_pages ?? page);
-    if (page >= totalPages) return all;
+    const totalPages = body.result_info?.total_pages;
+    if (totalPages !== undefined && (!Number.isInteger(totalPages) || totalPages < 1 || totalPages > 100)) {
+      throw new Error("Cloudflare account pagination metadata is invalid; refusing remote operation");
+    }
+    if (totalPages !== undefined && page >= totalPages) return all;
+    if (totalPages === undefined && body.result.length < 100) return all;
   }
   throw new Error("Cloudflare account resource listing exceeded its safety limit");
 }
