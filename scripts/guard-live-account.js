@@ -1,5 +1,7 @@
 import { LIVE_DATABASE_NAME, LIVE_WORKER_NAME } from "./guard-live-target.js";
 
+const REFUSED_CLOUDFLARE_ACCOUNT_ID = "afaaee91a3dc92ff6240c7f3a6643308";
+
 function assertExactResources(databases, workers, allowMissingDatabase = false) {
   const databaseNames = databases.map(item => item?.name).sort();
   const workerNames = workers.map(item => item?.id ?? item?.name).sort();
@@ -52,7 +54,9 @@ export function validateCloudflareCredentials({ accountId, token }) {
   const malformed = [];
 
   if (typeof accountId !== "string" || accountId.length === 0) missing.push("CLOUDFLARE_ACCOUNT_ID");
-  else if (!/^[a-f0-9]{32}$/i.test(accountId)) malformed.push("CLOUDFLARE_ACCOUNT_ID");
+  else if (accountId === REFUSED_CLOUDFLARE_ACCOUNT_ID) {
+    throw new TypeError("CLOUDFLARE_ACCOUNT_ID is a refused legacy account; refusing remote operation.");
+  } else if (!/^[a-f0-9]{32}$/i.test(accountId)) malformed.push("CLOUDFLARE_ACCOUNT_ID");
 
   if (typeof token !== "string" || token.length === 0) missing.push("CLOUDFLARE_API_TOKEN");
   else if (token.length < 20 || token.trim() !== token) malformed.push("CLOUDFLARE_API_TOKEN");
