@@ -74,6 +74,16 @@ After a replacement token is safely stored and confirmed working, revoke the exi
 - The flag workflow defaults every execution flag and the public endpoint to off. It refuses unsafe combinations, and refuses to turn outbound on unless the pending outbox count is verified as zero. For first activation, enable outbound while the outbox is empty and keep replies/acknowledgements off; then use a separate approved run to enable the chosen reply path. If the system was paused with queued rows, do not simply re-enable outbound: first inspect and safely reconcile those rows through a separately reviewed procedure; never silently delete or force-send them. Green API settings are validated against the documented HTTPS host patterns and installed as Worker secrets via stdin in both deploy and flag workflows.
 - The emergency hard-stop order is mandatory: first log out the Green API instance or clear its webhook in the Green API console; second, in the Cloudflare dashboard, turn `OUTBOUND_ENABLED` off and disable the `workers.dev` URL; third, run the `live-emergency-stop.yml` workflow. The first two actions are independent of D1 lookup and must not wait for the workflow.
 
+## Emergency hard-stop order
+
+Follow these three independent stops in this exact order:
+
+1. **Green API console:** log out the instance or clear its webhook.
+2. **Cloudflare dashboard:** turn `OUTBOUND_ENABLED` off and disable the `workers.dev` URL.
+3. **Emergency workflow:** run `live-emergency-stop.yml` from `main` with the exact approved commit SHA and approve it through the protected `mrai-live` environment.
+
+The first two stops do not depend on D1 lookup and must be done before starting the workflow. If the workflow's database lookup fails, it stops without preparing or deploying a partial configuration.
+
 ## Emergency stop workflow
 
 The emergency workflow is manual-only, protected by the `mrai-live` environment, and requires the exact approved main commit SHA. It uses the Cloudflare API token and account ID, but does not require the master secret, derived keys, or Green API credentials.
