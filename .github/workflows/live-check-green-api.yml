@@ -1,0 +1,28 @@
+name: mrAI live - read-only Green API credential check
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check-green-api:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    environment: mrai-live
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: main
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22
+      - name: Verify Green API credentials using read-only GetSettings
+        env:
+          GREEN_API_INSTANCE_ID: \${{ secrets.GREEN_API_INSTANCE_ID }}
+          GREEN_API_API_TOKEN: \${{ secrets.GREEN_API_API_TOKEN }}
+          GREEN_API_BASE_URL: \${{ secrets.GREEN_API_BASE_URL }}
+        run: node scripts/check-green-api-credentials.js
