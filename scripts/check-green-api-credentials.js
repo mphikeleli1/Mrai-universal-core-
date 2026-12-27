@@ -64,13 +64,13 @@ async function main() {
   try {
     const result = await checkGreenApiCredentials();
     hostname = result.hostname;
-    process.stdout.write("Green API credential check: PASS (host=" + hostname + ").\\n");
+    process.stdout.write("Green API credential check: PASS (host=" + hostname + ").\n");
   } catch (error) {
     try {
       const config = readConfig(process.env);
       hostname = config.hostname;
     } catch {}
-    process.stderr.write("Green API credential check: FAIL (host=" + hostname + ").\\n");
+    process.stderr.write("Green API credential check: FAIL (host=" + hostname + ").\n");
     process.exitCode = 1;
   }
 }
