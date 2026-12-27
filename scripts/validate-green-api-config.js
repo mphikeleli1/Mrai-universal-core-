@@ -6,8 +6,8 @@ const baseUrl = process.env.GREEN_API_BASE_URL;
 if (typeof instanceId !== "string" || !/^\d{6,20}$/.test(instanceId)) {
   throw new TypeError("Green API instance ID is missing or invalid");
 }
-for (const [name, value] of [["API token", apiToken], ["webhook token", webhookToken]]) {
-  if (typeof value !== "string" || value.length < 20) {
+for (const [name, value, minimum] of [["API token", apiToken, 20], ["webhook token", webhookToken, 32]]) {
+  if (typeof value !== "string" || value.length < minimum) {
     throw new TypeError("Green API " + name + " is missing or invalid");
   }
 }
