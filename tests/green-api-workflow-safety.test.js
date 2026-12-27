@@ -39,8 +39,6 @@ test("credential checker uses only GET GetSettings, rejects redirects and suppre
 });
 
 test("flag changes preserve the generated Worker webhook token and no longer require a GitHub token secret", () => {
-  assert.doesNotMatch(flagWorkflow, /GREEN_API_WEBHOOK_TOKEN:\\s*\\$\\{\\{\\s*secrets\\./);
-  assert.doesNotMatch(flagWorkflow, /check-required-secrets\\.js[^\\n]*GREEN_API_WEBHOOK_TOKEN/);
-  assert.doesNotMatch(flagWorkflow, /secret put GREEN_API_WEBHOOK_TOKEN/);
-  assert.doesNotMatch(validator, /GREEN_API_WEBHOOK_TOKEN|webhook token/);
+  assert.doesNotMatch(flagWorkflow, /GREEN_API_WEBHOOK_TOKEN/);
+      assert.doesNotMatch(validator, /GREEN_API_WEBHOOK_TOKEN|webhook token/);
 });
