@@ -24,7 +24,7 @@ The Wrangler `AI` binding is declared in `wrangler.jsonc`. This change does not 
 - Cloudflare's Workers AI JSON Mode documentation describes `response_format.type = "json_schema"` and a JSON Schema object. Cloudflare also cautions that generated output still requires application-side validation. The Core's existing closed validator remains mandatory.
 - Cloudflare's Workers AI binding documentation confirms that the binding is declared as `"ai": { "binding": "AI" }` and is called as `env.AI.run(model, inputs)`.
 - The model catalogue lists the selected Llama 3.3 70B FP8 Fast model and its published neuron rates: 26,668 input Neurons per million tokens and 204,805 output Neurons per million tokens.
-- The standard synchronous `env.AI.run()` binding reference does not document token-usage metadata on its ordinary inference result. The separate Batch API documentation does show a `usage` object, but that is not evidence that ordinary synchronous calls expose the same metadata. C2 therefore does not depend on returned token counts; UsageGate's conservative reservations remain authoritative.
+- The selected model's synchronous output documentation lists a `usage` object for inference-request statistics. The public model page does not specify its field shape in the rendered reference. C2 deliberately does not read or use this metadata; UsageGate's conservative reservations remain authoritative. Token-usage reconciliation can be considered separately after C2.
 
 References:
 - https://developers.cloudflare.com/workers-ai/features/json-mode/
