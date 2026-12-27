@@ -54,8 +54,10 @@ export function createChannelRuntime(env, { fetchImpl = fetch } = {}) {
     inboundRepository, clock, idGenerator, lookupKeyIds, activeSealKeyId,
     acknowledgementEnabled
   });
+  const outboundEnabled = env.OUTBOUND_ENABLED === "on" ? "on" : "off";
   const drain = createChannelOutboxDrainer({
-    outboxRepository, routeRepository, payloadSealer, channelPort, clock, idGenerator
+    outboxRepository, routeRepository, payloadSealer, channelPort, clock, idGenerator,
+    enabled: outboundEnabled
   });
   const acknowledgementService = createChannelAcknowledgementService({
     inboundRepository, outboxRepository, payloadSealer, activeSealKeyId, clock, idGenerator
@@ -95,10 +97,11 @@ export function createChannelRuntime(env, { fetchImpl = fetch } = {}) {
   });
   const sweeper = createChannelSweeper({
     outboxRepository, inboundRepository, acknowledgementService, drain,
-    clock, idGenerator, acknowledgementEnabled, interpretationSweeper, intakeSweeper, usageGate
+    clock, idGenerator, acknowledgementEnabled, interpretationSweeper, intakeSweeper, usageGate,
+    outboundEnabled
   });
   return Object.freeze({
-    channelPort, ingress, drain, sweeper, acknowledgementService, acknowledgementEnabled,
+    channelPort, ingress, drain, sweeper, acknowledgementService, acknowledgementEnabled, outboundEnabled,
     interpretationRunner, interpretationJobs, usageGate, intakeHandler, intakeSweeper
   });
 }

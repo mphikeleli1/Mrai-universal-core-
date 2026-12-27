@@ -22,14 +22,15 @@ function readRouteChatId(plaintext, ownerUserId, payload) {
     throw new TypeError("Route address ownership or purpose mismatch");
   }
   const value = parseClosedPayload(plaintext, ["v", "chatId"], "route address");
-  if (value.v !== 1 || typeof value.chatId !== "string" || !/^\d{8,15}@c\.us$/.test(value.chatId)) {
+  if (value.v !== 1 || typeof value.chatId !== "string" || !/^\\d{8,15}@c\\.us$/.test(value.chatId)) {
     throw new TypeError("Invalid route address");
   }
   return value.chatId;
 }
 
 export function createChannelOutboxDrainer({
-  outboxRepository, routeRepository, payloadSealer, channelPort, clock, idGenerator
+  outboxRepository, routeRepository, payloadSealer, channelPort, clock, idGenerator,
+  enabled = "off"
 }) {
   for (const [name, target, methods] of [
     ["outboxRepository", outboxRepository, ["claimPending", "getClaimedPayload", "settle"]],
@@ -43,9 +44,11 @@ export function createChannelOutboxDrainer({
       throw new TypeError("Incomplete " + name);
     }
   }
+  const outboundEnabled = enabled === "on";
 
   return async function drain(limit = 10) {
     if (!Number.isSafeInteger(limit) || limit < 1 || limit > 50) throw new TypeError("Invalid drain limit");
+    if (!outboundEnabled) return Object.freeze({ processed: 0, disabled: true });
     let processed = 0;
     for (; processed < limit; processed++) {
       const now = clock.now();
