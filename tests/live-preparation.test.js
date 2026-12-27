@@ -192,7 +192,13 @@ test("emergency stop cannot reach deploy when exact D1 lookup fails", async () =
   const deploy = workflow.indexOf("npx wrangler deploy --config");
   assert.ok(lookup >= 0, "emergency stop must resolve the approved D1 database");
   assert.ok(deploy > lookup, "deployment must be strictly after database resolution");
+  const failedLookup = spawnSync(process.execPath, ["scripts/resolve-live-database.js"], {
+    encoding: "utf8",
+    env: { ...process.env, MRAI_LIVE_D1_DATABASE_NAME: "mrai-live-test-db", CLOUDFLARE_API_TOKEN: "", CLOUDFLARE_ACCOUNT_ID: "" }
+  });
+  assert.notEqual(failedLookup.status, 0, "an unavailable D1 lookup must fail");
   const lookupStep = workflow.slice(workflow.lastIndexOf("      - name:", lookup), deploy);
+  const deployStep = workflow.slice(deploy - workflow.lastIndexOf("      - name:", deploy));
   assert.match(lookupStep, /set -euo pipefail/);
   assert.match(lookupStep, /output="\$\(node scripts\/resolve-live-database\.js\)"/);
   assert.doesNotMatch(lookupStep, /\|\|/);
