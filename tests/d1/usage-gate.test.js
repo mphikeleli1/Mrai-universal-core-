@@ -618,7 +618,12 @@ test("reviewed live cost SQL applies on migrated D1, audits hashes, commits and 
   clockValue="2026-12-28T21:00:00.000Z";
   const sql=readFileSync(join(root,"sql/live-reviewed/20261227-cost-and-limits.sql"),"utf8")
     .replace(/^--.*$/gm,"");
-  for(const statement of sql.split(";").map(item=>item.trim()).filter(Boolean)) {
+  const statements=sql.split(";").map(item=>item.trim()).filter(Boolean);
+  for(const [index,statement] of statements.entries()) {
+    const quoteCount=(statement.match(/'/g)??[]).length;
+    assert.equal(quoteCount%2,0,`SQL statement ${index+1} has balanced single quotes`);
+  }
+  for(const statement of statements) {
     await db.prepare(statement).run();
   }
 
