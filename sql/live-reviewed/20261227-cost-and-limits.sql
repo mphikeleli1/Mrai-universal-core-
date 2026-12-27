@@ -80,6 +80,6 @@ VALUES
    'Daily graceful-pause ceiling: 9000 Neuron-equivalent; 1 Neuron = 200 micro-ZAR; not charge protection.',
    '2026-12-27T00:00:00.000Z'),
   ('live-platform-limit-month-20261227','mrai-live-setup','platform_limits',NULL,
-   'ca3de162c68852ad7cf4dcbbca7c3bb6492539eae3f5f6a73d38ae1670b466cfe',
+   'ca3de162c68852ad7cf4dcbbca7c3bb649253f6f5a73d38ae1670b466cfe4269',
    'Monthly graceful-pause ceiling: 31 times daily ceiling; daily limit is binding.',
    '2026-12-27T00:00:00.000Z');
