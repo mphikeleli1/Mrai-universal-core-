@@ -150,7 +150,7 @@ jobs:
           set -euo pipefail
           set +x
           token="$(node -e 'process.stdout.write(require("node:crypto").randomBytes(36).toString("base64url"))')"
-          test "\${#token}" -eq 48
+          test "${#token}" -eq 48
           printf '::add-mask::%s\n' "$token"
           printf '%s' "$token" | npx wrangler secret put GREEN_API_WEBHOOK_TOKEN --config "$MRAI_LIVE_WRANGLER_CONFIG"
           unset token
