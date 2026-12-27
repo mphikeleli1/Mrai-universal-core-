@@ -33,9 +33,8 @@ jobs:
           MRAI_MASTER_SECRET_V1: ${{ secrets.MRAI_MASTER_SECRET_V1 }}
           GREEN_API_INSTANCE_ID: ${{ secrets.GREEN_API_INSTANCE_ID }}
           GREEN_API_API_TOKEN: ${{ secrets.GREEN_API_API_TOKEN }}
-          GREEN_API_WEBHOOK_TOKEN: ${{ secrets.GREEN_API_WEBHOOK_TOKEN }}
           GREEN_API_BASE_URL: ${{ secrets.GREEN_API_BASE_URL }}
-        run: node scripts/check-required-secrets.js CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID MRAI_MASTER_SECRET_V1 GREEN_API_INSTANCE_ID GREEN_API_API_TOKEN GREEN_API_WEBHOOK_TOKEN GREEN_API_BASE_URL
+        run: node scripts/check-required-secrets.js CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID MRAI_MASTER_SECRET_V1 GREEN_API_INSTANCE_ID GREEN_API_API_TOKEN GREEN_API_BASE_URL
       - name: Verify exact approved main commit
         env:
           EXPECTED_SHA: ${{ inputs.expected_commit_sha }}
@@ -126,7 +125,6 @@ jobs:
         env:
           GREEN_API_INSTANCE_ID: ${{ secrets.GREEN_API_INSTANCE_ID }}
           GREEN_API_API_TOKEN: ${{ secrets.GREEN_API_API_TOKEN }}
-          GREEN_API_WEBHOOK_TOKEN: ${{ secrets.GREEN_API_WEBHOOK_TOKEN }}
           GREEN_API_BASE_URL: ${{ secrets.GREEN_API_BASE_URL }}
         run: node scripts/validate-green-api-config.js
       - name: Install Green API credentials through stdin only
@@ -136,14 +134,45 @@ jobs:
           MRAI_LIVE_WRANGLER_CONFIG: ${{ runner.temp }}/wrangler-live.json
           GREEN_API_INSTANCE_ID: ${{ secrets.GREEN_API_INSTANCE_ID }}
           GREEN_API_API_TOKEN: ${{ secrets.GREEN_API_API_TOKEN }}
-          GREEN_API_WEBHOOK_TOKEN: ${{ secrets.GREEN_API_WEBHOOK_TOKEN }}
           GREEN_API_BASE_URL: ${{ secrets.GREEN_API_BASE_URL }}
         run: |
           set -euo pipefail
           printf '%s' "$GREEN_API_INSTANCE_ID" | npx wrangler secret put GREEN_API_INSTANCE_ID --config "$MRAI_LIVE_WRANGLER_CONFIG"
           printf '%s' "$GREEN_API_API_TOKEN" | npx wrangler secret put GREEN_API_API_TOKEN --config "$MRAI_LIVE_WRANGLER_CONFIG"
-          printf '%s' "$GREEN_API_WEBHOOK_TOKEN" | npx wrangler secret put GREEN_API_WEBHOOK_TOKEN --config "$MRAI_LIVE_WRANGLER_CONFIG"
           printf '%s' "$GREEN_API_BASE_URL" | npx wrangler secret put GREEN_API_BASE_URL --config "$MRAI_LIVE_WRANGLER_CONFIG"
+      - name: Install webhook token only when it is not already present
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          MRAI_LIVE_WRANGLER_CONFIG: ${{ runner.temp }}/wrangler-live.json
+          SECRET_NAMES_FILE: ${{ runner.temp }}/mrai-worker-secret-names.json
+        shell: bash
+        run: |
+          set -euo pipefail
+          set +x
+          trap 'rm -f "$SECRET_NAMES_FILE"' EXIT
+          npx wrangler secret list --format json --config "$MRAI_LIVE_WRANGLER_CONFIG" > "$SECRET_NAMES_FILE"
+          token_status="$(node -e '
+            const fs = require("node:fs");
+            const secrets = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+            if (!Array.isArray(secrets) || secrets.some((entry) => !entry || typeof entry.name !== "string")) {
+              throw new Error("Unexpected Wrangler secret-list response");
+            }
+            process.stdout.write(secrets.some((entry) => entry.name === "GREEN_API_WEBHOOK_TOKEN") ? "present" : "absent");
+          ' "$SECRET_NAMES_FILE")"
+          if [ "$token_status" = "present" ]; then
+            echo "Existing GREEN_API_WEBHOOK_TOKEN found; preserving it."
+          elif [ "$token_status" = "absent" ]; then
+            token="$(node -e 'process.stdout.write(require("node:crypto").randomBytes(36).toString("base64url"))')"
+            test "${#token}" -eq 48
+            printf '::add-mask::%s\n' "$token"
+            printf '%s' "$token" | npx wrangler secret put GREEN_API_WEBHOOK_TOKEN --config "$MRAI_LIVE_WRANGLER_CONFIG"
+            unset token
+            echo "Generated and installed GREEN_API_WEBHOOK_TOKEN."
+          else
+            echo "Unable to determine webhook-token state; refusing to overwrite." >&2
+            exit 1
+          fi
       - name: Remove temporary key material
         if: always()
         env:
