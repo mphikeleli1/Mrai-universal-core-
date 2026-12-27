@@ -124,5 +124,4 @@ test("isolated live secret diagnostic is dispatch-only, protected, and makes no 
   }
   assert.match(workflow, /printf '%s: PASS/);
   assert.match(workflow, /printf '%s: FAIL/);
-  }
 });
