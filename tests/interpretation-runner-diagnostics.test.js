@@ -160,7 +160,12 @@ test("runner records each fixed UsageGate denial reason and normalizes unknown r
       clock: { now: () => "2026-12-28T10:00:00.000Z" },
       idGenerator: { next: () => "test-id" },
       enabled: "on",
-      usageGate: { async reserve() { return { allowed: false, reason }; } }
+      usageGate: {
+        async reserve() { return { allowed: false, reason }; },
+        prepareCommit() { return []; },
+        prepareRelease() { return []; },
+        reservationGuard() { return { sql: "1=1", params: [] }; }
+      }
     });
     assert.deepEqual(await runner.runOne(), { status: "denied", reason: "GATE_DENIED" });
   }
