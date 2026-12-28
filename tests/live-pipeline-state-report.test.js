@@ -68,7 +68,7 @@ test("live D1 diagnostics use separate read-only queries with stable safe labels
   for (const query of LIVE_PIPELINE_D1_QUERIES) {
     assert.equal(typeof query.sql, "string");
     assert.match(query.sql, /^SELECT /);
-    assert.doesNotMatch(query.sql, /\\bUNION\\s+ALL\\b/i);
-    assert.doesNotMatch(query.sql, /\\b(INSERT|UPDATE|DELETE|REPLACE|DROP|ALTER|CREATE)\\b/i);
+    assert.doesNotMatch(query.sql, /\bUNION\s+ALL\b/i);
+    assert.doesNotMatch(query.sql, /\b(INSERT|UPDATE|DELETE|REPLACE|DROP|ALTER|CREATE)\b/i);
   }
 });
