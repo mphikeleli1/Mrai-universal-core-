@@ -29,7 +29,7 @@ function providerFailure(error) {
     constructorName = "";
   }
   const errorName = ["AiError","TypeError","Error","AbortError"].includes(constructorName) ? constructorName : "other";
-  const rawStatus = error?.statusCode ?? error?.status ?? error?.errors?.[0]?.statusCode ?? error?.errors?.[0]?.status;
+  const rawStatus = error?.statusCode ?? error?.status;
   const statusCode = typeof rawStatus === "number" && Number.isInteger(rawStatus) &&
     rawStatus >= 400 && rawStatus <= 599 ? rawStatus : null;
   // Preserve the pre-existing retry classification when no HTTP status is available.
