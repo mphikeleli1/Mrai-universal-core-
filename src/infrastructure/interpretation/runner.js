@@ -1,5 +1,5 @@
 import { measureInput } from "../../core/interpretation/input-measure.js";
-import { validateInterpretation } from "../../core/interpretation/output-schema.js";
+import { validateInterpretation, OUTPUT_KEYS, OUTPUT_KINDS, OUTPUT_CONFIDENCE, OUTPUT_LIMITS } from "../../core/interpretation/output-schema.js";
 import { nextAttempt, ATTEMPT_SEQUENCE } from "../../core/interpretation/attempt-policy.js";
 import { PROMPT_VERSION, PROMPT_SHA256, buildPrompt } from "../../core/interpretation/prompts/v1.js";
 import { PROMPT_VERSION as PROMPT_V2_VERSION, PROMPT_SHA256 as PROMPT_V2_SHA256, buildPromptV2 } from "../../core/interpretation/prompts/v2.js";
@@ -29,15 +29,15 @@ function parseRaw(raw, registry) {
   const checked=validateInterpretation(parsed,{registry});
   if (checked.valid) return checked;
   const keys = parsed && typeof parsed === "object" && !Array.isArray(parsed) ? Object.keys(parsed).sort() : [];
-  const expected = ["capability_id","clarification","confidence","flags","kind","language","summary","v"];
+  const expected = [...OUTPUT_KEYS].sort();
   let failureClass = extracted.fenced ? "fenced" : "other";
   if (keys.length !== expected.length || keys.some((key,index)=>key !== expected[index])) failureClass="key_mismatch";
   else if (["UNKNOWN_CAPABILITY","PROPOSE_WITHOUT_CAPABILITY","CLARIFY_WITHOUT_QUESTION"].includes(checked.reason) ||
-    (parsed && (typeof parsed.kind !== "string" || !["informational","clarify","propose","unsupported"].includes(parsed.kind)) ) ||
-    (parsed && (typeof parsed.confidence !== "string" || !["low","medium","high"].includes(parsed.confidence)))) failureClass="enum_invalid";
-  else if (parsed && ((typeof parsed.summary==="string" && parsed.summary.length>300) ||
-    (typeof parsed.language==="string" && parsed.language.length>15) ||
-    (typeof parsed.clarification==="string" && parsed.clarification.length>300))) failureClass="length_exceeded";
+    (parsed && (typeof parsed.kind !== "string" || !OUTPUT_KINDS.includes(parsed.kind)) ) ||
+    (parsed && (typeof parsed.confidence !== "string" || !OUTPUT_CONFIDENCE.includes(parsed.confidence)))) failureClass="enum_invalid";
+  else if (parsed && ((typeof parsed.summary==="string" && Array.from(parsed.summary).length>OUTPUT_LIMITS.summary) ||
+    (typeof parsed.language==="string" && Array.from(parsed.language).length>OUTPUT_LIMITS.language) ||
+    (typeof parsed.clarification==="string" && Array.from(parsed.clarification).length>OUTPUT_LIMITS.clarificationMax))) failureClass="length_exceeded";
   return { valid:false, reason:reasonForValidation(checked.reason), failureClass };
 }
 function safeFinishReason(value) {
