@@ -55,7 +55,6 @@ test("live usage diagnostics execute against the complete migrated schema", asyn
       "usage_ledger"
     ].includes(query.name));
     assert.deepEqual(usageQueries.map(query => query.name), [
-      "runner_gate_denials",
       "platform_cost_windows",
       "usage_periods",
       "usage_configuration_counts",
