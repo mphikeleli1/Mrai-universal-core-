@@ -39,9 +39,25 @@ export function createInterpretationRunner({
   if (!payloadSealer || typeof payloadSealer.open!=="function" || typeof payloadSealer.seal!=="function" ||
       typeof clock?.now!=="function" || typeof idGenerator?.next!=="function" ||
       typeof activeSealKeyId!=="string" || !activeSealKeyId) throw new TypeError("Sealer, key ID, clock and ID generator are required");
+  // Diagnostics are best-effort and must never hold up message interpretation.
+  // D1 writes are allowed a small bounded window; a slow write is abandoned by
+  // the runner (the underlying D1 promise may still settle independently).
+  const RUNNER_DIAGNOSTIC_WRITE_TIMEOUT_MS = 25;
   async function recordRunnerEvent(code) {
     if (typeof jobRepository.recordRunnerEvent !== "function") return;
-    try { await jobRepository.recordRunnerEvent(code, clock.now()); } catch {}
+    let timeout;
+    try {
+      await Promise.race([
+        Promise.resolve().then(() => jobRepository.recordRunnerEvent(code, clock.now())),
+        new Promise(resolve => {
+          timeout = setTimeout(resolve, RUNNER_DIAGNOSTIC_WRITE_TIMEOUT_MS);
+        })
+      ]);
+    } catch {
+      // Diagnostics must not affect the authoritative interpretation path.
+    } finally {
+      if (timeout !== undefined) clearTimeout(timeout);
+    }
   }
   return Object.freeze({
     async runOne() {
