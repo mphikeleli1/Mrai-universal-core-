@@ -57,6 +57,8 @@ jobs:
           node-version: 22
       - name: Install locked dependencies
         run: npm ci
+      - name: Run repository validation before remote cutover
+        run: npm run check
       - name: Resolve workers.dev URL, health-check, install token and cut over Green API
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
