@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { LIVE_PIPELINE_D1_SQL } from "../scripts/report-live-pipeline-state.js";
+import { LIVE_PIPELINE_D1_QUERIES } from "../scripts/report-live-pipeline-state.js";
 import { createD1InterpretationJobRepository } from "../src/infrastructure/interpretation/job-repository.js";
 import { createInterpretationRunner } from "../src/infrastructure/interpretation/runner.js";
 
@@ -13,7 +13,7 @@ test("live pipeline diagnostic SQL runs against the complete migrated schema", a
   const names = (await readdir(directory)).filter(name => name.endsWith(".sql")).sort();
   for (const name of names) db.exec(await readFile(join(directory.pathname, name), "utf8"));
   db.prepare("INSERT INTO interpretation_runner_daily (day_utc,event_code,event_count,updated_at) VALUES(date('now'),'RUN_INVOKED',1,datetime('now'))").run();
-  const rows = db.prepare(LIVE_PIPELINE_D1_SQL).all();
+  const rows = LIVE_PIPELINE_D1_QUERIES.flatMap(query => db.prepare(query.sql).all());
   assert.ok(rows.some(row => row.metric === "active_routes"));
   assert.ok(rows.some(row => row.metric === "runner_events_30d"));
   db.close();
