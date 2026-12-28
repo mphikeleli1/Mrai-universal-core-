@@ -46,14 +46,21 @@ async function cloudflareJson(path, token, options = {}) {
     error.code = "INVALID_JSON";
     throw error;
   }
+  const providerCode = Array.isArray(body?.errors)
+    ? body.errors.map(item => item?.code).find(code =>
+        (Number.isSafeInteger(code) && code >= 0) ||
+        (typeof code === "string" && /^[0-9]{1,10}$/.test(code)))
+    : undefined;
   if (!response.ok) {
     const error = new Error("Cloudflare HTTP request failed");
     error.code = "HTTP_" + response.status;
+    if (providerCode !== undefined) error.providerCode = Number(providerCode);
     throw error;
   }
   if (body?.success !== true) {
     const error = new Error("Cloudflare API rejected the request");
     error.code = "API_REJECTED";
+    if (providerCode !== undefined) error.providerCode = Number(providerCode);
     throw error;
   }
   return body.result;
@@ -95,6 +102,12 @@ export function safeD1FailureCategory(error) {
   if (["INVALID_JSON", "API_REJECTED", "D1_RESPONSE_SHAPE", "DATABASE_NOT_UNIQUE",
        "D1_ROW_INVALID", "ACTIVE_ROUTE_COUNT_MISSING"].includes(code)) return code;
   return "NETWORK_OR_UNEXPECTED";
+}
+
+export function safeD1ProviderCode(error) {
+  const code = error?.providerCode;
+  if (Number.isSafeInteger(code) && code >= 0 && code <= 9999999999) return String(code);
+  return null;
 }
 
 async function main() {
@@ -192,7 +205,10 @@ async function main() {
     }
     pass("d1_read=complete");
   } catch (error) {
-    fail("d1_read=failed reason=" + safeD1FailureCategory(error));
+    const category = safeD1FailureCategory(error);
+    const providerCode = safeD1ProviderCode(error);
+    const providerCodeLabel = providerCode === null ? "" : " provider_code=" + providerCode;
+    fail("d1_read=failed reason=" + category + providerCodeLabel);
   }
 }
 

@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import {
   LIVE_FLAG_NAMES,
   resolveWorkersDevEnabled,
-  safeD1FailureCategory
+  safeD1FailureCategory,
+  safeD1ProviderCode
 } from "../scripts/report-live-pipeline-state.js";
 
 test("live flag report excludes PUBLIC_ENDPOINT because workers_dev reports it", () => {
@@ -39,4 +40,15 @@ test("D1 report exposes only allowlisted failure categories", () => {
   assert.equal(safeD1FailureCategory({ code: "DATABASE_NOT_UNIQUE" }), "DATABASE_NOT_UNIQUE");
   assert.equal(safeD1FailureCategory({ code: "secret-or-provider-text" }), "NETWORK_OR_UNEXPECTED");
   assert.equal(safeD1FailureCategory(new Error("sensitive response body")), "NETWORK_OR_UNEXPECTED");
+});
+
+
+
+test("D1 provider diagnostics expose only bounded numeric codes", () => {
+  assert.equal(safeD1ProviderCode({ providerCode: 7500 }), "7500");
+  assert.equal(safeD1ProviderCode({ providerCode: "7500" }), null);
+  assert.equal(safeD1ProviderCode({ providerCode: -1 }), null);
+  assert.equal(safeD1ProviderCode({ providerCode: 10000000000 }), null);
+  assert.equal(safeD1ProviderCode({ providerCode: "private provider text" }), null);
+  assert.equal(safeD1ProviderCode(new Error("sensitive response body")), null);
 });
