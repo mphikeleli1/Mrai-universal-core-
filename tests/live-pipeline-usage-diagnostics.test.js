@@ -29,7 +29,7 @@ test("live usage diagnostics execute against the complete migrated schema", asyn
 
     for (const query of usageQueries) {
       assert.match(query.sql, /^SELECT /);
-      assert.doesNotMatch(query.sql, /\\b(INSERT|UPDATE|DELETE|REPLACE|DROP|ALTER|CREATE)\\b/i);
+      assert.doesNotMatch(query.sql, /\b(INSERT|UPDATE|DELETE|REPLACE|DROP|ALTER|CREATE)\b/i);
       const rows = db.prepare(query.sql).all();
       for (const row of rows) {
         assert.equal(typeof row.metric, "string");
