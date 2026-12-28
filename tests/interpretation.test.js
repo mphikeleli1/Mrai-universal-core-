@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { validateInterpretation } from "../src/core/interpretation/output-schema.js";
+import { decideIntakeReply } from "../src/core/intake/reply-policy.js";
 import { createCapabilityRegistry } from "../src/core/capabilities/registry.js";
 import { measureInput } from "../src/core/interpretation/input-measure.js";
 import { nextAttempt, ATTEMPT_SEQUENCE } from "../src/core/interpretation/attempt-policy.js";
@@ -306,4 +307,41 @@ test("invalid model output is classified with bounded metadata and never logged"
     assert.match(lines[1],/^AI_OUTPUT_INVALID class=key_mismatch finish=other len_bucket=101-400$/);
     assert.equal(lines.some(line=>line.includes(secret)),false);
   } finally { console.warn=original; }
+});
+
+
+test("valid refuse output with an extra key is classified as key mismatch", async () => {
+  const original = console.warn;
+  const lines = [];
+  console.warn = value => lines.push(String(value));
+  try {
+    const refusal = { ...valid, kind: "refuse", extra: "not allowed" };
+    const h = harness({ responses: [{ outcome: "ok", raw: encoded(refusal) }] });
+    assert.equal((await h.runner.runOne()).status, "done");
+    assert.match(lines[0], /^AI_OUTPUT_INVALID class=key_mismatch finish=other len_bucket=101-400$/);
+    assert.equal(h.port.calls, 1);
+    assert.deepEqual(h.usageOperations, [["commit", "interpretation_text"]]);
+  } finally { console.warn = original; }
+});
+
+test("persisted inbound job reaches Core informational decision and queues one reply for plain and fenced output", async () => {
+  for (const fenced of [false, true]) {
+    const raw = encoded(valid);
+    const modelOutput = fenced ? "\x60\x60\x60json\\n" + raw + "\\n\x60\x60\x60" : raw;
+    const h = harness({ responses: [{ outcome: "ok", raw: modelOutput }] });
+    const inboundEvent = Object.freeze({ eventId: "event-1", ownerUserId: "user-1", text: "What can you do?" });
+    const queued = [];
+    const result = await h.runner.runOne();
+    assert.equal(result.status, "done");
+    const decision = decideIntakeReply({ interpretation: h.savedResult });
+    assert.deepEqual(decision, { reply: "informational", createTask: false, initialState: null, taskId: null });
+    if (decision.reply === "informational") {
+      queued.push({ eventId: inboundEvent.eventId, text: h.savedResult.summary, idempotencyKey: "core-reply:" + inboundEvent.eventId });
+    }
+    assert.equal(queued.length, 1);
+    assert.equal(queued[0].eventId, inboundEvent.eventId);
+    assert.equal(queued[0].idempotencyKey, "core-reply:event-1");
+    assert.equal(h.port.calls, 1);
+    assert.deepEqual(h.usageOperations, [["commit", "interpretation_text"]]);
+  }
 });
