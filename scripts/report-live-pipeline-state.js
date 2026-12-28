@@ -46,14 +46,21 @@ async function cloudflareJson(path, token, options = {}) {
     error.code = "INVALID_JSON";
     throw error;
   }
+  const providerCode = Array.isArray(body?.errors)
+    ? body.errors.map(item => item?.code).find(code =>
+        (Number.isSafeInteger(code) && code >= 0) ||
+        (typeof code === "string" && /^[0-9]{1,10}$/.test(code)))
+    : undefined;
   if (!response.ok) {
     const error = new Error("Cloudflare HTTP request failed");
     error.code = "HTTP_" + response.status;
+    if (providerCode !== undefined) error.providerCode = Number(providerCode);
     throw error;
   }
   if (body?.success !== true) {
     const error = new Error("Cloudflare API rejected the request");
     error.code = "API_REJECTED";
+    if (providerCode !== undefined) error.providerCode = Number(providerCode);
     throw error;
   }
   return body.result;
@@ -192,7 +199,12 @@ async function main() {
     }
     pass("d1_read=complete");
   } catch (error) {
-    fail("d1_read=failed reason=" + safeD1FailureCategory(error));
+    const category = safeD1FailureCategory(error);
+    const providerCode = Number.isSafeInteger(error?.providerCode) &&
+      error.providerCode >= 0 && error.providerCode <= 9999999999
+      ? " provider_code=" + error.providerCode
+      : "";
+    fail("d1_read=failed reason=" + category + providerCode);
   }
 }
 
