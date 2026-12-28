@@ -12,7 +12,7 @@ const env = {
 const token = "T".repeat(48);
 const webhookUrl = "https://mrai-live-test.account-subdomain.workers.dev/webhook/whatsapp";
 const appliedSettings = () => ({
-  webhookUrl, webhookUrlToken: "Bearer " + token,
+  webhookUrl, webhookUrlToken: "",
   incomingWebhook: "yes", outgoingWebhook: "yes"
 });
 const json = (value, status = 200) => new Response(JSON.stringify(value), {
