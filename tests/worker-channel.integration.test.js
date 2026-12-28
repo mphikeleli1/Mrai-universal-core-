@@ -420,3 +420,28 @@ test("worker logs persistence-failed ingress outcome without exposing identifier
     database.close();
   }
 });
+
+
+test("worker logs common non-message Green API webhook types by safe type name", async () => {
+  const { database, env } = await fixture({ outbound: "off" });
+  const original = { info: console.info, warn: console.warn, error: console.error };
+  const lines = [];
+  console.info = value => lines.push(String(value));
+  console.warn = value => lines.push(String(value));
+  console.error = value => lines.push(String(value));
+  try {
+    for (const typeWebhook of [
+      "stateInstanceChanged", "deviceInfo", "incomingCall", "outgoingAPIMessageReceived"
+    ]) {
+      assert.equal((await fetchWorker(env, { typeWebhook })).status, 200);
+      assert.ok(lines.includes("INGRESS_IGNORED reason=type_unhandled type=" + typeWebhook));
+    }
+    assert.equal((await fetchWorker(env, { typeWebhook: "unrecognisedProviderEvent" })).status, 200);
+    assert.ok(lines.includes("INGRESS_IGNORED reason=type_unhandled type=other"));
+  } finally {
+    console.info = original.info;
+    console.warn = original.warn;
+    console.error = original.error;
+    database.close();
+  }
+});
