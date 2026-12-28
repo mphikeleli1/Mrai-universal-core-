@@ -90,4 +90,3 @@ test("a stalled diagnostic write cannot hold the interpretation runner indefinit
   assert.deepEqual(await runner.runOne(), { status: "disabled", reason: "DISABLED" });
   assert.ok(Date.now() - started < 150, "diagnostic writes must have bounded latency");
 });
-
