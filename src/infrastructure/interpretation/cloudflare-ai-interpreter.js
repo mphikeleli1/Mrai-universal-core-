@@ -34,7 +34,7 @@ function providerFailure(error, structuredResponse = false) {
     rawStatus >= 400 && rawStatus <= 599 ? rawStatus : null;
   const reason = statusCode !== null
     ? statusCode >= 500 ? "PROVIDER_5XX" : "PROVIDER_4XX"
-    : structuredResponse || candidateCode !== null ? "PROVIDER_ERROR" : "TRANSPORT";
+    : structuredResponse || (candidateCode !== null && /^\\d{4}$/u.test(candidateCode)) ? "PROVIDER_ERROR" : "TRANSPORT";
   const reasonCode = diagnosticCode
     ? "PROVIDER_ERROR_" + diagnosticCode
     : candidateCode
