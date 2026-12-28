@@ -43,7 +43,8 @@ export function createGreenApiChannelPort({ config, fetchImpl = fetch, cryptoImp
       if (type !== "incomingMessageReceived" && type !== "outgoingMessageStatus") {
         const knownTypes = new Set([
           "outgoingMessageReceived", "outgoingMessageStatus", "incomingMessageReceived",
-          "outgoingMessage", "incomingMessage"
+          "outgoingMessage", "incomingMessage", "stateInstanceChanged", "deviceInfo",
+          "incomingCall", "outgoingAPIMessageReceived"
         ]);
         return Object.freeze({ event: null, reason: "type_unhandled", typeWebhook: knownTypes.has(type) ? type : "other" });
       }
