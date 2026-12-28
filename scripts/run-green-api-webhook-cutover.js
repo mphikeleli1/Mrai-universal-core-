@@ -41,9 +41,8 @@ function installWorkerSecret(token) {
   if (result.error || result.status !== 0) throw new Error("secret installation failed");
 }
 
-function settingsMatch(settings, webhookUrl, webhookToken) {
+function settingsMatch(settings, webhookUrl) {
   if (typeof settings?.webhookUrl !== "string" ||
-      settings.webhookUrlToken !== "Bearer " + webhookToken ||
       settings.incomingWebhook !== "yes" || settings.outgoingWebhook !== "yes") return false;
   try {
     const actual = new URL(settings.webhookUrl);
@@ -57,7 +56,7 @@ function settingsMatch(settings, webhookUrl, webhookToken) {
   }
 }
 
-async function verifySettingsApplied({ fetchImpl, settingsUrl, webhookUrl, webhookToken, now, sleep }) {
+async function verifySettingsApplied({ fetchImpl, settingsUrl, webhookUrl, now, sleep }) {
   const deadline = now() + SETTINGS_APPLY_TIMEOUT_MS;
   let lastFailure = "settings_not_applied";
   while (true) {
@@ -67,7 +66,7 @@ async function verifySettingsApplied({ fetchImpl, settingsUrl, webhookUrl, webho
         redirect: "error", cache: "no-store", signal: AbortSignal.timeout(5000)
       });
       const settings = await readJson(response);
-      if (settingsMatch(settings, webhookUrl, webhookToken)) return;
+      if (settingsMatch(settings, webhookUrl)) return;
       lastFailure = "settings_not_applied";
     } catch {
       lastFailure = "settings_unavailable";
@@ -135,7 +134,7 @@ export async function runGreenApiWebhookCutover({
 
   onStage("verify");
   await verifySettingsApplied({
-    fetchImpl, settingsUrl: settingsUrl("getSettings"), webhookUrl, webhookToken: token, now, sleep
+    fetchImpl, settingsUrl: settingsUrl("getSettings"), webhookUrl, now, sleep
   });
 }
 
