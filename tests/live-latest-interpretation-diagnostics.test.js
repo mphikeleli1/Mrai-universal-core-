@@ -40,8 +40,8 @@ test("attempt output retains diagnostic fields but exposes no identifiers or wal
     model_role: "primary",
     model_id: "@cf/google/gemma-4-26b-a4b-it",
     prompt_version: "v2",
-    outcome: "SCHEMA_INVALID",
-    reason_code: "INVALID_JSON",
+    outcome: "invalid",
+    reason_code: "SCHEMA_INVALID",
     created_at: "2026-12-28T21:05:00.000Z",
     attempted_at: "2026-12-28T21:05:14.000Z"
   }]);
@@ -50,8 +50,8 @@ test("attempt output retains diagnostic fields but exposes no identifiers or wal
   assert.match(lines[1], /attempt_number=1/u);
   assert.match(lines[1], /elapsed_seconds=14/u);
   assert.match(lines[1], /model_role=primary/u);
-  assert.match(lines[1], /outcome=SCHEMA_INVALID/u);
-  assert.match(lines[1], /reason_code=INVALID_JSON/u);
+  assert.match(lines[1], /outcome=invalid/u);
+  assert.match(lines[1], /reason_code=SCHEMA_INVALID/u);
   assert.doesNotMatch(lines.join(" "), /private-job-id|2026-12-28|created_at|attempted_at/u);
 });
 
