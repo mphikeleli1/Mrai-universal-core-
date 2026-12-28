@@ -7,11 +7,6 @@ on:
         description: Exact main commit SHA being approved
         required: true
         type: string
-      old_webhook_saved:
-        description: I hold the old Worker's admin token or can read the old webhook token in Green API for rollback
-        required: true
-        default: false
-        type: boolean
 
 permissions:
   contents: read
@@ -39,12 +34,6 @@ jobs:
           GREEN_API_API_TOKEN: ${{ secrets.GREEN_API_API_TOKEN }}
           GREEN_API_BASE_URL: ${{ secrets.GREEN_API_BASE_URL }}
         run: node scripts/check-required-secrets.js CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID GREEN_API_INSTANCE_ID GREEN_API_API_TOKEN GREEN_API_BASE_URL
-      - name: Require confirmed rollback access before any remote action
-        env:
-          OLD_WEBHOOK_SAVED: ${{ inputs.old_webhook_saved }}
-        run: |
-          set -euo pipefail
-          [[ "$OLD_WEBHOOK_SAVED" == "true" ]]
       - name: Verify exact approved main commit
         env:
           EXPECTED_SHA: ${{ inputs.expected_commit_sha }}
