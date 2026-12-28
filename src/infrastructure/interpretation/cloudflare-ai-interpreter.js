@@ -1,4 +1,3 @@
-import outputSchema from "../../core/interpretation/output-schema.json" with { type: "json" };
 import { isUsageGate } from "../../core/ports/interpretation.js";
 import { assertRealAdapterAllowed, denyAllGate, unmeteredGate } from "./usage-gates.js";
 
@@ -133,17 +132,11 @@ export function createCloudflareAiInterpreter({
 
       let result;
       try {
+        // Provider-side schema enforcement is intentionally omitted for compatibility.
+        // The deterministic Core runner remains the sole authority for JSON/schema validation.
         result = await env.AI.run(modelId, {
           prompt,
-          max_completion_tokens: maxOutputTokens,
-          response_format: {
-            type: "json_schema",
-            json_schema: {
-              name: "mrai_interpretation_v1",
-              schema: outputSchema,
-              strict: true
-            }
-          }
+          max_completion_tokens: maxOutputTokens
         });
       } catch (error) {
         const failure = providerFailure(error);
