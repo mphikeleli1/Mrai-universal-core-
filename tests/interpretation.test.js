@@ -327,7 +327,7 @@ test("valid refuse output with an extra key is classified as key mismatch", asyn
 test("persisted inbound job reaches Core informational decision and queues one reply for plain and fenced output", async () => {
   for (const fenced of [false, true]) {
     const raw = encoded(valid);
-    const modelOutput = fenced ? "\x60\x60\x60json\\n" + raw + "\\n\x60\x60\x60" : raw;
+    const modelOutput = fenced ? "\x60\x60\x60json\n" + raw + "\n\x60\x60\x60" : raw;
     const h = harness({ responses: [{ outcome: "ok", raw: modelOutput }] });
     const inboundEvent = Object.freeze({ eventId: "event-1", ownerUserId: "user-1", text: "What can you do?" });
     const queued = [];
