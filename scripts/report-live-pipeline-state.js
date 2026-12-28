@@ -1,0 +1,161 @@
+import { pathToFileURL } from "node:url";
+const ACCOUNT_API = "https://api.cloudflare.com/client/v4";
+const WORKER_NAME = "mrai-live-test";
+const DATABASE_NAME = "mrai-live-test-db";
+export const LIVE_FLAG_NAMES = [
+  "INTERPRETER_ENABLED",
+  "CORE_REPLIES",
+  "CHANNEL_TEST_ACK",
+  "OUTBOUND_ENABLED"
+];
+
+function fail(label) {
+  process.stdout.write("FAIL " + label + "\n");
+  process.exitCode = 1;
+}
+function pass(label) {
+  process.stdout.write("PASS " + label + "\n");
+}
+async function cloudflareJson(path, token, options = {}) {
+  const response = await fetch(ACCOUNT_API + path, {
+    ...options,
+    headers: {
+      Authorization: "Bearer " + token,
+      Accept: "application/json",
+      ...(options.headers || {})
+    },
+    redirect: "error",
+    cache: "no-store",
+    signal: AbortSignal.timeout(15000)
+  });
+  const body = await response.json().catch(() => null);
+  if (!response.ok || body?.success !== true) throw new Error("Cloudflare read failed");
+  return body.result;
+}
+function extractBindings(result) {
+  const candidates = [
+    result?.bindings,
+    result?.settings?.bindings,
+    result?.script?.bindings
+  ];
+  return candidates.find(Array.isArray) || [];
+}
+function extractVars(bindings) {
+  const values = {};
+  for (const binding of bindings) {
+    if (binding?.type === "plain_text" && LIVE_FLAG_NAMES.includes(binding.name) &&
+        (binding.text === "on" || binding.text === "off")) values[binding.name] = binding.text;
+  }
+  return values;
+}
+export function resolveWorkersDevEnabled(settings, subdomainSettings) {
+  const configured = settings?.workers_dev ?? settings?.settings?.workers_dev;
+  if (typeof configured === "boolean") return configured;
+  return typeof subdomainSettings?.enabled === "boolean" ? subdomainSettings.enabled : null;
+}
+
+function rowsFromD1(result) {
+  if (!Array.isArray(result) || result.length !== 1 || !Array.isArray(result[0]?.results)) {
+    throw new Error("Unexpected D1 read response");
+  }
+  return result[0].results;
+}
+
+async function main() {
+  const accountId = process.env.CLOUDFLARE_ACCOUNT_ID;
+  const token = process.env.CLOUDFLARE_API_TOKEN;
+  if (!/^[a-f0-9]{32}$/i.test(accountId || "") || typeof token !== "string" || token.length < 20) {
+    throw new Error("Cloudflare credentials are unavailable");
+  }
+
+  let subdomain;
+  try {
+    const body = await cloudflareJson("/accounts/" + encodeURIComponent(accountId) + "/workers/subdomain", token);
+    subdomain = body?.subdomain;
+    if (typeof subdomain !== "string" || !/^[a-z0-9-]{1,63}$/i.test(subdomain)) throw new Error();
+    pass("workers_dev_subdomain=available");
+  } catch {
+    fail("workers_dev_subdomain=unavailable");
+  }
+
+  let settings = null;
+  try {
+    settings = await cloudflareJson("/accounts/" + encodeURIComponent(accountId) +
+      "/workers/scripts/" + encodeURIComponent(WORKER_NAME) + "/settings", token);
+  } catch {
+    fail("worker_settings=unavailable");
+  }
+
+  let subdomainSettings = null;
+  const configuredWorkersDev = settings?.workers_dev ?? settings?.settings?.workers_dev;
+  if (typeof configuredWorkersDev !== "boolean") {
+    try {
+      subdomainSettings = await cloudflareJson("/accounts/" + encodeURIComponent(accountId) +
+        "/workers/scripts/" + encodeURIComponent(WORKER_NAME) + "/subdomain", token);
+    } catch {
+      subdomainSettings = null;
+    }
+  }
+  const workersDev = resolveWorkersDevEnabled(settings, subdomainSettings);
+  if (workersDev === true) pass("workers_dev=on");
+  else if (workersDev === false) fail("workers_dev=off");
+  else fail("workers_dev=unknown");
+
+  const bindings = extractBindings(settings);
+  const flags = extractVars(bindings);
+  for (const name of LIVE_FLAG_NAMES) {
+    const value = flags[name];
+    if (value === "on" || value === "off") process.stdout.write("FLAG " + name + "=" + value + "\n");
+    else fail("flag_" + name.toLowerCase() + "=unknown");
+  }
+
+  if (typeof subdomain === "string") {
+    try {
+      const response = await fetch("https://" + WORKER_NAME + "." + subdomain + ".workers.dev/health", {
+        method: "GET", redirect: "error", cache: "no-store", signal: AbortSignal.timeout(10000)
+      });
+      const body = (await response.text()).trim();
+      if (response.ok && body === "ok") pass("health=ok");
+      else fail("health=failed");
+    } catch {
+      fail("health=failed");
+    }
+  } else {
+    fail("health=not_checked");
+  }
+
+  try {
+    const databases = await cloudflareJson("/accounts/" + encodeURIComponent(accountId) + "/d1/database", token);
+    const matches = Array.isArray(databases) ? databases.filter(item => item?.name === DATABASE_NAME) : [];
+    if (matches.length !== 1 || !/^[0-9a-f-]{36}$/i.test(matches[0]?.uuid || "")) {
+      throw new Error("Database not uniquely identified");
+    }
+    const sql = "SELECT 'active_routes' AS metric, 'active' AS status, COUNT(*) AS count FROM channel_routes WHERE status='active' " +
+      "UNION ALL SELECT 'inbound_events', processing_status, COUNT(*) FROM inbound_events GROUP BY processing_status " +
+      "UNION ALL SELECT 'outbox', status, COUNT(*) FROM outbound_messages GROUP BY status";
+    const queryResult = await cloudflareJson("/accounts/" + encodeURIComponent(accountId) +
+      "/d1/database/" + encodeURIComponent(matches[0].uuid) + "/query", token, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ sql })
+      });
+    const rows = rowsFromD1(queryResult);
+    for (const row of rows) {
+      if (typeof row?.metric !== "string" || typeof row?.status !== "string" ||
+          !Number.isSafeInteger(Number(row?.count)) || Number(row.count) < 0) {
+        throw new Error("Invalid D1 count row");
+      }
+      process.stdout.write("COUNT " + row.metric + "." + row.status + "=" + Number(row.count) + "\n");
+    }
+    if (!rows.some(row => row.metric === "active_routes")) throw new Error("Active route count missing");
+    pass("d1_read=complete");
+  } catch {
+    fail("d1_read=failed");
+  }
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  main().catch(() => {
+    fail("pipeline_report=failed");
+  });
+}

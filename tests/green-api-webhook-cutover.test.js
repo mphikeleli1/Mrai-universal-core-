@@ -113,3 +113,36 @@ test("cutover fails if GetSettings does not confirm the exact webhook host and p
   }));
   assert.equal(calls.length, 4);
 });
+
+
+test("cutover exposes only safe stage labels for the protected runner", async () => {
+  const stages = [];
+  await runGreenApiWebhookCutover({
+    env,
+    fetchImpl: async url => {
+      if (String(url).includes("/workers/subdomain")) return json({ success: true, result: { subdomain: "account-subdomain" } });
+      if (String(url).endsWith("/health")) return new Response("ok", { status: 200 });
+      if (String(url).includes("/setSettings/")) return json({ saveSettings: true });
+      return json({ webhookUrl: "https://mrai-live-test.account-subdomain.workers.dev/webhook/whatsapp" });
+    },
+    installSecret: () => {},
+    createToken: () => token,
+    maskSecret: () => {},
+    onStage: stage => stages.push(stage)
+  });
+  assert.deepEqual(stages, ["config", "subdomain", "health", "secret_install", "set_settings", "verify"]);
+});
+
+test("setSettings failure carries only its HTTP status for stage reporting", async () => {
+  await assert.rejects(runGreenApiWebhookCutover({
+    env,
+    fetchImpl: async url => {
+      if (String(url).includes("/workers/subdomain")) return json({ success: true, result: { subdomain: "account-subdomain" } });
+      if (String(url).endsWith("/health")) return new Response("ok", { status: 200 });
+      return json({ saveSettings: false }, 503);
+    },
+    installSecret: () => {},
+    createToken: () => token,
+    maskSecret: () => {}
+  }), error => error.httpStatus === 503);
+});
