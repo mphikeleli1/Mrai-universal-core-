@@ -9,8 +9,30 @@ export const LIVE_PIPELINE_D1_QUERIES = [
   { name: "interpretation_jobs", sql: "SELECT 'interpretation_jobs' AS metric, status, COUNT(*) AS count FROM interpretation_jobs GROUP BY status" },
   { name: "interpretation_attempts", sql: "SELECT 'interpretation_attempts' AS metric, outcome || ':' || COALESCE(reason_code,'none') AS status, COUNT(*) AS count FROM interpretation_attempts GROUP BY outcome, reason_code" },
   { name: "usage_reservations", sql: "SELECT 'usage_reservations' AS metric, status, COUNT(*) AS count FROM usage_reservations GROUP BY status" },
-  { name: "runner_events_30d", sql: "SELECT 'runner_events_30d' AS metric, event_code AS status, SUM(event_count) AS count FROM interpretation_runner_daily WHERE day_utc >= date('now','-30 days') GROUP BY event_code" }
+  { name: "runner_events_30d", sql: "SELECT 'runner_events_30d' AS metric, event_code AS status, SUM(event_count) AS count FROM interpretation_runner_daily WHERE day_utc >= date('now','-30 days') GROUP BY event_code" },
+  { name: "platform_cost_windows", sql: "SELECT 'platform_cost_windows' AS metric, windows.kind AS status, COUNT(costs.kind) AS count, windows.window_start AS window_start, COALESCE(costs.actual_cost_micro_zar,0) AS actual_cost_micro_zar, COALESCE(costs.reserved_cost_micro_zar,0) AS reserved_cost_micro_zar FROM (SELECT 'day' AS kind, strftime('%Y-%m-%dT00:00:00.000Z','now') AS window_start UNION ALL SELECT 'month', strftime('%Y-%m-01T00:00:00.000Z','now')) AS windows LEFT JOIN platform_cost_windows AS costs ON costs.kind=windows.kind AND costs.window_start=windows.window_start GROUP BY windows.kind, windows.window_start, costs.actual_cost_micro_zar, costs.reserved_cost_micro_zar" },
+  { name: "usage_periods", sql: "SELECT 'usage_periods' AS metric, 'current' AS status, COUNT(*) AS count, COALESCE(SUM(included_milli),0) AS included_milli, COALESCE(SUM(used_milli),0) AS used_milli, COALESCE(SUM(reserved_milli),0) AS reserved_milli FROM usage_periods WHERE period_start <= strftime('%Y-%m-%dT%H:%M:%fZ','now') AND period_end > strftime('%Y-%m-%dT%H:%M:%fZ','now')" },
+  { name: "usage_configuration_counts", sql: "SELECT 'usage_policies' AS metric, 'rows' AS status, COUNT(*) AS count FROM usage_policies UNION ALL SELECT 'usage_policy_versions', 'rows', COUNT(*) FROM usage_policy_versions UNION ALL SELECT 'operation_weights', 'rows', COUNT(*) FROM operation_weights" },
+  { name: "usage_cost_reconciliations", sql: "SELECT 'usage_cost_reconciliations' AS metric, 'reservation_' || reservations.status AS status, COUNT(*) AS count FROM usage_cost_reconciliations AS reconciliations JOIN usage_reservations AS reservations ON reservations.reservation_id=reconciliations.reservation_id GROUP BY reservations.status" },
+  { name: "usage_ledger", sql: "SELECT 'usage_ledger' AS metric, kind AS status, COUNT(*) AS count FROM usage_ledger GROUP BY kind" }
 ];
+
+export function formatUsageDiagnosticRow(queryName, row) {
+  if (queryName === "platform_cost_windows") {
+    return "COST_WINDOW kind=" + row.status + " window_start=" + row.window_start +
+      " actual_cost_micro_zar=" + Number(row.actual_cost_micro_zar) +
+      " reserved_cost_micro_zar=" + Number(row.reserved_cost_micro_zar);
+  }
+  if (queryName === "usage_periods") {
+    return "USAGE_PERIOD included_milli=" + Number(row.included_milli) +
+      " used_milli=" + Number(row.used_milli) +
+      " reserved_milli=" + Number(row.reserved_milli);
+  }
+  if (queryName === "usage_cost_reconciliations") {
+    return "RECONCILIATION_COUNT " + row.status + "=" + Number(row.count);
+  }
+  return "COUNT " + row.metric + "." + row.status + "=" + Number(row.count);
+}
 
 export const LIVE_FLAG_NAMES = [
   "INTERPRETER_ENABLED",
@@ -239,7 +261,7 @@ async function main() {
             error.code = "D1_ROW_INVALID";
             throw error;
           }
-          process.stdout.write("COUNT " + row.metric + "." + row.status + "=" + Number(row.count) + "\n");
+          process.stdout.write(formatUsageDiagnosticRow(query.name, row) + "\n");
         }
         if (query.name === "active_routes" && !rows.some(row => row.metric === "active_routes")) {
           const error = new Error("Active route count missing");

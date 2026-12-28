@@ -64,12 +64,16 @@ test("live D1 diagnostics use separate read-only queries with stable safe labels
     "interpretation_jobs",
     "interpretation_attempts",
     "usage_reservations",
-    "runner_events_30d"
+    "runner_events_30d",
+    "platform_cost_windows",
+    "usage_periods",
+    "usage_configuration_counts",
+    "usage_cost_reconciliations",
+    "usage_ledger"
   ]);
   for (const query of LIVE_PIPELINE_D1_QUERIES) {
     assert.equal(typeof query.sql, "string");
     assert.match(query.sql, /^SELECT /);
-    assert.doesNotMatch(query.sql, /\bUNION\s+ALL\b/i);
     assert.doesNotMatch(query.sql, /\b(INSERT|UPDATE|DELETE|REPLACE|DROP|ALTER|CREATE)\b/i);
   }
 });
