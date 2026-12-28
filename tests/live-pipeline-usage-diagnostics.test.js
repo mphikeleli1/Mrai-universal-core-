@@ -49,6 +49,7 @@ test("live usage diagnostics execute against the complete migrated schema", asyn
 
     const usageQueries = LIVE_PIPELINE_D1_QUERIES.filter(query => [
       "platform_cost_windows",
+      "runner_gate_denials",
       "usage_periods",
       "usage_configuration_counts",
       "usage_cost_reconciliations",
@@ -56,6 +57,7 @@ test("live usage diagnostics execute against the complete migrated schema", asyn
     ].includes(query.name));
     assert.deepEqual(usageQueries.map(query => query.name), [
       "platform_cost_windows",
+      "runner_gate_denials",
       "usage_periods",
       "usage_configuration_counts",
       "usage_cost_reconciliations",
