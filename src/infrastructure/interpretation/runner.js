@@ -159,7 +159,7 @@ export function createInterpretationRunner({
           } else {
             const reason=response?.reason;
             attemptOutcome=({TIMEOUT:"timeout",TRANSPORT:"transport",PROVIDER_5XX:"provider_5xx",PROVIDER_4XX:"provider_4xx",EMPTY:"empty"})[reason] || "transport";
-            reasonCode=reason==="TIMEOUT" ? "PROVIDER_TIMEOUT" : reason==="PROVIDER_4XX" ? "PROVIDER_ERROR" : reason==="EMPTY" ? "SCHEMA_INVALID" : "PROVIDER_ERROR";
+            reasonCode=response?.reasonCode || (reason==="TIMEOUT" ? "PROVIDER_TIMEOUT" : reason==="PROVIDER_4XX" ? "PROVIDER_ERROR" : reason==="EMPTY" ? "SCHEMA_INVALID" : "PROVIDER_ERROR");
           }
           await jobRepository.appendAttempt({
             attemptId:idGenerator.next(),jobId:job.job_id,attemptNumber:job.attempt_count+index+1,
