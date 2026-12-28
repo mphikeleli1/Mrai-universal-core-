@@ -104,6 +104,12 @@ export function safeD1FailureCategory(error) {
   return "NETWORK_OR_UNEXPECTED";
 }
 
+export function safeD1ProviderCode(error) {
+  const code = error?.providerCode;
+  if (Number.isSafeInteger(code) && code >= 0 && code <= 9999999999) return String(code);
+  return null;
+}
+
 async function main() {
   const accountId = process.env.CLOUDFLARE_ACCOUNT_ID;
   const token = process.env.CLOUDFLARE_API_TOKEN;
@@ -200,11 +206,9 @@ async function main() {
     pass("d1_read=complete");
   } catch (error) {
     const category = safeD1FailureCategory(error);
-    const providerCode = Number.isSafeInteger(error?.providerCode) &&
-      error.providerCode >= 0 && error.providerCode <= 9999999999
-      ? " provider_code=" + error.providerCode
-      : "";
-    fail("d1_read=failed reason=" + category + providerCode);
+    const providerCode = safeD1ProviderCode(error);
+    const providerCodeLabel = providerCode === null ? "" : " provider_code=" + providerCode;
+    fail("d1_read=failed reason=" + category + providerCodeLabel);
   }
 }
 
