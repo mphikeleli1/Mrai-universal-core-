@@ -2,15 +2,15 @@ import { pathToFileURL } from "node:url";
 const ACCOUNT_API = "https://api.cloudflare.com/client/v4";
 const WORKER_NAME = "mrai-live-test";
 const DATABASE_NAME = "mrai-live-test-db";
-export const LIVE_PIPELINE_D1_SQL = [
-  "SELECT 'active_routes' AS metric, 'active' AS status, COUNT(*) AS count FROM channel_routes WHERE status='active'",
-  "UNION ALL SELECT 'inbound_events', processing_status, COUNT(*) FROM inbound_events GROUP BY processing_status",
-  "UNION ALL SELECT 'outbox', status, COUNT(*) FROM outbound_messages GROUP BY status",
-  "UNION ALL SELECT 'interpretation_jobs', status, COUNT(*) FROM interpretation_jobs GROUP BY status",
-  "UNION ALL SELECT 'interpretation_attempts', outcome || ':' || COALESCE(reason_code,'none'), COUNT(*) FROM interpretation_attempts GROUP BY outcome, reason_code",
-  "UNION ALL SELECT 'usage_reservations', status, COUNT(*) FROM usage_reservations GROUP BY status",
-  "UNION ALL SELECT 'runner_events_30d', event_code, SUM(event_count) FROM interpretation_runner_daily WHERE day_utc >= date('now','-30 days') GROUP BY event_code"
-].join(" ");
+export const LIVE_PIPELINE_D1_QUERIES = [
+  { name: "active_routes", sql: "SELECT 'active_routes' AS metric, 'active' AS status, COUNT(*) AS count FROM channel_routes WHERE status='active'" },
+  { name: "inbound_events", sql: "SELECT 'inbound_events' AS metric, processing_status AS status, COUNT(*) AS count FROM inbound_events GROUP BY processing_status" },
+  { name: "outbox", sql: "SELECT 'outbox' AS metric, status, COUNT(*) AS count FROM outbound_messages GROUP BY status" },
+  { name: "interpretation_jobs", sql: "SELECT 'interpretation_jobs' AS metric, status, COUNT(*) AS count FROM interpretation_jobs GROUP BY status" },
+  { name: "interpretation_attempts", sql: "SELECT 'interpretation_attempts' AS metric, outcome || ':' || COALESCE(reason_code,'none') AS status, COUNT(*) AS count FROM interpretation_attempts GROUP BY outcome, reason_code" },
+  { name: "usage_reservations", sql: "SELECT 'usage_reservations' AS metric, status, COUNT(*) AS count FROM usage_reservations GROUP BY status" },
+  { name: "runner_events_30d", sql: "SELECT 'runner_events_30d' AS metric, event_code AS status, SUM(event_count) AS count FROM interpretation_runner_daily WHERE day_utc >= date('now','-30 days') GROUP BY event_code" }
+];
 
 export const LIVE_FLAG_NAMES = [
   "INTERPRETER_ENABLED",
@@ -181,27 +181,58 @@ async function main() {
       error.code = "DATABASE_NOT_UNIQUE";
       throw error;
     }
-    const sql = LIVE_PIPELINE_D1_SQL;
-    const queryResult = await cloudflareJson("/accounts/" + encodeURIComponent(accountId) +
-      "/d1/database/" + encodeURIComponent(matches[0].uuid) + "/query", token, {
+    const queryPath = "/accounts/" + encodeURIComponent(accountId) +
+      "/d1/database/" + encodeURIComponent(matches[0].uuid) + "/query";
+    const runD1Query = async sql => {
+      const result = await cloudflareJson(queryPath, token, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ sql })
       });
-    const rows = rowsFromD1(queryResult);
-    for (const row of rows) {
-      if (typeof row?.metric !== "string" || typeof row?.status !== "string" ||
-          !Number.isSafeInteger(Number(row?.count)) || Number(row.count) < 0) {
-        const error = new Error("Invalid D1 count row");
-        error.code = "D1_ROW_INVALID";
+      return rowsFromD1(result);
+    };
+
+    try {
+      const probeRows = await runD1Query("SELECT 1 AS probe");
+      if (probeRows.length !== 1 || Number(probeRows[0]?.probe) !== 1) {
+        const error = new Error("D1 probe response invalid");
+        error.code = "D1_RESPONSE_SHAPE";
         throw error;
       }
-      process.stdout.write("COUNT " + row.metric + "." + row.status + "=" + Number(row.count) + "\n");
-    }
-    if (!rows.some(row => row.metric === "active_routes")) {
-      const error = new Error("Active route count missing");
-      error.code = "ACTIVE_ROUTE_COUNT_MISSING";
+      pass("d1_probe=ok");
+    } catch (error) {
+      const category = safeD1FailureCategory(error);
+      const providerCode = safeD1ProviderCode(error);
+      fail("d1_probe=failed reason=" + category +
+        (providerCode === null ? "" : " provider_code=" + providerCode));
       throw error;
+    }
+
+    for (const query of LIVE_PIPELINE_D1_QUERIES) {
+      try {
+        const rows = await runD1Query(query.sql);
+        for (const row of rows) {
+          if (typeof row?.metric !== "string" || typeof row?.status !== "string" ||
+              !Number.isSafeInteger(Number(row?.count)) || Number(row.count) < 0) {
+            const error = new Error("Invalid D1 count row");
+            error.code = "D1_ROW_INVALID";
+            throw error;
+          }
+          process.stdout.write("COUNT " + row.metric + "." + row.status + "=" + Number(row.count) + "\n");
+        }
+        if (query.name === "active_routes" && !rows.some(row => row.metric === "active_routes")) {
+          const error = new Error("Active route count missing");
+          error.code = "ACTIVE_ROUTE_COUNT_MISSING";
+          throw error;
+        }
+        pass("d1_query=" + query.name);
+      } catch (error) {
+        const category = safeD1FailureCategory(error);
+        const providerCode = safeD1ProviderCode(error);
+        fail("d1_query=" + query.name + " reason=" + category +
+          (providerCode === null ? "" : " provider_code=" + providerCode));
+        throw error;
+      }
     }
     pass("d1_read=complete");
   } catch (error) {
