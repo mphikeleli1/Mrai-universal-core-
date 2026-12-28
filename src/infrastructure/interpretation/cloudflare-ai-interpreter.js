@@ -29,7 +29,11 @@ function providerFailure(error) {
     : typeof error?.errors?.[0]?.message === "string" ? error.errors[0].message : "";
   const messageCode = message.match(/\b(3\d{3}|5\d{3})\b/u)?.[1] ?? null;
   const candidateCode = directCode ?? messageCode;
-  const providerCode = candidateCode && PROVIDER_ERROR_CODES.has(candidateCode) ? candidateCode : null;
+  const providerCode = candidateCode && /^[35]\\d{3}$/u.test(candidateCode) &&
+    PROVIDER_ERROR_CODES.has(candidateCode) ? candidateCode : null;
+  const diagnosticCode = candidateCode && /^[35]\\d{3}$/u.test(candidateCode) ? candidateCode : null;
+  const rawName = typeof error?.name === "string" ? error.name : "";
+  const errorName = ["AiError","TypeError","Error","AbortError"].includes(rawName) ? rawName : "other";
   const rawStatus = error?.statusCode ?? error?.status;
   const statusCode = typeof rawStatus === "number" && Number.isInteger(rawStatus) &&
     rawStatus >= 400 && rawStatus <= 599 ? rawStatus : null;
@@ -47,8 +51,17 @@ function providerFailure(error) {
     outcome: "error",
     reason,
     reasonCode,
+    diagnosticCode,
+    errorName,
     ...(statusCode === null ? {} : { statusCode })
   });
+}
+
+function logProviderFailure(failure) {
+  const code = typeof failure.diagnosticCode === "string" && /^[35]\\d{3}$/u.test(failure.diagnosticCode) ? failure.diagnosticCode : "none";
+  const status = Number.isInteger(failure.statusCode) && failure.statusCode >= 100 && failure.statusCode <= 599 ? String(failure.statusCode) : "none";
+  const name = ["AiError","TypeError","Error","AbortError"].includes(failure.errorName) ? failure.errorName : "other";
+  console.warn("AI_RUN_FAILED code=" + code + " status=" + status + " name=" + name);
 }
 
 function responseText(result) {
@@ -127,11 +140,15 @@ export function createCloudflareAiInterpreter({
           }
         });
       } catch (error) {
-        return Object.freeze({ ...providerFailure(error), modelId });
+        const failure = providerFailure(error);
+        logProviderFailure(failure);
+        return Object.freeze({ ...failure, modelId });
       }
 
       if (result?.success === false) {
-        return Object.freeze({ ...providerFailure(result), modelId });
+        const failure = providerFailure(result);
+        logProviderFailure(failure);
+        return Object.freeze({ ...failure, modelId });
       }
       const raw = responseText(result);
       if (!raw.trim()) return Object.freeze({ outcome: "error", reason: "EMPTY", modelId });
