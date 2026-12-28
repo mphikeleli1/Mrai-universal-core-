@@ -54,7 +54,7 @@ function providerFailure(error, structuredResponse = false) {
 }
 
 function logProviderFailure(diagnostic, response, { modelId, modelRole, durationMs }) {
-  const code = typeof diagnostic.diagnosticCode === "string" && /^[35]\\d{3}$/u.test(diagnostic.diagnosticCode) ? diagnostic.diagnosticCode : "none";
+  const code = typeof diagnostic.diagnosticCode === "string" && /^[35]\d{3}$/u.test(diagnostic.diagnosticCode) ? diagnostic.diagnosticCode : "none";
   const status = Number.isInteger(response.statusCode) && response.statusCode >= 100 && response.statusCode <= 599 ? String(response.statusCode) : "none";
   const name = ["AiError","TypeError","Error","AbortError"].includes(diagnostic.errorName) ? diagnostic.errorName : "other";
   const safeModelId = typeof modelId === "string" && MODEL_ID.test(modelId) ? modelId : "unknown";
