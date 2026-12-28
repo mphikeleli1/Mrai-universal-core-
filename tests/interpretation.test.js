@@ -331,12 +331,13 @@ test("persisted inbound job reaches Core informational decision and queues one r
     const h = harness({ responses: [{ outcome: "ok", raw: modelOutput }] });
     const inboundEvent = Object.freeze({ eventId: "event-1", ownerUserId: "user-1", text: "What can you do?" });
     const queued = [];
+    const outboxRepository = { async enqueue(message) { queued.push(message); return { queued: true }; } };
     const result = await h.runner.runOne();
     assert.equal(result.status, "done");
     const decision = decideIntakeReply({ interpretation: h.savedResult });
     assert.deepEqual(decision, { reply: "informational", createTask: false, initialState: null, taskId: null });
     if (decision.reply === "informational") {
-      queued.push({ eventId: inboundEvent.eventId, text: h.savedResult.summary, idempotencyKey: "core-reply:" + inboundEvent.eventId });
+      await outboxRepository.enqueue({ eventId: inboundEvent.eventId, text: h.savedResult.summary, idempotencyKey: "core-reply:" + inboundEvent.eventId });
     }
     assert.equal(queued.length, 1);
     assert.equal(queued[0].eventId, inboundEvent.eventId);
