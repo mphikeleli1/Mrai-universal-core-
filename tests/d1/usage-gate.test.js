@@ -402,7 +402,7 @@ test("later job generation keeps provider cost UNCERTAIN until reviewed reconcil
   assert.equal(swept.reconciled,1);
   const settled=await db.prepare("SELECT status FROM usage_reservations WHERE reservation_id=?").bind(result.reservationId).first();
   assert.equal(settled.status,"UNCERTAIN_SETTLED");
-  const costs=await db.prepare("SELECT reserved_cost_micro_zar,actual_cost_micro_zar FROM platform_cost_windows WHERE kind='day' AND window_start='2026-12-28T00:00:00.000Z'").first();
+  const costs=await db.prepare("SELECT reserved_cost_micro_zar,actual_cost_micro_zar FROM platform_cost_windows WHERE kind='day'").first();
   assert.equal(costs.reserved_cost_micro_zar,0);
   assert.equal(costs.actual_cost_micro_zar,2);
   const repeated=await usage.sweep();
@@ -663,7 +663,7 @@ test("reviewed live cost SQL applies on migrated D1, audits hashes, commits and 
   await finish("neuron-peg-job");
   const committed=await db.batch(usage.prepareCommit(reservation,"interpretation_text"));
   assert.ok(committed.every(item=>Number(item.meta?.changes??item.changes??0)===1));
-  const costs=await db.prepare("SELECT reserved_cost_micro_zar,actual_cost_micro_zar FROM platform_cost_windows WHERE kind='day'").first();
+  const costs=await db.prepare("SELECT reserved_cost_micro_zar,actual_cost_micro_zar FROM platform_cost_windows WHERE kind='day' AND window_start='2026-12-28T00:00:00.000Z'").first();
   assert.equal(costs.reserved_cost_micro_zar,0);
   assert.equal(costs.actual_cost_micro_zar,128433);
 
