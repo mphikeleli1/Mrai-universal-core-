@@ -60,22 +60,6 @@ export function createInterpretationRunner({
       if (timeout !== undefined) clearTimeout(timeout);
     }
   }
-  async function recordGateDenial(reason) {
-    if (typeof jobRepository.recordGateDenial !== "function") return;
-    const allowed = new Set(["GATE_DENIED","COST_BOUND_UNAVAILABLE","COST_BOUND_INVALID","STALE_GENERATION","ALLOWANCE_EXHAUSTED","COST_CEILING_REACHED"]);
-    const safeReason = allowed.has(reason) ? reason : "GATE_DENIED";
-    let timeout;
-    try {
-      await Promise.race([
-        Promise.resolve().then(() => jobRepository.recordGateDenial(safeReason, clock.now())),
-        new Promise(resolve => { timeout = setTimeout(resolve, RUNNER_DIAGNOSTIC_WRITE_TIMEOUT_MS); })
-      ]);
-    } catch {
-      // Non-authoritative diagnostics must never block interpretation.
-    } finally {
-      if (timeout !== undefined) clearTimeout(timeout);
-    }
-  }
   return Object.freeze({
     async runOne() {
       await recordRunnerEvent("RUN_INVOKED");
@@ -90,7 +74,6 @@ export function createInterpretationRunner({
       }
       await recordRunnerEvent("JOB_SELECTED");
       if (!isUsageGate(usageGate)) {
-        await recordGateDenial("GATE_DENIED");
         await recordRunnerEvent("GATE_DENIED");
         return Object.freeze({status:"denied",reason:"GATE_DENIED"});
       }
@@ -107,7 +90,6 @@ export function createInterpretationRunner({
         return Object.freeze({status:"denied",reason:"GATE_DENIED"});
       }
       if (!reservation || reservation.allowed !== true || typeof reservation.reservationId!=="string") {
-        await recordGateDenial(reservation?.reason);
         await recordRunnerEvent("GATE_DENIED");
         return Object.freeze({status:"denied",reason:"GATE_DENIED"});
       }
