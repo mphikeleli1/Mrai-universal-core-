@@ -5,20 +5,23 @@ const DATABASE_NAME = "mrai-live-test-db";
 const SAFE_TOKEN = /^[A-Za-z0-9_.:/-]{1,160}$/u;
 
 export const LATEST_JOB_ATTEMPTS_SQL = `
-SELECT j.job_id, j.status, j.attempt_count, j.generation, j.created_at,
+SELECT j.status AS job_status, j.attempt_count, j.generation,
        a.attempt_number, a.model_role, a.model_id, a.prompt_version,
-       a.outcome, a.reason_code, a.attempted_at
-FROM interpretation_jobs j
-JOIN interpretation_attempts a ON a.job_id = j.job_id
-WHERE j.job_id = (
-  SELECT job_id FROM interpretation_jobs
-  ORDER BY created_at DESC, job_id DESC LIMIT 1
-)
+       a.outcome, a.reason_code,
+       CAST((julianday(a.attempted_at) - julianday(j.created_at)) * 86400 AS INTEGER)
+         AS elapsed_seconds
+FROM (
+  SELECT job_id, status, attempt_count, generation, created_at
+  FROM interpretation_jobs
+  ORDER BY created_at DESC, job_id DESC
+  LIMIT 1
+) j
+LEFT JOIN interpretation_attempts a ON a.job_id = j.job_id
 ORDER BY a.attempt_number
 `;
 
 export const TODAY_RUNNER_EVENTS_SQL = `
-SELECT event_code, event_count, updated_at
+SELECT event_code, event_count
 FROM interpretation_runner_daily
 WHERE day_utc = date('now')
 ORDER BY event_code
@@ -33,28 +36,42 @@ function safeInteger(value) {
     ? String(Number(value)) : "invalid_or_missing";
 }
 
-export function formatAttemptRow(row) {
-  return [
-    "ATTEMPT",
-    "job_id=" + safe(row.job_id),
-    "job_status=" + safe(row.status),
-    "job_attempt_count=" + safeInteger(row.attempt_count),
-    "generation=" + safeInteger(row.generation),
-    "created_at=" + safe(row.created_at, /^[0-9T:.+Z-]{10,40}$/u),
-    "attempt_number=" + safeInteger(row.attempt_number),
-    "model_role=" + safe(row.model_role),
-    "model_id=" + safe(row.model_id),
-    "prompt_version=" + safe(row.prompt_version),
-    "outcome=" + safe(row.outcome),
-    "reason_code=" + (row.reason_code == null ? "none" : safe(row.reason_code)),
-    "attempted_at=" + safe(row.attempted_at, /^[0-9T:.+Z-]{10,40}$/u)
-  ].join(" ");
+export function formatLatestJobRows(rows) {
+  if (!Array.isArray(rows)) throw new TypeError("Latest-job rows must be an array");
+  if (rows.length === 0) return ["NO_JOBS_FOUND"];
+
+  const first = rows[0];
+  const lines = [
+    "LATEST_JOB status=" + safe(first.job_status) +
+    " attempt_count=" + safeInteger(first.attempt_count) +
+    " generation=" + safeInteger(first.generation)
+  ];
+  const attempts = rows.filter(row => row.attempt_number !== null &&
+    row.attempt_number !== undefined);
+
+  if (attempts.length === 0) {
+    lines.push("NO_ATTEMPTS_FOUND");
+    return lines;
+  }
+
+  for (const row of attempts) {
+    lines.push([
+      "ATTEMPT",
+      "attempt_number=" + safeInteger(row.attempt_number),
+      "elapsed_seconds=" + safeInteger(row.elapsed_seconds),
+      "model_role=" + safe(row.model_role),
+      "model_id=" + safe(row.model_id),
+      "prompt_version=" + safe(row.prompt_version),
+      "outcome=" + safe(row.outcome),
+      "reason_code=" + (row.reason_code == null ? "none" : safe(row.reason_code))
+    ].join(" "));
+  }
+  return lines;
 }
 
 export function formatRunnerEventRow(row) {
   return "RUNNER_EVENT event_code=" + safe(row.event_code) +
-    " event_count=" + safeInteger(row.event_count) +
-    " updated_at=" + safe(row.updated_at, /^[0-9T:.+Z-]{10,40}$/u);
+    " event_count=" + safeInteger(row.event_count);
 }
 
 async function cloudflareJson(path, token, options = {}) {
@@ -80,14 +97,16 @@ async function cloudflareJson(path, token, options = {}) {
 
 async function main() {
   const accountId = process.env.CLOUDFLARE_ACCOUNT_ID;
-  const token = process.env.CLOUDFLARE_API_TOKEN;
+  const inventoryToken = process.env.CLOUDFLARE_API_TOKEN;
+  const d1ReadOnlyToken = process.env.CLOUDFLARE_D1_READONLY_API_TOKEN;
   if (!/^[a-f0-9]{32}$/i.test(accountId || "") ||
-      typeof token !== "string" || token.length < 20) {
+      typeof inventoryToken !== "string" || inventoryToken.length < 20 ||
+      typeof d1ReadOnlyToken !== "string" || d1ReadOnlyToken.length < 20) {
     throw new Error("Cloudflare credentials are unavailable");
   }
 
   const databases = await cloudflareJson(
-    "/accounts/" + encodeURIComponent(accountId) + "/d1/database", token
+    "/accounts/" + encodeURIComponent(accountId) + "/d1/database", inventoryToken
   );
   const matches = Array.isArray(databases)
     ? databases.filter(item => item?.name === DATABASE_NAME) : [];
@@ -98,7 +117,7 @@ async function main() {
   const queryPath = "/accounts/" + encodeURIComponent(accountId) +
     "/d1/database/" + encodeURIComponent(matches[0].uuid) + "/query";
   async function read(sql) {
-    const result = await cloudflareJson(queryPath, token, {
+    const result = await cloudflareJson(queryPath, d1ReadOnlyToken, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ sql })
@@ -110,11 +129,9 @@ async function main() {
     return result[0].results;
   }
 
-  const attempts = await read(LATEST_JOB_ATTEMPTS_SQL);
-  process.stdout.write("LATEST_JOB_ATTEMPTS rows=" + attempts.length + "\n");
-  for (const row of attempts) process.stdout.write(formatAttemptRow(row) + "\n");
-  if (attempts.length === 0) {
-    process.stdout.write("NOTE newest interpretation job has no recorded attempts\n");
+  const latestJobRows = await read(LATEST_JOB_ATTEMPTS_SQL);
+  for (const line of formatLatestJobRows(latestJobRows)) {
+    process.stdout.write(line + "\n");
   }
 
   const events = await read(TODAY_RUNNER_EVENTS_SQL);
