@@ -370,7 +370,7 @@ test("worker logs privacy-safe fixed ingress outcomes for ignored, route, duplic
   }
 });
 
-test("worker logs rate-limited and persistence-failed ingress outcomes", async () => {
+test("worker logs rate-limited ingress outcome", async () => {
   const { database, env } = await fixture({ outbound: "off" });
   const original = { info: console.info, warn: console.warn, error: console.error };
   const lines = [];
@@ -383,7 +383,22 @@ test("worker logs rate-limited and persistence-failed ingress outcomes", async (
     }
     assert.equal((await fetchWorker(env, messageBody("rate-limited"))).status, 200);
     assert.ok(lines.includes("INGRESS_RATE_LIMITED"));
+  } finally {
+    console.info = original.info;
+    console.warn = original.warn;
+    console.error = original.error;
+    database.close();
+  }
+});
 
+test("worker logs persistence-failed ingress outcome without exposing identifiers", async () => {
+  const { database, env } = await fixture({ outbound: "off" });
+  const original = { info: console.info, warn: console.warn, error: console.error };
+  const lines = [];
+  console.info = value => lines.push(String(value));
+  console.warn = value => lines.push(String(value));
+  console.error = value => lines.push(String(value));
+  try {
     const originalBatch = env.DB.batch.bind(env.DB);
     env.DB.batch = statements => {
       if (statements.some(statement => /INSERT INTO inbound_events/.test(statement.sql))) {
