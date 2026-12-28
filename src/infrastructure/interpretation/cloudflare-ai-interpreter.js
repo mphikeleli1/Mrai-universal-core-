@@ -64,7 +64,7 @@ function providerFailure(error) {
 }
 
 function logProviderFailure(diagnostic, response) {
-  const code = typeof diagnostic.diagnosticCode === "string" && /^[35]\\d{3}$/u.test(diagnostic.diagnosticCode) ? diagnostic.diagnosticCode : "none";
+  const code = typeof diagnostic.diagnosticCode === "string" && /^[35]\d{3}$/u.test(diagnostic.diagnosticCode) ? diagnostic.diagnosticCode : "none";
   const status = Number.isInteger(response.statusCode) && response.statusCode >= 100 && response.statusCode <= 599 ? String(response.statusCode) : "none";
   const name = ["AiError","TypeError","Error","AbortError"].includes(diagnostic.errorName) ? diagnostic.errorName : "other";
   console.warn("AI_RUN_FAILED code=" + code + " status=" + status + " name=" + name);
