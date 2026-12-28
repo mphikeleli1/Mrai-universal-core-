@@ -48,16 +48,16 @@ test("live usage diagnostics execute against the complete migrated schema", asyn
     for (const name of names) db.exec(await readFile(join(directory.pathname, name), "utf8"));
 
     const usageQueries = LIVE_PIPELINE_D1_QUERIES.filter(query => [
-      "platform_cost_windows",
       "runner_gate_denials",
+      "platform_cost_windows",
       "usage_periods",
       "usage_configuration_counts",
       "usage_cost_reconciliations",
       "usage_ledger"
     ].includes(query.name));
     assert.deepEqual(usageQueries.map(query => query.name), [
-      "platform_cost_windows",
       "runner_gate_denials",
+      "platform_cost_windows",
       "usage_periods",
       "usage_configuration_counts",
       "usage_cost_reconciliations",
@@ -76,7 +76,8 @@ test("live usage diagnostics execute against the complete migrated schema", asyn
       }
     }
 
-    const windows = db.prepare(usageQueries[0].sql).all();
+    const windowsQuery = usageQueries.find(query => query.name === "platform_cost_windows");
+    const windows = db.prepare(windowsQuery.sql).all();
     assert.deepEqual(windows.map(row => row.status).sort(), ["day", "month"]);
     assert.ok(windows.every(row =>
       Number.isSafeInteger(Number(row.actual_cost_micro_zar)) &&
