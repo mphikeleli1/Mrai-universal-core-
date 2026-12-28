@@ -316,10 +316,10 @@ test("valid refuse output with an extra key is classified as key mismatch", asyn
   console.warn = value => lines.push(String(value));
   try {
     const refusal = { ...valid, kind: "refuse", extra: "not allowed" };
-    const h = harness({ responses: [{ outcome: "ok", raw: encoded(refusal) }] });
+    const h = harness({ responses: [{ outcome: "ok", raw: encoded(refusal) }, { outcome: "ok", raw: encoded(valid) }] });
     assert.equal((await h.runner.runOne()).status, "done");
     assert.match(lines[0], /^AI_OUTPUT_INVALID class=key_mismatch finish=other len_bucket=101-400$/);
-    assert.equal(h.port.calls, 1);
+    assert.equal(h.port.calls, 2);
     assert.deepEqual(h.usageOperations, [["commit", "interpretation_text"]]);
   } finally { console.warn = original; }
 });
@@ -353,8 +353,8 @@ test("failure classifier prioritizes extra keys for the schema-supported refuse 
   const raw=JSON.stringify({...refuse,extra:"private"});
   const original=console.warn; const lines=[]; console.warn=value=>lines.push(String(value));
   try {
-    const h=harness({responses:[{outcome:"ok",raw}]});
-    assert.equal((await h.runner.runOne()).status,"failed");
+    const h=harness({responses:[{outcome:"ok",raw},{outcome:"ok",raw:encoded(valid)}]});
+    assert.equal((await h.runner.runOne()).status,"done");
     assert.equal(lines.length,1);
     assert.match(lines[0],/^AI_OUTPUT_INVALID class=key_mismatch finish=other len_bucket=101-400$/);
     assert.equal(lines[0].includes("private"),false);
