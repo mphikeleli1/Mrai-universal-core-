@@ -324,3 +324,124 @@ test("worker outbound path remains off by default even when test acknowledgement
     database.close();
   }
 });
+
+
+test("worker logs privacy-safe fixed ingress outcomes for ignored, route, duplicate and received events", async () => {
+  const { database, env } = await fixture({ outbound: "off" });
+  const original = { info: console.info, warn: console.warn, error: console.error };
+  const lines = [];
+  console.info = value => lines.push(String(value));
+  console.warn = value => lines.push(String(value));
+  console.error = value => lines.push(String(value));
+  try {
+    assert.equal((await fetchWorker(env, messageBody("unauthorised"), { token: "wrong-token" })).status, 401);
+    assert.equal((await fetchWorker(env, { typeWebhook: "unknownEvent" })).status, 200);
+    assert.equal((await fetchWorker(env, { ...messageBody("bad-time"), timestamp: 1 })).status, 200);
+    const noId = messageBody("temporary-id");
+    delete noId.idMessage;
+    assert.equal((await fetchWorker(env, noId)).status, 200);
+    assert.equal((await fetchWorker(env, messageBody("group-sender", "123456789@g.us"))).status, 200);
+    const noText = messageBody("no-text");
+    noText.messageData.textMessageData.textMessage = " ";
+    assert.equal((await fetchWorker(env, noText)).status, 200);
+    assert.equal((await fetchWorker(env, messageBody("not-allowlisted", "27829999999@c.us"))).status, 200);
+    assert.equal((await fetchWorker(env, messageBody("accepted-once"))).status, 200);
+    assert.equal((await fetchWorker(env, messageBody("accepted-once"))).status, 200);
+
+    assert.ok(lines.includes("INGRESS_UNAUTHORISED"));
+    assert.ok(lines.includes("INGRESS_IGNORED reason=type_unhandled type=other"));
+    assert.ok(lines.includes("INGRESS_IGNORED reason=bad_timestamp"));
+    assert.ok(lines.includes("INGRESS_IGNORED reason=no_message_id"));
+    assert.ok(lines.includes("INGRESS_IGNORED reason=sender_shape=g_us"));
+    assert.ok(lines.includes("INGRESS_IGNORED reason=text_missing"));
+    assert.ok(lines.includes("INGRESS_NOT_ALLOWLISTED count=1 sender_shape=c_us_digits_len=11"));
+    assert.ok(lines.includes("INGRESS_RECEIVED"));
+    assert.ok(lines.includes("INGRESS_DUPLICATE"));
+    for (const line of lines) {
+      assert.equal(line.includes(CHAT_ID), false);
+      assert.equal(line.includes(CHAT_ID.replace(/@c\\.us$/, "")), false);
+      assert.equal(line.includes(TOKEN), false);
+    }
+  } finally {
+    console.info = original.info;
+    console.warn = original.warn;
+    console.error = original.error;
+    database.close();
+  }
+});
+
+test("worker logs rate-limited ingress outcome", async () => {
+  const { database, env } = await fixture({ outbound: "off" });
+  const original = { info: console.info, warn: console.warn, error: console.error };
+  const lines = [];
+  console.info = value => lines.push(String(value));
+  console.warn = value => lines.push(String(value));
+  console.error = value => lines.push(String(value));
+  try {
+    for (let index = 0; index < 30; index++) {
+      assert.equal((await fetchWorker(env, messageBody("rate-" + index))).status, 200);
+    }
+    assert.equal((await fetchWorker(env, messageBody("rate-limited"))).status, 200);
+    assert.ok(lines.includes("INGRESS_RATE_LIMITED"));
+  } finally {
+    console.info = original.info;
+    console.warn = original.warn;
+    console.error = original.error;
+    database.close();
+  }
+});
+
+test("worker logs persistence-failed ingress outcome without exposing identifiers", async () => {
+  const { database, env } = await fixture({ outbound: "off" });
+  const original = { info: console.info, warn: console.warn, error: console.error };
+  const lines = [];
+  console.info = value => lines.push(String(value));
+  console.warn = value => lines.push(String(value));
+  console.error = value => lines.push(String(value));
+  try {
+    const originalBatch = env.DB.batch.bind(env.DB);
+    env.DB.batch = statements => {
+      if (statements.some(statement => /INSERT INTO inbound_events/.test(statement.sql))) {
+        throw new Error("simulated persistence failure");
+      }
+      return originalBatch(statements);
+    };
+    assert.equal((await fetchWorker(env, messageBody("persistence-failure"))).status, 500);
+    assert.ok(lines.includes("INGRESS_PERSISTENCE_FAILED"));
+    for (const line of lines) {
+      assert.equal(line.includes(CHAT_ID), false);
+      assert.equal(line.includes(CHAT_ID.replace(/@c\\.us$/, "")), false);
+      assert.equal(line.includes(TOKEN), false);
+    }
+  } finally {
+    console.info = original.info;
+    console.warn = original.warn;
+    console.error = original.error;
+    database.close();
+  }
+});
+
+
+test("worker logs common non-message Green API webhook types by safe type name", async () => {
+  const { database, env } = await fixture({ outbound: "off" });
+  const original = { info: console.info, warn: console.warn, error: console.error };
+  const lines = [];
+  console.info = value => lines.push(String(value));
+  console.warn = value => lines.push(String(value));
+  console.error = value => lines.push(String(value));
+  try {
+    for (const typeWebhook of [
+      "stateInstanceChanged", "deviceInfo", "incomingCall", "outgoingAPIMessageReceived"
+    ]) {
+      assert.equal((await fetchWorker(env, { typeWebhook })).status, 200);
+      assert.ok(lines.includes("INGRESS_IGNORED reason=type_unhandled type=" + typeWebhook));
+    }
+    assert.equal((await fetchWorker(env, { typeWebhook: "unrecognisedProviderEvent" })).status, 200);
+    assert.ok(lines.includes("INGRESS_IGNORED reason=type_unhandled type=other"));
+  } finally {
+    console.info = original.info;
+    console.warn = original.warn;
+    console.error = original.error;
+    database.close();
+  }
+});

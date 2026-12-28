@@ -20,8 +20,8 @@ export function createChannelIngress({
   if (typeof clock?.now !== "function" || typeof idGenerator?.next !== "function" || !Array.isArray(lookupKeyIds) || lookupKeyIds.length < 1 || lookupKeyIds.length > 3 || lookupKeyIds.some(id => typeof id !== "string" || !/^[a-z0-9][a-z0-9-]{2,31}$/.test(id)) || new Set(lookupKeyIds).size !== lookupKeyIds.length || typeof activeSealKeyId !== "string" || !/^[a-z0-9][a-z0-9-]{2,31}$/.test(activeSealKeyId)) throw new TypeError("Clock, ID generator, configured HMAC key IDs and active seal key ID are required");
 
   return Object.freeze({
-    async receive(body) {
-      const event = channelPort.parseInbound(body);
+    async receive(body, parsedEvent) {
+      const event = parsedEvent === undefined ? channelPort.parseInbound(body) : parsedEvent;
       if (!event) return Object.freeze({ status: "ignored" });
       if (event.kind === "status") {
         const receivedAt = clock.now();
@@ -44,7 +44,10 @@ export function createChannelIngress({
       const senderNumber = event.senderChatId.replace(/@c\.us$/, "");
       const lookupHashes = await Promise.all(lookupKeyIds.map(async keyId => ({ keyId, lookupHash: await hmac.digest(keyId, senderNumber) })));
       const route = await routeRepository.findActiveByLookupHashes(lookupHashes);
-      if (!route || route.status !== "active") return Object.freeze({ status: "not_allowlisted" });
+      if (!route || route.status !== "active") {
+        const digits = senderNumber.length;
+        return Object.freeze({ status: "not_allowlisted", senderShape: "c_us_digits_len=" + digits });
+      }
       const receivedAt = clock.now();
       const conversation = await conversationRepository.findOrCreateActive({
         ownerUserId: route.ownerUserId, channel: "whatsapp", conversationId: idGenerator.next(), at: receivedAt
