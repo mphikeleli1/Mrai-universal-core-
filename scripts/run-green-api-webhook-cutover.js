@@ -42,9 +42,12 @@ function installWorkerSecret(token) {
 export async function runGreenApiWebhookCutover({
   env = process.env, fetchImpl = fetch, installSecret = installWorkerSecret,
   createToken = () => randomBytes(36).toString("base64url"),
-  maskSecret = value => process.stdout.write("::add-mask::" + value + "\n")
+  maskSecret = value => process.stdout.write("::add-mask::" + value + "\n"),
+  onStage = () => {}
 } = {}) {
+  onStage("config");
   const config = readConfig(env);
+  onStage("subdomain");
   const subdomainResponse = await fetchImpl(
     CLOUDFLARE_API + "/accounts/" + encodeURIComponent(config.accountId) + "/workers/subdomain",
     { method: "GET", headers: { Authorization: "Bearer " + config.cloudflareToken, Accept: "application/json" },
@@ -57,16 +60,19 @@ export async function runGreenApiWebhookCutover({
   }
 
   const origin = "https://" + WORKER_NAME + "." + subdomain + ".workers.dev";
+  onStage("health");
   const health = await fetchImpl(origin + "/health", {
     method: "GET", redirect: "error", cache: "no-store", signal: AbortSignal.timeout(10000)
   });
   if (!health?.ok || (await health.text()).trim() !== "ok") throw new Error("worker health check failed");
 
+  onStage("secret_install");
   const token = createToken();
   if (typeof token !== "string" || !/^[A-Za-z0-9_-]{48}$/.test(token)) throw new Error("generated token invalid");
   maskSecret(token);
   installSecret(token);
 
+  onStage("set_settings");
   const webhookUrl = origin + "/webhook/whatsapp";
   const settingsUrl = method => config.apiBase + "/waInstance" + encodeURIComponent(config.instanceId) +
     "/" + method + "/" + encodeURIComponent(config.apiToken);
@@ -78,8 +84,9 @@ export async function runGreenApiWebhookCutover({
     }),
     redirect: "error", cache: "no-store", signal: AbortSignal.timeout(15000)
   });
-  if (!setResponse?.ok) throw new Error("Green API setSettings failed");
+  if (!setResponse?.ok) { const error = new Error("Green API setSettings failed"); error.httpStatus = setResponse.status; throw error; }
 
+  onStage("verify");
   const getResponse = await fetchImpl(settingsUrl("getSettings"), {
     method: "GET", headers: { Accept: "application/json" },
     redirect: "error", cache: "no-store", signal: AbortSignal.timeout(15000)
@@ -93,11 +100,13 @@ export async function runGreenApiWebhookCutover({
 }
 
 async function main() {
+  let stage = "config";
   try {
-    await runGreenApiWebhookCutover();
+    await runGreenApiWebhookCutover({ onStage: value => { stage = value; } });
     process.stdout.write("PASS\n");
-  } catch {
-    process.stdout.write("FAIL\n");
+  } catch (error) {
+    const status = Number.isInteger(error?.httpStatus) ? " status=" + error.httpStatus : "";
+    process.stdout.write("FAIL stage=" + stage + status + "\n");
     process.exitCode = 1;
   }
 }
