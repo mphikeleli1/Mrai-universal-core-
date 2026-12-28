@@ -687,7 +687,7 @@ test("20261228 testing limits keep platform ceilings out of the way of Cloudflar
   for(const statement of limitsSql.split(";").map(item=>item.trim()).filter(Boolean)) await db.prepare(statement).run();
 
   for(const kind of ["day","month"]) {
-    const row=await db.prepare("SELECT limit_cost_micro_zar,currency,effective_from FROM platform_limits WHERE kind=? ORDER BY effective_from DESC LIMIT 1").bind(kind).first();
+    const row=await db.prepare("SELECT limit_cost_micro_zar,currency,effective_from FROM platform_limits WHERE kind=? AND effective_from<=? ORDER BY effective_from DESC LIMIT 1").bind(kind,clockValue).first();
     assert.deepEqual(row,{limit_cost_micro_zar:1000000000000,currency:"ZAR",effective_from:"2026-12-28T00:00:00.000Z"});
     const audit=await db.prepare("SELECT table_name,after_hash,reason FROM config_audit WHERE audit_id=?")
       .bind("live-platform-limit-"+kind+"-testing-20261228").first();
