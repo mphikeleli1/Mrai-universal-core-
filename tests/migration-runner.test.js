@@ -21,13 +21,14 @@ test("local migration runner applies and records the clean foundation migration 
     assert.match(first.stdout, /Applied 0003_interpretation.sql/);
     assert.match(first.stdout, /Applied 0004_intake.sql/);
     assert.match(first.stdout, /Applied 0005_usage_metering.sql/);
+    assert.match(first.stdout, /Applied 0006_interpretation_runner_diagnostics.sql/);
     const second = run();
     assert.equal(second.status, 0, second.stderr);
     assert.doesNotMatch(second.stdout, /Applied/);
     const db = new DatabaseSync(databasePath);
     try {
       const rows = db.prepare("SELECT migration_name FROM mrai_schema_migrations ORDER BY migration_name").all();
-      assert.deepEqual(rows.map(row => row.migration_name), ["0001_core_foundation.sql", "0002_channel_ingress.sql", "0003_interpretation.sql", "0004_intake.sql", "0005_usage_metering.sql"]);
+      assert.deepEqual(rows.map(row => row.migration_name), ["0001_core_foundation.sql", "0002_channel_ingress.sql", "0003_interpretation.sql", "0004_intake.sql", "0005_usage_metering.sql", "0006_interpretation_runner_diagnostics.sql"]);
       assert.equal(db.prepare("SELECT COUNT(*) AS n FROM allowed_transitions").get().n, 45);
       assert.equal(db.prepare("PRAGMA foreign_key_check").all().length, 0);
     } finally { db.close(); }

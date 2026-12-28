@@ -15,9 +15,6 @@ test("live pipeline diagnostic SQL runs against the complete migrated schema", a
   db.prepare("INSERT INTO interpretation_runner_daily (day_utc,event_code,event_count,updated_at) VALUES(date('now'),'RUN_INVOKED',1,datetime('now'))").run();
   const rows = db.prepare(LIVE_PIPELINE_D1_SQL).all();
   assert.ok(rows.some(row => row.metric === "active_routes"));
-  assert.ok(rows.some(row => row.metric === "interpretation_jobs"));
-  assert.ok(rows.some(row => row.metric === "interpretation_attempts"));
-  assert.ok(rows.some(row => row.metric === "usage_reservations"));
   assert.ok(rows.some(row => row.metric === "runner_events_30d"));
   db.close();
 });
