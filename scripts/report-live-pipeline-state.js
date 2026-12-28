@@ -18,6 +18,22 @@ export const LIVE_FLAG_NAMES = [
   "CHANNEL_TEST_ACK",
   "OUTBOUND_ENABLED"
 ];
+const MODEL_ID = /^[@A-Za-z0-9._:/-]{1,128}$/u;
+
+export function inspectAiConfiguration(bindings) {
+  const aiBinding = bindings.some(binding => binding?.type === "ai" && binding?.name === "AI");
+  const vars = Object.fromEntries(bindings
+    .filter(binding => binding?.type === "plain_text")
+    .map(binding => [binding.name, binding.text]));
+  const primary = typeof vars.AI_PRIMARY_MODEL === "string" && MODEL_ID.test(vars.AI_PRIMARY_MODEL);
+  const fallback = typeof vars.AI_FALLBACK_MODEL === "string" && MODEL_ID.test(vars.AI_FALLBACK_MODEL);
+  return Object.freeze({
+    aiBinding,
+    primaryModel: primary,
+    fallbackModel: fallback,
+    modelsMatch: primary && fallback && vars.AI_PRIMARY_MODEL === vars.AI_FALLBACK_MODEL
+  });
+}
 
 function fail(label) {
   process.stdout.write("FAIL " + label + "\n");
@@ -152,6 +168,11 @@ async function main() {
 
   const bindings = extractBindings(settings);
   const flags = extractVars(bindings);
+  const aiConfig = inspectAiConfiguration(bindings);
+  process.stdout.write("AI_BINDING=" + (aiConfig.aiBinding ? "present" : "missing") + "\\n");
+  process.stdout.write("AI_PRIMARY_MODEL=" + (aiConfig.primaryModel ? "present" : "missing") + "\\n");
+  process.stdout.write("AI_FALLBACK_MODEL=" + (aiConfig.fallbackModel ? "present" : "missing") + "\\n");
+  process.stdout.write("AI_MODEL_SLOTS=" + (aiConfig.modelsMatch ? "same" : "different_or_missing") + "\\n");
   for (const name of LIVE_FLAG_NAMES) {
     const value = flags[name];
     if (value === "on" || value === "off") process.stdout.write("FLAG " + name + "=" + value + "\n");
