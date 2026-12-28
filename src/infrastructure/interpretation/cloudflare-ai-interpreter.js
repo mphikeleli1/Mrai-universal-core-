@@ -29,9 +29,9 @@ function providerFailure(error) {
     : typeof error?.errors?.[0]?.message === "string" ? error.errors[0].message : "";
   const messageCode = message.match(/\b(3\d{3}|5\d{3})\b/u)?.[1] ?? null;
   const candidateCode = directCode ?? messageCode;
-  const providerCode = candidateCode && /^[35]\\d{3}$/u.test(candidateCode) &&
+  const providerCode = candidateCode && /^[35]\d{3}$/u.test(candidateCode) &&
     PROVIDER_ERROR_CODES.has(candidateCode) ? candidateCode : null;
-  const diagnosticCode = candidateCode && /^[35]\\d{3}$/u.test(candidateCode) ? candidateCode : null;
+  const diagnosticCode = candidateCode && /^[35]\d{3}$/u.test(candidateCode) ? candidateCode : null;
   const rawName = typeof error?.name === "string" ? error.name : "";
   const errorName = ["AiError","TypeError","Error","AbortError"].includes(rawName) ? rawName : "other";
   const rawStatus = error?.statusCode ?? error?.status;
@@ -58,7 +58,7 @@ function providerFailure(error) {
 }
 
 function logProviderFailure(failure) {
-  const code = typeof failure.diagnosticCode === "string" && /^[35]\\d{3}$/u.test(failure.diagnosticCode) ? failure.diagnosticCode : "none";
+  const code = typeof failure.diagnosticCode === "string" && /^[35]\d{3}$/u.test(failure.diagnosticCode) ? failure.diagnosticCode : "none";
   const status = Number.isInteger(failure.statusCode) && failure.statusCode >= 100 && failure.statusCode <= 599 ? String(failure.statusCode) : "none";
   const name = ["AiError","TypeError","Error","AbortError"].includes(failure.errorName) ? failure.errorName : "other";
   console.warn("AI_RUN_FAILED code=" + code + " status=" + status + " name=" + name);
