@@ -1,0 +1,40 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { verifyUsageConfig } from "../scripts/verify-live-usage-config.js";
+
+const stamp = "2026-12-27T00:00:00.000Z";
+const bounds = ["primary","primary_retry","fallback"].map(model_role => ({
+  op_type:"interpretation_text",model_role,max_input_tokens:21008,max_output_tokens:400,
+  input_price_micro_zar_per_mtok:5333600,output_price_micro_zar_per_mtok:40961000,
+  worst_case_cost_micro_zar:128433,currency:"ZAR",effective_from:stamp
+}));
+const limits = [
+  {kind:"day",limit_cost_micro_zar:1800000,currency:"ZAR",effective_from:stamp},
+  {kind:"month",limit_cost_micro_zar:55800000,currency:"ZAR",effective_from:stamp}
+];
+const ids = ["live-cost-bound-primary-20261227","live-cost-bound-primary-retry-20261227",
+  "live-cost-bound-fallback-20261227","live-platform-limit-day-20261227",
+  "live-platform-limit-month-20261227"];
+const audits = ids.map(audit_id => ({audit_id}));
+const verify = input => verifyUsageConfig(input).results;
+
+test("all expected usage rows match", () => {
+  assert.equal(verify({bounds,limits,audits}).every(row => row.status === "PASS"), true);
+});
+test("missing rows are reported", () => {
+  const rows = verify({bounds:bounds.slice(1),limits:limits.slice(1),audits:audits.slice(1)});
+  assert.ok(rows.some(row => row.status === "FAIL" && row.reason === "missing"));
+});
+test("different values are reported", () => {
+  const changed = bounds.map(row => ({...row}));
+  changed[0].max_input_tokens = 99;
+  const rows = verify({bounds:changed,limits,audits});
+  assert.ok(rows.some(row => row.label === "bounds_primary" && row.reason === "different"));
+});
+test("extra rows are reported", () => {
+  const rows = verify({bounds:[...bounds,{...bounds[0],model_role:"unexpected"}],
+    limits:[...limits,{...limits[0],kind:"unexpected"}],audits:[...audits,{audit_id:"unexpected-20261227"}]});
+  assert.ok(rows.some(row => row.label === "bounds_rows" && row.reason === "extra"));
+  assert.ok(rows.some(row => row.label === "limits_rows" && row.reason === "extra"));
+  assert.ok(rows.some(row => row.label === "audit_rows" && row.reason === "extra"));
+});
