@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   LIVE_FLAG_NAMES,
+  LIVE_PIPELINE_D1_QUERIES,
   resolveWorkersDevEnabled,
   safeD1FailureCategory,
   safeD1ProviderCode
@@ -51,4 +52,23 @@ test("D1 provider diagnostics expose only bounded numeric codes", () => {
   assert.equal(safeD1ProviderCode({ providerCode: 10000000000 }), null);
   assert.equal(safeD1ProviderCode({ providerCode: "private provider text" }), null);
   assert.equal(safeD1ProviderCode(new Error("sensitive response body")), null);
+});
+
+
+test("live D1 diagnostics use separate read-only queries with stable safe labels", () => {
+  assert.deepEqual(LIVE_PIPELINE_D1_QUERIES.map(query => query.name), [
+    "active_routes",
+    "inbound_events",
+    "outbox",
+    "interpretation_jobs",
+    "interpretation_attempts",
+    "usage_reservations",
+    "runner_events_30d"
+  ]);
+  for (const query of LIVE_PIPELINE_D1_QUERIES) {
+    assert.equal(typeof query.sql, "string");
+    assert.match(query.sql, /^SELECT /);
+    assert.doesNotMatch(query.sql, /\bUNION\s+ALL\b/i);
+    assert.doesNotMatch(query.sql, /\b(INSERT|UPDATE|DELETE|REPLACE|DROP|ALTER|CREATE)\b/i);
+  }
 });
