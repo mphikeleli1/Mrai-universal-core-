@@ -10,7 +10,7 @@ function readConfig(env) {
   if (typeof env.CLOUDFLARE_ACCOUNT_ID !== "string" ||
       !/^[a-f0-9]{32}$/i.test(env.CLOUDFLARE_ACCOUNT_ID) ||
       typeof env.CLOUDFLARE_API_TOKEN !== "string" || !env.CLOUDFLARE_API_TOKEN ||
-      typeof env.GREEN_API_INSTANCE_ID !== "string" || !/^\\d{6,20}$/.test(env.GREEN_API_INSTANCE_ID) ||
+      typeof env.GREEN_API_INSTANCE_ID !== "string" || !/^\d{6,20}$/.test(env.GREEN_API_INSTANCE_ID) ||
       typeof env.GREEN_API_API_TOKEN !== "string" || env.GREEN_API_API_TOKEN.length < 20 ||
       env.GREEN_API_API_TOKEN.trim() !== env.GREEN_API_API_TOKEN) throw new Error("invalid credentials");
   let base;
@@ -42,7 +42,7 @@ function installWorkerSecret(token) {
 export async function runGreenApiWebhookCutover({
   env = process.env, fetchImpl = fetch, installSecret = installWorkerSecret,
   createToken = () => randomBytes(36).toString("base64url"),
-  maskSecret = value => process.stdout.write("::add-mask::" + value + "\\n")
+  maskSecret = value => process.stdout.write("::add-mask::" + value + "\n")
 } = {}) {
   const config = readConfig(env);
   const subdomainResponse = await fetchImpl(
