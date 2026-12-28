@@ -1,3 +1,4 @@
+import { pathToFileURL } from "node:url";
 const ACCOUNT_API = "https://api.cloudflare.com/client/v4";
 const WORKER_NAME = "mrai-live-test";
 const DATABASE_NAME = "mrai-live-test-db";
@@ -153,6 +154,8 @@ async function main() {
   }
 }
 
-main().catch(() => {
-  fail("pipeline_report=failed");
-});
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  main().catch(() => {
+    fail("pipeline_report=failed");
+  });
+}
