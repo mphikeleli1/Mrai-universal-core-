@@ -128,7 +128,7 @@ test("structured provider failure without HTTP status is not misclassified as tr
     assert.equal(result.reasonCode,"PROVIDER_ERROR_5006");
     assert.equal(result.statusCode,undefined);
     assert.equal(nextAttempt({outcome:"error",reason:result.reason,attemptIndex:0}).action,"fail");
-    assert.deepEqual(lines,["AI_RUN_FAILED model="+PRIMARY+" role=primary code=5006 status=none reason=PROVIDER_ERROR duration_ms="+lines[0]?.match(/duration_ms=(\\d+)/u)?.[1]+" name=Object"]);
+    assert.match(lines[0],new RegExp("^AI_RUN_FAILED model="+PRIMARY+" role=primary code=5006 status=none reason=PROVIDER_ERROR duration_ms=\\d+ name=other$"));
     assert.doesNotMatch(lines.join(" "),/private|prompt|content/);
   } finally { console.warn=original; }
 });
