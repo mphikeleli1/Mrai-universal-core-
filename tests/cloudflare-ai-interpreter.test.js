@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { createCloudflareAiInterpreter } from "../src/infrastructure/interpretation/cloudflare-ai-interpreter.js";
+import { nextAttempt } from "../src/core/interpretation/attempt-policy.js";
 import { validateInterpretation } from "../src/core/interpretation/output-schema.js";
 import { denyAllGate, unmeteredGate } from "../src/infrastructure/interpretation/usage-gates.js";
 
@@ -114,6 +115,30 @@ test("unlisted numeric provider codes remain safe and never leak message text",a
   assert.equal(result.reasonCode,"PROVIDER_ERROR_5999");
   assert.equal(JSON.stringify(result).includes("user text"),false);
   assert.equal(JSON.stringify(result).includes("abc123"),false);
+});
+
+test("structured provider failure without HTTP status is not misclassified as transport",async()=>{
+  const h=make({aiRun:async()=>({success:false,errors:[{code:5006,message:"private user content"}]})});
+  const lines=[];
+  const original=console.warn;
+  console.warn=(line)=>lines.push(line);
+  try {
+    const result=await h.interpreter.interpret({prompt:"private prompt",modelRole:"primary",reservation:held});
+    assert.equal(result.reason,"PROVIDER_ERROR");
+    assert.equal(result.reasonCode,"PROVIDER_ERROR_5006");
+    assert.equal(result.statusCode,undefined);
+    assert.equal(nextAttempt({outcome:"error",reason:result.reason,attemptIndex:0}).action,"fail");
+    assert.deepEqual(lines,["AI_RUN_FAILED model="+PRIMARY+" role=primary code=5006 status=none reason=PROVIDER_ERROR duration_ms="+lines[0]?.match(/duration_ms=(\\d+)/u)?.[1]+" name=Object"]);
+    assert.doesNotMatch(lines.join(" "),/private|prompt|content/);
+  } finally { console.warn=original; }
+});
+
+test("HTTP status reason codes preserve any valid 4xx or 5xx status",async()=>{
+  const h=make({aiRun:async()=>({success:false,status:418,errors:[{message:"private"}]})});
+  const result=await h.interpreter.interpret({prompt:"p",modelRole:"primary",reservation:held});
+  assert.equal(result.reason,"PROVIDER_4XX");
+  assert.equal(result.reasonCode,"PROVIDER_ERROR_HTTP_418");
+  assert.equal(result.statusCode,418);
 });
 
 test("string HTTP status is ignored and remains a transport failure",async()=>{
