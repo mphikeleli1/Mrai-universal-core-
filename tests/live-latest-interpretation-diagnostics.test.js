@@ -9,7 +9,7 @@ import {
 
 test("latest-job query preserves a job with no attempts", () => {
   assert.match(LATEST_JOB_ATTEMPTS_SQL, /LEFT JOIN interpretation_attempts/u);
-  assert.doesNotMatch(LATEST_JOB_ATTEMPTS_SQL, /\\bINNER\\s+JOIN\\b/u);
+  assert.equal(LATEST_JOB_ATTEMPTS_SQL.includes("INNER JOIN"), false);
 });
 
 test("no jobs and a job with no attempts are reported distinctly without identifiers", () => {
