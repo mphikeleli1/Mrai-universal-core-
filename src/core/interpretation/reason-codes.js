@@ -16,5 +16,5 @@ export const REASON_CODE_SET = new Set(REASON_CODES);
 const PROVIDER_ERROR_REASON_PATTERN = /^PROVIDER_ERROR_[35]\d{3}$/u;
 export function isReasonCode(value) {
   return typeof value === "string" &&
-    (REASON_CODE_SET.has(value) || PROVIDER_ERROR_REASON_PATTERN.test(value));
+    (REASON_CODE_SET.has(value) || PROVIDER_ERROR_REASON_PATTERN.test(value) || /^PROVIDER_ERROR_HTTP_[45]\d{2}$/u.test(value));
 }

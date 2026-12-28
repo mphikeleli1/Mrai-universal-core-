@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { createCloudflareAiInterpreter } from "../src/infrastructure/interpretation/cloudflare-ai-interpreter.js";
+import { nextAttempt } from "../src/core/interpretation/attempt-policy.js";
 import { validateInterpretation } from "../src/core/interpretation/output-schema.js";
 import { denyAllGate, unmeteredGate } from "../src/infrastructure/interpretation/usage-gates.js";
 
@@ -111,9 +112,43 @@ test("allowlisted Workers AI error codes are reduced to fixed safe reason codes"
 test("unlisted numeric provider codes remain safe and never leak message text",async()=>{
   const h=make({aiRun:async()=>{throw new Error("Cloudflare 5999: user text account-token=abc123");}});
   const result=await h.interpreter.interpret({prompt:"p",modelRole:"primary",reservation:held});
+  assert.equal(result.reason,"TRANSPORT");
   assert.equal(result.reasonCode,"PROVIDER_ERROR_5999");
   assert.equal(JSON.stringify(result).includes("user text"),false);
   assert.equal(JSON.stringify(result).includes("abc123"),false);
+});
+
+test("structured provider failure without HTTP status preserves transport retry classification",async()=>{
+  const h=make({aiRun:async()=>({success:false,errors:[{code:5006,message:"private user content"}]})});
+  const lines=[];
+  const original=console.warn;
+  console.warn=(line)=>lines.push(line);
+  try {
+    const result=await h.interpreter.interpret({prompt:"private prompt",modelRole:"primary",reservation:held});
+    assert.equal(result.reason,"TRANSPORT");
+    assert.equal(result.reasonCode,"PROVIDER_ERROR_5006");
+    assert.equal(result.statusCode,undefined);
+    assert.equal(nextAttempt({outcome:"error",reason:result.reason,attemptIndex:0}).action,"retry");
+    assert.match(lines[0],new RegExp("^AI_RUN_FAILED model="+PRIMARY+" role=primary code=5006 status=none reason=TRANSPORT duration_ms=\\d+ name=other$"));
+    assert.doesNotMatch(lines.join(" "),/private|prompt|content/);
+  } finally { console.warn=original; }
+});
+
+test("HTTP status reason codes preserve any valid 4xx or 5xx status",async()=>{
+  const h=make({aiRun:async()=>({success:false,status:418,errors:[{message:"private"}]})});
+  const result=await h.interpreter.interpret({prompt:"p",modelRole:"primary",reservation:held});
+  assert.equal(result.reason,"PROVIDER_4XX");
+  assert.equal(result.reasonCode,"PROVIDER_ERROR_HTTP_418");
+  assert.equal(result.statusCode,418);
+});
+
+test("nested HTTP status remains transport and preserves the existing retry path",async()=>{
+  const h=make({aiRun:async()=>({success:false,errors:[{status:400,message:"private details"}]})});
+  const result=await h.interpreter.interpret({prompt:"p",modelRole:"primary",reservation:held});
+  assert.equal(result.reason,"TRANSPORT");
+  assert.equal(result.statusCode,undefined);
+  assert.equal(result.reasonCode,"PROVIDER_ERROR_UNKNOWN");
+  assert.equal(nextAttempt({outcome:"error",reason:result.reason,attemptIndex:0}).action,"retry");
 });
 
 test("string HTTP status is ignored and remains a transport failure",async()=>{
@@ -201,7 +236,7 @@ test("numeric provider codes outside behaviour mapping persist as safe reason co
   try {
     const result=await h.interpreter.interpret({prompt:"private prompt",modelRole:"primary",reservation:held});
     assert.equal(result.reasonCode,"PROVIDER_ERROR_5006");
-    assert.deepEqual(lines,["AI_RUN_FAILED code=5006 status=none name=Error"]);
+    assert.match(lines[0],new RegExp("^AI_RUN_FAILED model="+PRIMARY+" role=primary code=5006 status=none reason=TRANSPORT duration_ms=\\d+ name=Error$"));
     assert.equal(JSON.stringify(result).includes("private user text"),false);
     assert.doesNotMatch(lines.join(" "),/private|prompt/);
   } finally { console.warn=original; }
@@ -216,7 +251,8 @@ test("malformed provider code formats map to UNKNOWN and fixed allowlisted log n
     try {
       const result=await h.interpreter.interpret({prompt:"sensitive prompt",modelRole:"primary",reservation:held});
       assert.equal(result.reasonCode,"PROVIDER_ERROR_UNKNOWN");
-      assert.deepEqual(lines,["AI_RUN_FAILED code=none status=none name=TypeError"]);
+      assert.equal(result.reason,"TRANSPORT");
+      assert.match(lines[0],new RegExp("^AI_RUN_FAILED model="+PRIMARY+" role=primary code=none status=none reason=TRANSPORT duration_ms=\\d+ name=TypeError$"));
       assert.doesNotMatch(lines.join(" "),/sensitive|body|prompt/);
     } finally { console.warn=original; }
   }
