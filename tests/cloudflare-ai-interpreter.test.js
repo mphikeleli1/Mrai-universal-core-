@@ -75,7 +75,7 @@ test("provider 4xx, quota 429, 5xx and transport failures map to retry outcomes"
 
 
 test("allowlisted Workers AI error codes are reduced to fixed safe reason codes",async()=>{
-  for(const code of ["5004","5005","5007","5016","5018","5019","5028","5035"]){
+  for(const code of ["3036","3040","5004","5005","5007","5016","5018","5019","5028","5035"]){
     const h=make({aiRun:async()=>{throw new Error("Cloudflare error "+code+": private user text token=secret-value");}});
     const result=await h.interpreter.interpret({prompt:"p",modelRole:"primary",reservation:held});
     assert.equal(result.reasonCode,"PROVIDER_ERROR_"+code);
