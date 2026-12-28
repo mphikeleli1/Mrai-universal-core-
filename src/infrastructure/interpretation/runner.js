@@ -5,6 +5,7 @@ import { PROMPT_VERSION, PROMPT_SHA256, buildPrompt } from "../../core/interpret
 import { PROMPT_VERSION as PROMPT_V2_VERSION, PROMPT_SHA256 as PROMPT_V2_SHA256, buildPromptV2 } from "../../core/interpretation/prompts/v2.js";
 import { isInterpreterPort, isUsageGate } from "../../core/ports/interpretation.js";
 import { CAPABILITY_REGISTRY } from "../../core/capabilities/registry.js";
+import { REASON_CODE_SET } from "../../core/interpretation/reason-codes.js";
 
 export const LOCAL_UNSUPPORTED_RESULT = Object.freeze({
   v:1,kind:"unsupported",language:"und",summary:"Unsupported content type",
@@ -159,7 +160,7 @@ export function createInterpretationRunner({
           } else {
             const reason=response?.reason;
             attemptOutcome=({TIMEOUT:"timeout",TRANSPORT:"transport",PROVIDER_5XX:"provider_5xx",PROVIDER_4XX:"provider_4xx",EMPTY:"empty"})[reason] || "transport";
-            reasonCode=reason==="TIMEOUT" ? "PROVIDER_TIMEOUT" : reason==="PROVIDER_4XX" ? "PROVIDER_ERROR" : reason==="EMPTY" ? "SCHEMA_INVALID" : "PROVIDER_ERROR";
+            reasonCode=REASON_CODE_SET.has(response?.reasonCode) ? response.reasonCode : (reason==="TIMEOUT" ? "PROVIDER_TIMEOUT" : reason==="PROVIDER_4XX" ? "PROVIDER_ERROR" : reason==="EMPTY" ? "SCHEMA_INVALID" : "PROVIDER_ERROR");
           }
           await jobRepository.appendAttempt({
             attemptId:idGenerator.next(),jobId:job.job_id,attemptNumber:job.attempt_count+index+1,

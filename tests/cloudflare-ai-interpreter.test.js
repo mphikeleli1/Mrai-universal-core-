@@ -73,6 +73,64 @@ test("provider 4xx, quota 429, 5xx and transport failures map to retry outcomes"
   }
 });
 
+
+test("allowlisted Workers AI error codes are reduced to fixed safe reason codes",async()=>{
+  const cases=[
+    ["3036",429,"PROVIDER_4XX"],["3040",429,"PROVIDER_4XX"],
+    ["5004",400,"PROVIDER_4XX"],["5005",405,"PROVIDER_4XX"],
+    ["5007",400,"PROVIDER_4XX"],["5016",403,"PROVIDER_4XX"],
+    ["5018",403,"PROVIDER_4XX"],["5019",405,"PROVIDER_4XX"],
+    ["5028",410,"PROVIDER_4XX"],["5035",403,"PROVIDER_4XX"]
+  ];
+  for(const [code,status,coarseReason] of cases){
+    const h=make({aiRun:async()=>{throw Object.assign(
+      new Error("Cloudflare error "+code+": private user text token=secret-value"),{status}
+    );}});
+    const result=await h.interpreter.interpret({prompt:"p",modelRole:"primary",reservation:held});
+    assert.equal(result.reasonCode,"PROVIDER_ERROR_"+code);
+    assert.equal(result.reason,coarseReason);
+    assert.equal(result.statusCode,status);
+    assert.equal(JSON.stringify(result).includes("private user text"),false);
+    assert.equal(JSON.stringify(result).includes("secret-value"),false);
+    assert.equal(JSON.stringify(result).includes("Cloudflare error"),false);
+  }
+});
+
+test("unknown provider codes never leak message text and map to UNKNOWN",async()=>{
+  const h=make({aiRun:async()=>{throw new Error("Cloudflare 5999: user text account-token=abc123");}});
+  const result=await h.interpreter.interpret({prompt:"p",modelRole:"primary",reservation:held});
+  assert.equal(result.reasonCode,"PROVIDER_ERROR_UNKNOWN");
+  assert.equal(JSON.stringify(result).includes("user text"),false);
+  assert.equal(JSON.stringify(result).includes("abc123"),false);
+});
+
+test("string HTTP status is ignored and remains a transport failure",async()=>{
+  const h=make({aiRun:async()=>{throw Object.assign(new Error("private details"),{status:"429"});}});
+  const result=await h.interpreter.interpret({prompt:"p",modelRole:"primary",reservation:held});
+  assert.equal(result.reason,"TRANSPORT");
+  assert.equal(result.statusCode,undefined);
+  assert.equal(result.reasonCode,"PROVIDER_ERROR_UNKNOWN");
+  assert.equal(JSON.stringify(result).includes("private details"),false);
+});
+
+test("HTTP status without a provider code maps to a fixed status reason",async()=>{
+  const h=make({aiRun:async()=>{throw Object.assign(new Error("private details"),{status:429});}});
+  const result=await h.interpreter.interpret({prompt:"p",modelRole:"primary",reservation:held});
+  assert.equal(result.reason,"PROVIDER_4XX");
+  assert.equal(result.statusCode,429);
+  assert.equal(result.reasonCode,"PROVIDER_ERROR_HTTP_429");
+  assert.equal(JSON.stringify(result).includes("private details"),false);
+});
+
+test("structured provider code is preferred and unknown numeric codes stay unknown",async()=>{
+  for(const [code,expected] of [[3036,"PROVIDER_ERROR_3036"],[3040,"PROVIDER_ERROR_3040"],[7777,"PROVIDER_ERROR_UNKNOWN"]]){
+    const h=make({aiRun:async()=>({success:false,status:429,errors:[{code,message:"never persist this"}]})});
+    // Exercise the numeric error-code path independently of the thrown-message path.
+    const result=await h.interpreter.interpret({prompt:"p",modelRole:"primary",reservation:held});
+    assert.equal(result.reasonCode,expected);
+  }
+});
+
 test("no call occurs without the exact held reservation and real UsageGate SQL guard",async()=>{
   const h=make();
   assert.equal((await h.interpreter.interpret({prompt:"p",modelRole:"primary"})).reason,"GATE_DENIED");
