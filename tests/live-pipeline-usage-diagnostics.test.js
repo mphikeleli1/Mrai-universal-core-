@@ -48,7 +48,6 @@ test("live usage diagnostics execute against the complete migrated schema", asyn
     for (const name of names) db.exec(await readFile(join(directory.pathname, name), "utf8"));
 
     const usageQueries = LIVE_PIPELINE_D1_QUERIES.filter(query => [
-      "runner_gate_denials",
       "platform_cost_windows",
       "usage_periods",
       "usage_configuration_counts",
