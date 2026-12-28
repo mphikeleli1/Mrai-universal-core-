@@ -1,12 +1,11 @@
 const ACCOUNT_API = "https://api.cloudflare.com/client/v4";
 const WORKER_NAME = "mrai-live-test";
 const DATABASE_NAME = "mrai-live-test-db";
-const FLAG_NAMES = [
+export const LIVE_FLAG_NAMES = [
   "INTERPRETER_ENABLED",
   "CORE_REPLIES",
   "CHANNEL_TEST_ACK",
-  "OUTBOUND_ENABLED",
-  "PUBLIC_ENDPOINT"
+  "OUTBOUND_ENABLED"
 ];
 
 function fail(label) {
@@ -43,11 +42,17 @@ function extractBindings(result) {
 function extractVars(bindings) {
   const values = {};
   for (const binding of bindings) {
-    if (binding?.type === "plain_text" && FLAG_NAMES.includes(binding.name) &&
+    if (binding?.type === "plain_text" && LIVE_FLAG_NAMES.includes(binding.name) &&
         (binding.text === "on" || binding.text === "off")) values[binding.name] = binding.text;
   }
   return values;
 }
+export function resolveWorkersDevEnabled(settings, subdomainSettings) {
+  const configured = settings?.workers_dev ?? settings?.settings?.workers_dev;
+  if (typeof configured === "boolean") return configured;
+  return typeof subdomainSettings?.enabled === "boolean" ? subdomainSettings.enabled : null;
+}
+
 function rowsFromD1(result) {
   if (!Array.isArray(result) || result.length !== 1 || !Array.isArray(result[0]?.results)) {
     throw new Error("Unexpected D1 read response");
@@ -80,14 +85,24 @@ async function main() {
     fail("worker_settings=unavailable");
   }
 
-  const workersDev = settings?.workers_dev ?? settings?.settings?.workers_dev;
+  let subdomainSettings = null;
+  const configuredWorkersDev = settings?.workers_dev ?? settings?.settings?.workers_dev;
+  if (typeof configuredWorkersDev !== "boolean") {
+    try {
+      subdomainSettings = await cloudflareJson("/accounts/" + encodeURIComponent(accountId) +
+        "/workers/scripts/" + encodeURIComponent(WORKER_NAME) + "/subdomain", token);
+    } catch {
+      subdomainSettings = null;
+    }
+  }
+  const workersDev = resolveWorkersDevEnabled(settings, subdomainSettings);
   if (workersDev === true) pass("workers_dev=on");
   else if (workersDev === false) fail("workers_dev=off");
   else fail("workers_dev=unknown");
 
   const bindings = extractBindings(settings);
   const flags = extractVars(bindings);
-  for (const name of FLAG_NAMES) {
+  for (const name of LIVE_FLAG_NAMES) {
     const value = flags[name];
     if (value === "on" || value === "off") process.stdout.write("FLAG " + name + "=" + value + "\n");
     else fail("flag_" + name.toLowerCase() + "=unknown");
