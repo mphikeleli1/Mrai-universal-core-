@@ -31,7 +31,7 @@ test("calls configured Cloudflare model with prompt and token limit only",async(
   const h=make();
   assert.equal(h.interpreter.modelId, PRIMARY);
   const result=await h.interpreter.interpret({prompt:"interpret this",modelRole:"primary",maxOutputTokens:400,reservation:held});
-  assert.deepEqual(result,{outcome:"ok",raw:JSON.stringify(valid),modelId:PRIMARY});
+  assert.deepEqual(result,{outcome:"ok",raw:JSON.stringify(valid),modelId:PRIMARY,finishReason:"other"});
   assert.equal(h.calls.length,1);
   assert.equal(h.calls[0].model,PRIMARY);
   assert.deepEqual(h.calls[0].input,{prompt:"interpret this",max_completion_tokens:400});
@@ -256,4 +256,11 @@ test("malformed provider code formats map to UNKNOWN and fixed allowlisted log n
       assert.doesNotMatch(lines.join(" "),/sensitive|body|prompt/);
     } finally { console.warn=original; }
   }
+});
+
+
+test("preserves the provider finish-length signal without exposing model output",async()=>{
+  const h=make({aiRun:async()=>({choices:[{finish_reason:"length",message:{content:""}}]})});
+  const result=await h.interpreter.interpret({prompt:"p",modelRole:"primary",reservation:held});
+  assert.deepEqual(result,{outcome:"error",reason:"EMPTY",modelId:PRIMARY,finishReason:"length"});
 });
