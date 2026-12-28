@@ -104,6 +104,15 @@ test("unknown provider codes never leak message text and map to UNKNOWN",async()
   assert.equal(JSON.stringify(result).includes("abc123"),false);
 });
 
+test("string HTTP status is ignored and remains a transport failure",async()=>{
+  const h=make({aiRun:async()=>{throw Object.assign(new Error("private details"),{status:"429"});}});
+  const result=await h.interpreter.interpret({prompt:"p",modelRole:"primary",reservation:held});
+  assert.equal(result.reason,"TRANSPORT");
+  assert.equal(result.statusCode,undefined);
+  assert.equal(result.reasonCode,"PROVIDER_ERROR_UNKNOWN");
+  assert.equal(JSON.stringify(result).includes("private details"),false);
+});
+
 test("HTTP status without a provider code maps to a fixed status reason",async()=>{
   const h=make({aiRun:async()=>{throw Object.assign(new Error("private details"),{status:429});}});
   const result=await h.interpreter.interpret({prompt:"p",modelRole:"primary",reservation:held});
