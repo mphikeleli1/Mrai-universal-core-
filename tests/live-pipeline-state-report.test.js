@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import {
   LIVE_FLAG_NAMES,
   resolveWorkersDevEnabled,
-  safeD1FailureCategory
+  safeD1FailureCategory,
+  safeD1ProviderCode
 } from "../scripts/report-live-pipeline-state.js";
 
 test("live flag report excludes PUBLIC_ENDPOINT because workers_dev reports it", () => {
@@ -42,18 +43,12 @@ test("D1 report exposes only allowlisted failure categories", () => {
 });
 
 
-test("D1 provider diagnostics retain only a bounded numeric provider code", async () => {
-  const originalFetch = globalThis.fetch;
-  globalThis.fetch = async () => new Response(JSON.stringify({
-    success: false,
-    errors: [{ code: 7500, message: "private provider response text" }]
-  }), { status: 400, headers: { "Content-Type": "application/json" } });
-  try {
-    const { default: unused } = await import("node:assert/strict");
-    const { safeD1FailureCategory: category } = await import("../scripts/report-live-pipeline-state.js");
-    assert.equal(category({ code: "HTTP_400", providerCode: 7500 }), "HTTP_400");
-    assert.equal(category({ code: "HTTP_400", providerCode: "private text" }), "HTTP_400");
-  } finally {
-    globalThis.fetch = originalFetch;
-  }
+
+test("D1 provider diagnostics expose only bounded numeric codes", () => {
+  assert.equal(safeD1ProviderCode({ providerCode: 7500 }), "7500");
+  assert.equal(safeD1ProviderCode({ providerCode: "7500" }), null);
+  assert.equal(safeD1ProviderCode({ providerCode: -1 }), null);
+  assert.equal(safeD1ProviderCode({ providerCode: 10000000000 }), null);
+  assert.equal(safeD1ProviderCode({ providerCode: "private provider text" }), null);
+  assert.equal(safeD1ProviderCode(new Error("sensitive response body")), null);
 });
