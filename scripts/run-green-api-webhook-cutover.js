@@ -5,6 +5,8 @@ import { GREEN_API_ALLOWED_HOST } from "./green-api-host.js";
 
 const WORKER_NAME = "mrai-live-test";
 const CLOUDFLARE_API = "https://api.cloudflare.com/client/v4";
+const SETTINGS_APPLY_TIMEOUT_MS = 5 * 60 * 1000 + 30 * 1000;
+const SETTINGS_POLL_INTERVAL_MS = 10 * 1000;
 
 function readConfig(env) {
   if (typeof env.CLOUDFLARE_ACCOUNT_ID !== "string" ||
@@ -39,11 +41,50 @@ function installWorkerSecret(token) {
   if (result.error || result.status !== 0) throw new Error("secret installation failed");
 }
 
+function settingsMatch(settings, webhookUrl, webhookToken) {
+  if (typeof settings?.webhookUrl !== "string" ||
+      settings.webhookUrlToken !== "Bearer " + webhookToken ||
+      settings.incomingWebhook !== "yes" || settings.outgoingWebhook !== "yes") return false;
+  try {
+    const actual = new URL(settings.webhookUrl);
+    const expected = new URL(webhookUrl);
+    return actual.protocol === "https:" &&
+      actual.origin === expected.origin &&
+      actual.pathname === expected.pathname &&
+      actual.search === "" && actual.hash === "";
+  } catch {
+    return false;
+  }
+}
+
+async function verifySettingsApplied({ fetchImpl, settingsUrl, webhookUrl, webhookToken, now, sleep }) {
+  const deadline = now() + SETTINGS_APPLY_TIMEOUT_MS;
+  let lastFailure = "settings_not_applied";
+  while (true) {
+    try {
+      const response = await fetchImpl(settingsUrl, {
+        method: "GET", headers: { Accept: "application/json" },
+        redirect: "error", cache: "no-store", signal: AbortSignal.timeout(5000)
+      });
+      const settings = await readJson(response);
+      if (settingsMatch(settings, webhookUrl, webhookToken)) return;
+      lastFailure = "settings_not_applied";
+    } catch {
+      lastFailure = "settings_unavailable";
+    }
+    const remaining = deadline - now();
+    if (remaining <= 0) throw new Error(lastFailure);
+    await sleep(Math.min(SETTINGS_POLL_INTERVAL_MS, remaining));
+  }
+}
+
 export async function runGreenApiWebhookCutover({
   env = process.env, fetchImpl = fetch, installSecret = installWorkerSecret,
   createToken = () => randomBytes(36).toString("base64url"),
   maskSecret = value => process.stdout.write("::add-mask::" + value + "\n"),
-  onStage = () => {}
+  onStage = () => {},
+  now = () => Date.now(),
+  sleep = milliseconds => new Promise(resolve => setTimeout(resolve, milliseconds))
 } = {}) {
   onStage("config");
   const config = readConfig(env);
@@ -84,19 +125,13 @@ export async function runGreenApiWebhookCutover({
     }),
     redirect: "error", cache: "no-store", signal: AbortSignal.timeout(15000)
   });
-  if (!setResponse?.ok) { const error = new Error("Green API setSettings failed"); error.httpStatus = setResponse.status; throw error; }
+  const setResult = await readJson(setResponse);
+  if (setResult.saveSettings !== true) throw new Error("Green API did not confirm settings save");
 
   onStage("verify");
-  const getResponse = await fetchImpl(settingsUrl("getSettings"), {
-    method: "GET", headers: { Accept: "application/json" },
-    redirect: "error", cache: "no-store", signal: AbortSignal.timeout(15000)
+  await verifySettingsApplied({
+    fetchImpl, settingsUrl: settingsUrl("getSettings"), webhookUrl, webhookToken: token, now, sleep
   });
-  const settings = await readJson(getResponse);
-  if (typeof settings.webhookUrl !== "string") throw new Error("settings missing webhook URL");
-  const actual = new URL(settings.webhookUrl);
-  const expected = new URL(webhookUrl);
-  if (actual.protocol !== "https:" || actual.hostname !== expected.hostname ||
-      actual.pathname !== expected.pathname) throw new Error("webhook host verification failed");
 }
 
 async function main() {
