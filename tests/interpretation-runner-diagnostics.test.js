@@ -132,3 +132,45 @@ test("failed gate diagnostic write does not change the authoritative denial", as
   });
   assert.deepEqual(await runner.runOne(), { status: "denied", reason: "GATE_DENIED" });
 });
+
+
+test("runner records each fixed UsageGate denial reason and normalizes unknown reasons", async () => {
+  const reasons = [
+    "GATE_DENIED",
+    "COST_BOUND_UNAVAILABLE",
+    "COST_BOUND_INVALID",
+    "STALE_GENERATION",
+    "ALLOWANCE_EXHAUSTED",
+    "COST_CEILING_REACHED",
+    "UNRECOGNIZED_PRIVATE_REASON"
+  ];
+  const recorded = [];
+  const jobRepository = {
+    async findNextPending() { return { job_id: "job", owner_user_id: "user", generation: 0 }; },
+    async claim() { throw new Error("claim must not run after denial"); },
+    async loadInbound() {}, async complete() {}, async failFinal() {},
+    async recordGateDenial(reason) { recorded.push(reason); },
+    async recordRunnerEvent() {}
+  };
+  for (const reason of reasons) {
+    const runner = createInterpretationRunner({
+      jobRepository,
+      payloadSealer: { open: async () => "", seal: async () => ({}) },
+      activeSealKeyId: "test-key",
+      clock: { now: () => "2026-12-28T10:00:00.000Z" },
+      idGenerator: { next: () => "test-id" },
+      enabled: "on",
+      usageGate: { async reserve() { return { allowed: false, reason }; } }
+    });
+    assert.deepEqual(await runner.runOne(), { status: "denied", reason: "GATE_DENIED" });
+  }
+  assert.deepEqual(recorded, [
+    "GATE_DENIED",
+    "COST_BOUND_UNAVAILABLE",
+    "COST_BOUND_INVALID",
+    "STALE_GENERATION",
+    "ALLOWANCE_EXHAUSTED",
+    "COST_CEILING_REACHED",
+    "GATE_DENIED"
+  ]);
+});
