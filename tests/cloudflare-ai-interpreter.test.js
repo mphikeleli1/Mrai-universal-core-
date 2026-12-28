@@ -112,6 +112,7 @@ test("allowlisted Workers AI error codes are reduced to fixed safe reason codes"
 test("unlisted numeric provider codes remain safe and never leak message text",async()=>{
   const h=make({aiRun:async()=>{throw new Error("Cloudflare 5999: user text account-token=abc123");}});
   const result=await h.interpreter.interpret({prompt:"p",modelRole:"primary",reservation:held});
+  assert.equal(result.reason,"PROVIDER_ERROR");
   assert.equal(result.reasonCode,"PROVIDER_ERROR_5999");
   assert.equal(JSON.stringify(result).includes("user text"),false);
   assert.equal(JSON.stringify(result).includes("abc123"),false);
@@ -241,6 +242,7 @@ test("malformed provider code formats map to UNKNOWN and fixed allowlisted log n
     try {
       const result=await h.interpreter.interpret({prompt:"sensitive prompt",modelRole:"primary",reservation:held});
       assert.equal(result.reasonCode,"PROVIDER_ERROR_UNKNOWN");
+      assert.equal(result.reason,"TRANSPORT");
       assert.match(lines[0],new RegExp("^AI_RUN_FAILED model="+PRIMARY+" role=primary code=none status=none reason=TRANSPORT duration_ms=\\d+ name=TypeError$"));
       assert.doesNotMatch(lines.join(" "),/sensitive|body|prompt/);
     } finally { console.warn=original; }
