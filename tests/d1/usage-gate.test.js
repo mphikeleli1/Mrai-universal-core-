@@ -680,6 +680,7 @@ test("reviewed live cost SQL applies on migrated D1, audits hashes, commits and 
 
 
 test("20261228 testing limits keep platform ceilings out of the way of Cloudflare Free",async()=>{
+  await seedCostConfig();
   clockValue="2026-12-28T21:00:00.000Z";
   const priorSql=readFileSync(join(root,"sql/live-reviewed/20261227-cost-and-limits.sql"),"utf8")
     .replace(/^--.*$/gm,"");
@@ -700,7 +701,8 @@ test("20261228 testing limits keep platform ceilings out of the way of Cloudflar
   }
 
   // Model the existing committed platform cost in both active windows.
-  await db.prepare("INSERT INTO platform_cost_windows(kind,window_start,actual_cost_micro_zar,reserved_cost_micro_zar) VALUES('day','2026-12-28T00:00:00.000Z',1541196,0),('month','2026-12-01T00:00:00.000Z',1541196,0)").run();
+  await db.prepare("INSERT OR IGNORE INTO platform_cost_windows(kind,window_start) VALUES('day','2026-12-28T00:00:00.000Z'),('month','2026-12-01T00:00:00.000Z')").run();
+  await db.prepare("UPDATE platform_cost_windows SET actual_cost_micro_zar=1541196,reserved_cost_micro_zar=0 WHERE (kind='day' AND window_start='2026-12-28T00:00:00.000Z') OR (kind='month' AND window_start='2026-12-01T00:00:00.000Z')").run();
   await seedJob("testing-limits-owner","testing-limits-job");
   const reservation=await reserve("testing-limits-owner","testing-limits-job",gate());
   assert.equal(reservation.allowed,true,JSON.stringify(reservation));
