@@ -142,6 +142,15 @@ test("HTTP status reason codes preserve any valid 4xx or 5xx status",async()=>{
   assert.equal(result.statusCode,418);
 });
 
+test("nested HTTP status remains transport and preserves the existing retry path",async()=>{
+  const h=make({aiRun:async()=>({success:false,errors:[{status:400,message:"private details"}]})});
+  const result=await h.interpreter.interpret({prompt:"p",modelRole:"primary",reservation:held});
+  assert.equal(result.reason,"TRANSPORT");
+  assert.equal(result.statusCode,undefined);
+  assert.equal(result.reasonCode,"PROVIDER_ERROR_UNKNOWN");
+  assert.equal(nextAttempt({outcome:"error",reason:result.reason,attemptIndex:0}).action,"retry");
+});
+
 test("string HTTP status is ignored and remains a transport failure",async()=>{
   const h=make({aiRun:async()=>{throw Object.assign(new Error("private details"),{status:"429"});}});
   const result=await h.interpreter.interpret({prompt:"p",modelRole:"primary",reservation:held});
