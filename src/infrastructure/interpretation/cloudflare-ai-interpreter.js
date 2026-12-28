@@ -13,15 +13,41 @@ function readModelId(value) {
   return typeof value === "string" && MODEL_ID.test(value) ? value : null;
 }
 
+const PROVIDER_ERROR_CODES = new Set([
+  "5004","5005","5007","5016","5018","5019","5028","5035"
+]);
+const PROVIDER_HTTP_STATUSES = new Set([
+  400,403,404,405,408,410,413,429,500,502,503,504
+]);
+
 function providerFailure(error) {
-  const statusCode = Number(error?.statusCode ?? error?.status);
-  if (Number.isInteger(statusCode) && statusCode >= 500) {
-    return Object.freeze({ outcome: "error", reason: "PROVIDER_5XX", statusCode });
-  }
-  if (Number.isInteger(statusCode) && statusCode >= 400) {
-    return Object.freeze({ outcome: "error", reason: "PROVIDER_4XX", statusCode });
-  }
-  return Object.freeze({ outcome: "error", reason: "TRANSPORT" });
+  const rawCode = error?.code ?? error?.errors?.[0]?.code;
+  const directCode = typeof rawCode === "number" && Number.isSafeInteger(rawCode)
+    ? String(rawCode)
+    : typeof rawCode === "string" && /^\\d{1,4}$/u.test(rawCode) ? rawCode : null;
+  const message = typeof error?.message === "string" ? error.message : "";
+  const messageCode = message.match(/\\b(3\\d{3}|5\\d{3})\\b/u)?.[1] ?? null;
+  const candidateCode = directCode ?? messageCode;
+  const providerCode = candidateCode && PROVIDER_ERROR_CODES.has(candidateCode) ? candidateCode : null;
+  const rawStatus = error?.statusCode ?? error?.status;
+  const statusCode = typeof rawStatus === "number" && Number.isInteger(rawStatus) &&
+    rawStatus >= 400 && rawStatus <= 599 ? rawStatus : null;
+  const reason = statusCode === null
+    ? "TRANSPORT"
+    : statusCode >= 500 ? "PROVIDER_5XX" : "PROVIDER_4XX";
+  const reasonCode = providerCode
+    ? "PROVIDER_ERROR_" + providerCode
+    : candidateCode
+      ? "PROVIDER_ERROR_UNKNOWN"
+      : statusCode !== null && PROVIDER_HTTP_STATUSES.has(statusCode)
+        ? "PROVIDER_ERROR_HTTP_" + statusCode
+        : "PROVIDER_ERROR_UNKNOWN";
+  return Object.freeze({
+    outcome: "error",
+    reason,
+    reasonCode,
+    ...(statusCode === null ? {} : { statusCode })
+  });
 }
 
 function responseText(result) {
