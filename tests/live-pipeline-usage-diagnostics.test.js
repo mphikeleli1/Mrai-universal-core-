@@ -74,23 +74,20 @@ test("live usage diagnostics execute against the complete migrated schema", asyn
       }
     }
 
-    const windowsQuery = usageQueries.find(query => query.name === "platform_cost_windows");
-    const windows = db.prepare(windowsQuery.sql).all();
+    const windows = db.prepare(usageQueries[0].sql).all();
     assert.deepEqual(windows.map(row => row.status).sort(), ["day", "month"]);
     assert.ok(windows.every(row =>
       Number.isSafeInteger(Number(row.actual_cost_micro_zar)) &&
       Number.isSafeInteger(Number(row.reserved_cost_micro_zar))
     ));
 
-    const periodsQuery = usageQueries.find(query => query.name === "usage_periods");
-    const periods = db.prepare(periodsQuery.sql).all();
+    const periods = db.prepare(usageQueries[1].sql).all();
     assert.equal(periods.length, 1);
     assert.equal(Number(periods[0].included_milli), 0);
     assert.equal(Number(periods[0].used_milli), 0);
     assert.equal(Number(periods[0].reserved_milli), 0);
 
-    const configCountsQuery = usageQueries.find(query => query.name === "usage_configuration_counts");
-    const configCounts = db.prepare(configCountsQuery.sql).all();
+    const configCounts = db.prepare(usageQueries[2].sql).all();
     assert.deepEqual(configCounts.map(row => row.metric).sort(), [
       "operation_weights", "usage_policies", "usage_policy_versions"
     ]);
