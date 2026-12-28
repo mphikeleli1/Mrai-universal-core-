@@ -328,8 +328,8 @@ test("persisted inbound job reaches Core informational decision and queues one r
   for (const fenced of [false, true]) {
     const raw = encoded(valid);
     const modelOutput = fenced ? "\x60\x60\x60json\n" + raw + "\n\x60\x60\x60" : raw;
-    const h = harness({ responses: [{ outcome: "ok", raw: modelOutput }] });
     const inboundEvent = Object.freeze({ eventId: "event-1", ownerUserId: "user-1", text: "What can you do?" });
+    const h = harness({ body: { type: "text", text: inboundEvent.text }, responses: [{ outcome: "ok", raw: modelOutput }] });
     const queued = [];
     const outboxRepository = { async enqueue(message) { queued.push(message); return { queued: true }; } };
     const result = await h.runner.runOne();
