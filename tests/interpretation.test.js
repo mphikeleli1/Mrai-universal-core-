@@ -346,3 +346,23 @@ test("persisted inbound job reaches Core informational decision and queues one r
     assert.deepEqual(h.usageOperations, [["commit", "interpretation_text"]]);
   }
 });
+
+
+test("failure classifier prioritizes extra keys for the schema-supported refuse kind",async()=>{
+  const refuse={...valid,kind:"refuse"};
+  const raw=JSON.stringify({...refuse,extra:"private"});
+  const original=console.warn; const lines=[]; console.warn=value=>lines.push(String(value));
+  try {
+    const h=harness({responses:[{outcome:"ok",raw}]});
+    assert.equal((await h.runner.runOne()).status,"failed");
+    assert.equal(lines.length,1);
+    assert.match(lines[0],/^AI_OUTPUT_INVALID class=key_mismatch finish=other len_bucket=101-400$/);
+    assert.equal(lines[0].includes("private"),false);
+  } finally { console.warn=original; }
+});
+
+test("schema-supported refuse kind is accepted and language limit is twelve code points",()=>{
+  assert.equal(validateInterpretation({...valid,kind:"refuse"}).valid,true);
+  assert.equal(validateInterpretation({...valid,language:"abcdefghijkl"}).valid,true);
+  assert.equal(validateInterpretation({...valid,language:"abcdefghijklm"}).valid,false);
+});
