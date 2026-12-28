@@ -25,7 +25,8 @@ function providerFailure(error) {
   const directCode = typeof rawCode === "number" && Number.isSafeInteger(rawCode)
     ? String(rawCode)
     : typeof rawCode === "string" && /^\d{1,4}$/u.test(rawCode) ? rawCode : null;
-  const message = typeof error?.message === "string" ? error.message\n    : typeof error?.errors?.[0]?.message === "string" ? error.errors[0].message : "";
+  const message = typeof error?.message === "string" ? error.message
+    : typeof error?.errors?.[0]?.message === "string" ? error.errors[0].message : "";
   const messageCode = message.match(/\b(3\d{3}|5\d{3})\b/u)?.[1] ?? null;
   const candidateCode = directCode ?? messageCode;
   const providerCode = candidateCode && PROVIDER_ERROR_CODES.has(candidateCode) ? candidateCode : null;
