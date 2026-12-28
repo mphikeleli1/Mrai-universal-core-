@@ -53,11 +53,14 @@ function providerFailure(error, structuredResponse = false) {
   });
 }
 
-function logProviderFailure(diagnostic, response) {
-  const code = typeof diagnostic.diagnosticCode === "string" && /^[35]\d{3}$/u.test(diagnostic.diagnosticCode) ? diagnostic.diagnosticCode : "none";
+function logProviderFailure(diagnostic, response, { modelId, modelRole, durationMs }) {
+  const code = typeof diagnostic.diagnosticCode === "string" && /^[35]\\d{3}$/u.test(diagnostic.diagnosticCode) ? diagnostic.diagnosticCode : "none";
   const status = Number.isInteger(response.statusCode) && response.statusCode >= 100 && response.statusCode <= 599 ? String(response.statusCode) : "none";
   const name = ["AiError","TypeError","Error","AbortError"].includes(diagnostic.errorName) ? diagnostic.errorName : "other";
-  console.warn("AI_RUN_FAILED code=" + code + " status=" + status + " name=" + name);
+  const safeModelId = typeof modelId === "string" && MODEL_ID.test(modelId) ? modelId : "unknown";
+  const safeRole = ["primary","primary_retry","fallback"].includes(modelRole) ? modelRole : "unknown";
+  const safeDuration = Number.isSafeInteger(durationMs) && durationMs >= 0 ? String(durationMs) : "unknown";
+  console.warn("AI_RUN_FAILED model=" + safeModelId + " role=" + safeRole + " code=" + code + " status=" + status + " reason=" + response.reason + " duration_ms=" + safeDuration + " name=" + name);
 }
 
 function responseText(result) {
