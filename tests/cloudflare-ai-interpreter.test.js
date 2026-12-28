@@ -26,18 +26,15 @@ function make({primary=PRIMARY,fallback=PRIMARY,aiRun=async()=>({choices:[{messa
 }
 const held={allowed:true,status:"HELD",reservationId:"held-1"};
 
-test("calls configured Cloudflare model with closed JSON schema",async()=>{
+test("calls configured Cloudflare model with prompt and token limit only",async()=>{
   const h=make();
   assert.equal(h.interpreter.modelId, PRIMARY);
   const result=await h.interpreter.interpret({prompt:"interpret this",modelRole:"primary",maxOutputTokens:400,reservation:held});
   assert.deepEqual(result,{outcome:"ok",raw:JSON.stringify(valid),modelId:PRIMARY});
   assert.equal(h.calls.length,1);
   assert.equal(h.calls[0].model,PRIMARY);
-  assert.equal(h.calls[0].input.max_completion_tokens,400);
-  assert.equal(h.calls[0].input.response_format.type,"json_schema");
-  assert.equal(h.calls[0].input.response_format.json_schema.name,"mrai_interpretation_v1");
-  assert.equal(h.calls[0].input.response_format.json_schema.strict,true);
-  assert.equal(h.calls[0].input.response_format.json_schema.schema.additionalProperties,false);
+  assert.deepEqual(h.calls[0].input,{prompt:"interpret this",max_completion_tokens:400});
+  assert.equal(Object.hasOwn(h.calls[0].input,"response_format"),false);
 });
 
 test("primary retry and fallback use explicitly configured model slots",async()=>{
