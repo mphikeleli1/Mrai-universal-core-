@@ -13,6 +13,7 @@ test("live pipeline diagnostic SQL runs against the complete migrated schema", a
   const names = (await readdir(directory)).filter(name => name.endsWith(".sql")).sort();
   for (const name of names) db.exec(await readFile(join(directory.pathname, name), "utf8"));
   db.prepare("INSERT INTO interpretation_runner_daily (day_utc,event_code,event_count,updated_at) VALUES(date('now'),'RUN_INVOKED',1,datetime('now'))").run();
+  db.prepare("INSERT INTO runner_gate_denials (day_utc,reason,event_count,updated_at) VALUES(date('now'),'GATE_DENIED',1,datetime('now'))").run();
   const rows = LIVE_PIPELINE_D1_QUERIES.flatMap(query => db.prepare(query.sql).all());
   assert.ok(rows.some(row => row.metric === "active_routes"));
   assert.ok(rows.some(row => row.metric === "runner_events_30d"));
