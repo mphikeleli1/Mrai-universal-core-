@@ -36,32 +36,51 @@ export function createGreenApiChannelPort({ config, fetchImpl = fetch, cryptoImp
       return constantTimeEqual(supplied, "Bearer " + token);
     },
 
-    parseInbound(body) {
+    inspectInbound(body) {
       const envelope = object(body);
-      if (!envelope) return null;
+      if (!envelope) return Object.freeze({ event: null, reason: "type_unhandled", typeWebhook: "other" });
       const type = envelope.typeWebhook;
-      if (type !== "incomingMessageReceived" && type !== "outgoingMessageStatus") return null;
+      if (type !== "incomingMessageReceived" && type !== "outgoingMessageStatus") {
+        const knownTypes = new Set([
+          "outgoingMessageReceived", "outgoingMessageStatus", "incomingMessageReceived",
+          "outgoingMessage", "incomingMessage"
+        ]);
+        return Object.freeze({ event: null, reason: "type_unhandled", typeWebhook: knownTypes.has(type) ? type : "other" });
+      }
       const timestamp = providerTimestamp(envelope.timestamp);
-      if (!timestamp || timestamp < now() - MAX_EVENT_AGE_SECONDS || timestamp > now() + 300) return null;
+      if (!timestamp || timestamp < now() - MAX_EVENT_AGE_SECONDS || timestamp > now() + 300) {
+        return Object.freeze({ event: null, reason: "bad_timestamp" });
+      }
       const idMessage = typeof envelope.idMessage === "string" && envelope.idMessage.trim()
         ? envelope.idMessage.trim() : null;
-      if (!idMessage) return null;
+      if (!idMessage) return Object.freeze({ event: null, reason: "no_message_id" });
 
       if (type === "outgoingMessageStatus") {
-        if (typeof envelope.status !== "string" || !envelope.status.trim() || envelope.status.length > 64) return null;
-        return Object.freeze({
+        if (typeof envelope.status !== "string" || !envelope.status.trim() || envelope.status.length > 64) {
+          return Object.freeze({ event: null, reason: "text_missing" });
+        }
+        return Object.freeze({ event: Object.freeze({
           kind: "status",
           provider: "GREEN_API",
           channel: "whatsapp",
           providerMessageId: idMessage,
           providerStatus: envelope.status,
           providerTimestamp: timestamp
-        });
+        }) });
       }
 
       const senderData = object(envelope.senderData);
-      const chatId = senderChatId(senderData?.chatId);
-      if (!chatId) return null;
+      const rawChatId = senderData?.chatId;
+      let senderShape = "missing";
+      if (typeof rawChatId === "string" && rawChatId.length > 0) {
+        if (/^\d{8,15}@c\.us$/.test(rawChatId)) senderShape = "c_us_ok";
+        else if (/@g\.us$/.test(rawChatId)) senderShape = "g_us";
+        else if (/@lid$/.test(rawChatId)) senderShape = "lid";
+        else senderShape = "other";
+      }
+      const chatId = senderChatId(rawChatId);
+      if (!chatId) return Object.freeze({ event: null, reason: "sender_shape=" + senderShape });
+
       const messageData = object(envelope.messageData) || {};
       const messageType = typeof messageData.typeMessage === "string" ? messageData.typeMessage : "unknown";
       let content;
@@ -69,14 +88,16 @@ export function createGreenApiChannelPort({ config, fetchImpl = fetch, cryptoImp
       if (messageType === "textMessage") {
         const textData = object(messageData.textMessageData);
         const text = textData?.textMessage ?? textData?.text;
-        if (typeof text !== "string" || !text.trim()) return null;
+        if (typeof text !== "string" || !text.trim()) return Object.freeze({ event: null, reason: "text_missing" });
         content = { type: "text", text };
       } else if (messageType === "locationMessage") {
         const location = object(messageData.locationMessageData);
         const latitude = Number(location?.latitude);
         const longitude = Number(location?.longitude);
         if (!Number.isFinite(latitude) || !Number.isFinite(longitude) ||
-            latitude < -90 || latitude > 90 || longitude < -180 || longitude > 180) return null;
+            latitude < -90 || latitude > 90 || longitude < -180 || longitude > 180) {
+          return Object.freeze({ event: null, reason: "text_missing" });
+        }
         contentType = "location";
         content = {
           type: "location",
@@ -97,7 +118,7 @@ export function createGreenApiChannelPort({ config, fetchImpl = fetch, cryptoImp
         };
       }
 
-      return Object.freeze({
+      return Object.freeze({ event: Object.freeze({
         kind: "message",
         provider: "GREEN_API",
         channel: "whatsapp",
@@ -106,7 +127,11 @@ export function createGreenApiChannelPort({ config, fetchImpl = fetch, cryptoImp
         providerTimestamp: timestamp,
         contentType,
         content
-      });
+      }) });
+    },
+
+    parseInbound(body) {
+      return this.inspectInbound(body).event;
     },
 
     async send(outboundMessage) {
