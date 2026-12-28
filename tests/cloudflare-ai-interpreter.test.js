@@ -111,10 +111,10 @@ test("allowlisted Workers AI error codes are reduced to fixed safe reason codes"
   }
 });
 
-test("unknown provider codes never leak message text and map to UNKNOWN",async()=>{
+test("unlisted numeric provider codes remain safe and never leak message text",async()=>{
   const h=make({aiRun:async()=>{throw new Error("Cloudflare 5999: user text account-token=abc123");}});
   const result=await h.interpreter.interpret({prompt:"p",modelRole:"primary",reservation:held});
-  assert.equal(result.reasonCode,"PROVIDER_ERROR_UNKNOWN");
+  assert.equal(result.reasonCode,"PROVIDER_ERROR_5999");
   assert.equal(JSON.stringify(result).includes("user text"),false);
   assert.equal(JSON.stringify(result).includes("abc123"),false);
 });
