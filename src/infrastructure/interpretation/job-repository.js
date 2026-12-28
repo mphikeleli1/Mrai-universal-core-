@@ -29,14 +29,6 @@ export function createD1InterpretationJobRepository(db, { clock, idGenerator, le
           event_count=event_count+1,updated_at=excluded.updated_at
       `).bind(day,eventCode,timestamp).run();
     },
-    async recordGateDenial(reason, recordedAt) {
-      const allowed = new Set(["GATE_DENIED","COST_BOUND_UNAVAILABLE","COST_BOUND_INVALID","STALE_GENERATION","ALLOWANCE_EXHAUSTED","COST_CEILING_REACHED"]);
-      if (!allowed.has(reason)) throw new TypeError("Invalid interpretation gate denial reason");
-      if (typeof recordedAt !== "string" || !Number.isFinite(Date.parse(recordedAt))) throw new TypeError("Invalid interpretation gate denial timestamp");
-      const timestamp = new Date(recordedAt).toISOString();
-      const day = timestamp.slice(0,10);
-      await db.prepare("INSERT INTO runner_gate_denials (day_utc,reason,event_count,updated_at) VALUES(?,?,1,?) ON CONFLICT(day_utc,reason) DO UPDATE SET event_count=event_count+1,updated_at=excluded.updated_at").bind(day,reason,timestamp).run();
-    },
     async createRecentJobs({ limit = 10 } = {}) {
       if (!Number.isSafeInteger(limit) || limit < 1 || limit > 10) throw new TypeError("Invalid job creation limit");
       const now = nowUtc();
