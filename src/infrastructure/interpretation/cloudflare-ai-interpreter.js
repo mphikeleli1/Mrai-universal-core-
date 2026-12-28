@@ -12,7 +12,7 @@ function readModelId(value) {
   return typeof value === "string" && MODEL_ID.test(value) ? value : null;
 }
 
-function providerFailure(error, structuredResponse = false) {
+function providerFailure(error) {
   const rawCode = error?.code ?? error?.errors?.[0]?.code;
   const directCode = typeof rawCode === "number" && Number.isSafeInteger(rawCode)
     ? String(rawCode)
@@ -32,9 +32,11 @@ function providerFailure(error, structuredResponse = false) {
   const rawStatus = error?.statusCode ?? error?.status ?? error?.errors?.[0]?.statusCode ?? error?.errors?.[0]?.status;
   const statusCode = typeof rawStatus === "number" && Number.isInteger(rawStatus) &&
     rawStatus >= 400 && rawStatus <= 599 ? rawStatus : null;
+  // Preserve the pre-existing retry classification when no HTTP status is available.
+  // The provider code remains available as a safe diagnostic reasonCode.
   const reason = statusCode !== null
     ? statusCode >= 500 ? "PROVIDER_5XX" : "PROVIDER_4XX"
-    : structuredResponse || (candidateCode !== null && /^\d{4}$/u.test(candidateCode)) ? "PROVIDER_ERROR" : "TRANSPORT";
+    : "TRANSPORT";
   const reasonCode = diagnosticCode
     ? "PROVIDER_ERROR_" + diagnosticCode
     : candidateCode
@@ -140,7 +142,7 @@ export function createCloudflareAiInterpreter({
       }
 
       if (result?.success === false) {
-        const failure = providerFailure(result, true);
+        const failure = providerFailure(result);
         logProviderFailure(failure.diagnostic, failure.response, { modelId, modelRole, durationMs: Date.now() - startedAt });
         return Object.freeze({ ...failure.response, modelId });
       }
