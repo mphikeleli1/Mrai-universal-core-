@@ -40,3 +40,20 @@ test("D1 report exposes only allowlisted failure categories", () => {
   assert.equal(safeD1FailureCategory({ code: "secret-or-provider-text" }), "NETWORK_OR_UNEXPECTED");
   assert.equal(safeD1FailureCategory(new Error("sensitive response body")), "NETWORK_OR_UNEXPECTED");
 });
+
+
+test("D1 provider diagnostics retain only a bounded numeric provider code", async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => new Response(JSON.stringify({
+    success: false,
+    errors: [{ code: 7500, message: "private provider response text" }]
+  }), { status: 400, headers: { "Content-Type": "application/json" } });
+  try {
+    const { default: unused } = await import("node:assert/strict");
+    const { safeD1FailureCategory: category } = await import("../scripts/report-live-pipeline-state.js");
+    assert.equal(category({ code: "HTTP_400", providerCode: 7500 }), "HTTP_400");
+    assert.equal(category({ code: "HTTP_400", providerCode: "private text" }), "HTTP_400");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
