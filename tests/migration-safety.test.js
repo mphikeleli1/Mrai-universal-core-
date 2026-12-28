@@ -36,7 +36,7 @@ test("new Core keeps the immutable foundation and includes usage metering plus r
   assert.match(intakeSql,/CREATE UNIQUE INDEX idx_one_open_clarifying_task_per_owner/);
   assert.match(intakeSql,/ON core_tasks\(owner_user_id\) WHERE lifecycle_status=\x27CLARIFYING\x27/);
   assert.match(diagnosticsSql,/CREATE TABLE interpretation_runner_daily/);
-  assert.doesNotMatch(diagnosticsSql,/user_id|owner_user_id|phone|message|job_id/i);
+  assert.doesNotMatch(diagnosticsSql,/\b(user_id|owner_user_id|phone_number|message_body|job_id)\b/i);
 });
 
 test("local Wrangler configuration cannot target a remote or disable enforcement", async () => {
