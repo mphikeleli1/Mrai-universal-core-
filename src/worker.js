@@ -58,22 +58,52 @@ async function handleWebhook(request, env, ctx) {
   const channelPort = providerPort(env);
   let authorised = false;
   try { authorised = await channelPort.verifyRequest(request); } catch { authorised = false; }
-  if (!authorised) return response(401);
+  if (!authorised) {
+    console.warn("INGRESS_UNAUTHORISED");
+    return response(401);
+  }
 
   const read = await readLimitedBody(request);
   if (read.oversized) return response(413);
-  if (read.malformed) return response(200);
+  if (read.malformed) {
+    console.info("INGRESS_IGNORED reason=body_unreadable");
+    return response(200);
+  }
 
   let body;
-  try { body = JSON.parse(read.text); } catch { return response(200); }
-  if (!channelPort.parseInbound(body)) return response(200);
+  try { body = JSON.parse(read.text); } catch {
+    console.info("INGRESS_IGNORED reason=body_unreadable");
+    return response(200);
+  }
+
+  const inspection = channelPort.inspectInbound(body);
+  if (!inspection.event) {
+    const typeSuffix = inspection.reason === "type_unhandled" ? " type=" + inspection.typeWebhook : "";
+    console.info("INGRESS_IGNORED reason=" + inspection.reason + typeSuffix);
+    return response(200);
+  }
 
   try {
     const runtime = createChannelRuntime(env);
-    const result = await runtime.ingress.receive(body);
+    const result = await runtime.ingress.receive(body, inspection.event);
     if (result.status === "rate_limited") {
-      console.info("RATE_LIMITED");
+      console.info("INGRESS_RATE_LIMITED");
       return response(200);
+    }
+    if (result.status === "duplicate") {
+      console.info("INGRESS_DUPLICATE");
+      return response(200);
+    }
+    if (result.status === "not_allowlisted") {
+      console.info("INGRESS_NOT_ALLOWLISTED count=1 sender_shape=" + result.senderShape);
+      return response(200);
+    }
+    if (result.status === "ignored") {
+      console.info("INGRESS_IGNORED reason=parser_rejected");
+      return response(200);
+    }
+    if (result.status === "received" || result.status === "status_recorded") {
+      console.info("INGRESS_RECEIVED");
     }
     if (result.status === "received") {
       if (runtime.acknowledgementEnabled && runtime.outboundEnabled === "on") {
@@ -89,7 +119,7 @@ async function handleWebhook(request, env, ctx) {
     }
     return response(200);
   } catch {
-    console.error("CHANNEL_INGRESS_PERSISTENCE_FAILED");
+    console.error("INGRESS_PERSISTENCE_FAILED");
     return response(500);
   }
 }
