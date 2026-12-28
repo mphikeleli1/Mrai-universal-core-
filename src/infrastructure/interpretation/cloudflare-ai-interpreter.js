@@ -12,9 +12,6 @@ function readModelId(value) {
   return typeof value === "string" && MODEL_ID.test(value) ? value : null;
 }
 
-const PROVIDER_ERROR_CODES = new Set([
-  "3036","3040","5004","5005","5007","5016","5018","5019","5028","5035"
-]);
 const PROVIDER_HTTP_STATUSES = new Set([
   400,403,404,405,408,410,413,429,500,502,503,504
 ]);
@@ -28,8 +25,6 @@ function providerFailure(error) {
     : typeof error?.errors?.[0]?.message === "string" ? error.errors[0].message : "";
   const messageCode = message.match(/\b(3\d{3}|5\d{3})\b/u)?.[1] ?? null;
   const candidateCode = directCode ?? messageCode;
-  const providerCode = candidateCode && /^[35]\d{3}$/u.test(candidateCode) &&
-    PROVIDER_ERROR_CODES.has(candidateCode) ? candidateCode : null;
   const diagnosticCode = candidateCode && /^[35]\d{3}$/u.test(candidateCode) ? candidateCode : null;
   let constructorName = "";
   try {
