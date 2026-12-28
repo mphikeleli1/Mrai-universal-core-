@@ -67,3 +67,26 @@ test("runner records a selected job and UsageGate denial without identifiers", a
   assert.deepEqual(await runner.runOne(), { status: "denied", reason: "GATE_DENIED" });
   assert.deepEqual(events, ["RUN_INVOKED", "JOB_SELECTED", "GATE_DENIED"]);
 });
+
+test("a stalled diagnostic write cannot hold the interpretation runner indefinitely", async () => {
+  const jobRepository = {
+    async findNextPending() { throw new Error("disabled runner must not inspect jobs"); },
+    async claim() { throw new Error("not reached"); },
+    async loadInbound() { throw new Error("not reached"); },
+    async complete() { throw new Error("not reached"); },
+    async failFinal() { throw new Error("not reached"); },
+    recordRunnerEvent() { return new Promise(() => {}); }
+  };
+  const runner = createInterpretationRunner({
+    jobRepository,
+    payloadSealer: { open: async () => "", seal: async () => ({}) },
+    activeSealKeyId: "test-key",
+    clock: { now: () => "2026-12-28T10:00:00.000Z" },
+    idGenerator: { next: () => "test-id" },
+    enabled: "off",
+    usageGate: null
+  });
+  const started = Date.now();
+  assert.deepEqual(await runner.runOne(), { status: "disabled", reason: "DISABLED" });
+  assert.ok(Date.now() - started < 150, "diagnostic writes must have bounded latency");
+});
