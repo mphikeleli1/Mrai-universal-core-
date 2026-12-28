@@ -75,11 +75,21 @@ test("provider 4xx, quota 429, 5xx and transport failures map to retry outcomes"
 
 
 test("allowlisted Workers AI error codes are reduced to fixed safe reason codes",async()=>{
-  for(const code of ["3036","3040","5004","5005","5007","5016","5018","5019","5028","5035"]){
-    const h=make({aiRun:async()=>{throw new Error("Cloudflare error "+code+": private user text token=secret-value");}});
+  const cases=[
+    ["3036",429,"PROVIDER_4XX"],["3040",429,"PROVIDER_4XX"],
+    ["5004",400,"PROVIDER_4XX"],["5005",405,"PROVIDER_4XX"],
+    ["5007",400,"PROVIDER_4XX"],["5016",403,"PROVIDER_4XX"],
+    ["5018",403,"PROVIDER_4XX"],["5019",405,"PROVIDER_4XX"],
+    ["5028",410,"PROVIDER_4XX"],["5035",403,"PROVIDER_4XX"]
+  ];
+  for(const [code,status,coarseReason] of cases){
+    const h=make({aiRun:async()=>{throw Object.assign(
+      new Error("Cloudflare error "+code+": private user text token=secret-value"),{status}
+    );}});
     const result=await h.interpreter.interpret({prompt:"p",modelRole:"primary",reservation:held});
     assert.equal(result.reasonCode,"PROVIDER_ERROR_"+code);
-    assert.equal(result.reason,"PROVIDER_4XX");
+    assert.equal(result.reason,coarseReason);
+    assert.equal(result.statusCode,status);
     assert.equal(JSON.stringify(result).includes("private user text"),false);
     assert.equal(JSON.stringify(result).includes("secret-value"),false);
     assert.equal(JSON.stringify(result).includes("Cloudflare error"),false);
