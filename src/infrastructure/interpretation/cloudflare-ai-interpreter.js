@@ -12,11 +12,7 @@ function readModelId(value) {
   return typeof value === "string" && MODEL_ID.test(value) ? value : null;
 }
 
-const PROVIDER_HTTP_STATUSES = new Set([
-  400,403,404,405,408,410,413,429,500,502,503,504
-]);
-
-function providerFailure(error) {
+function providerFailure(error, structuredResponse = false) {
   const rawCode = error?.code ?? error?.errors?.[0]?.code;
   const directCode = typeof rawCode === "number" && Number.isSafeInteger(rawCode)
     ? String(rawCode)
@@ -33,19 +29,19 @@ function providerFailure(error) {
     constructorName = "";
   }
   const errorName = ["AiError","TypeError","Error","AbortError"].includes(constructorName) ? constructorName : "other";
-  const rawStatus = error?.statusCode ?? error?.status;
+  const rawStatus = error?.statusCode ?? error?.status ?? error?.errors?.[0]?.statusCode ?? error?.errors?.[0]?.status;
   const statusCode = typeof rawStatus === "number" && Number.isInteger(rawStatus) &&
     rawStatus >= 400 && rawStatus <= 599 ? rawStatus : null;
-  const reason = statusCode === null
-    ? "TRANSPORT"
-    : statusCode >= 500 ? "PROVIDER_5XX" : "PROVIDER_4XX";
+  const reason = statusCode !== null
+    ? statusCode >= 500 ? "PROVIDER_5XX" : "PROVIDER_4XX"
+    : structuredResponse || candidateCode !== null ? "PROVIDER_ERROR" : "TRANSPORT";
   const reasonCode = diagnosticCode
     ? "PROVIDER_ERROR_" + diagnosticCode
     : candidateCode
       ? "PROVIDER_ERROR_UNKNOWN"
-      : statusCode !== null && PROVIDER_HTTP_STATUSES.has(statusCode)
-        ? "PROVIDER_ERROR_HTTP_" + statusCode
-        : "PROVIDER_ERROR_UNKNOWN";
+      : statusCode !== null
+      ? "PROVIDER_ERROR_HTTP_" + statusCode
+      : "PROVIDER_ERROR_UNKNOWN";
   return Object.freeze({
     response: Object.freeze({
       outcome: "error",
@@ -126,6 +122,7 @@ export function createCloudflareAiInterpreter({
       }
 
       let result;
+      const startedAt = Date.now();
       try {
         // Provider-side schema enforcement is intentionally omitted for compatibility.
         // The deterministic Core runner remains the sole authority for JSON/schema validation.
@@ -135,13 +132,13 @@ export function createCloudflareAiInterpreter({
         });
       } catch (error) {
         const failure = providerFailure(error);
-        logProviderFailure(failure.diagnostic, failure.response);
+        logProviderFailure(failure.diagnostic, failure.response, { modelId, modelRole, durationMs: Date.now() - startedAt });
         return Object.freeze({ ...failure.response, modelId });
       }
 
       if (result?.success === false) {
-        const failure = providerFailure(result);
-        logProviderFailure(failure.diagnostic, failure.response);
+        const failure = providerFailure(result, true);
+        logProviderFailure(failure.diagnostic, failure.response, { modelId, modelRole, durationMs: Date.now() - startedAt });
         return Object.freeze({ ...failure.response, modelId });
       }
       const raw = responseText(result);
