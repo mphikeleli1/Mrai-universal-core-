@@ -194,3 +194,33 @@ test("Wrangler declares only the AI binding for Workers AI and keeps local resou
   assert.equal(config.preview_urls,false);
   assert.equal(config.d1_databases[0].database_id,"00000000-0000-0000-0000-000000000001");
 });
+
+
+test("numeric provider codes outside behaviour mapping persist as safe reason codes", async () => {
+  const h=make({aiRun:async()=>{throw Object.assign(new Error("private user text"),{code:5006});}});
+  const lines=[];
+  const original=console.warn;
+  console.warn=(line)=>lines.push(line);
+  try {
+    const result=await h.interpreter.interpret({prompt:"private prompt",modelRole:"primary",reservation:held});
+    assert.equal(result.reasonCode,"PROVIDER_ERROR_5006");
+    assert.deepEqual(lines,["AI_RUN_FAILED code=5006 status=none name=Error"]);
+    assert.equal(JSON.stringify(result).includes("private user text"),false);
+    assert.doesNotMatch(lines.join(" "),/private|prompt/);
+  } finally { console.warn=original; }
+});
+
+test("malformed provider code formats map to UNKNOWN and fixed allowlisted log names", async () => {
+  for (const code of [500,50000,"bad-code"]) {
+    const h=make({aiRun:async()=>{throw Object.assign(new TypeError("sensitive body"),{code});}});
+    const lines=[];
+    const original=console.warn;
+    console.warn=(line)=>lines.push(line);
+    try {
+      const result=await h.interpreter.interpret({prompt:"sensitive prompt",modelRole:"primary",reservation:held});
+      assert.equal(result.reasonCode,"PROVIDER_ERROR_UNKNOWN");
+      assert.deepEqual(lines,["AI_RUN_FAILED code=none status=none name=TypeError"]);
+      assert.doesNotMatch(lines.join(" "),/sensitive|body|prompt/);
+    } finally { console.warn=original; }
+  }
+});
