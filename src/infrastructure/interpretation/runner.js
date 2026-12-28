@@ -33,11 +33,10 @@ function parseRaw(raw, registry) {
   let failureClass = extracted.fenced ? "fenced" : "other";
   if (keys.length !== expected.length || keys.some((key,index)=>key !== expected[index])) failureClass="key_mismatch";
   else if (["UNKNOWN_CAPABILITY","PROPOSE_WITHOUT_CAPABILITY","CLARIFY_WITHOUT_QUESTION"].includes(checked.reason) ||
-    (parsed && (typeof parsed.kind !== "string" || !OUTPUT_KINDS.includes(parsed.kind)) ) ||
-    (parsed && (typeof parsed.confidence !== "string" || !OUTPUT_CONFIDENCE.includes(parsed.confidence)))) failureClass="enum_invalid";
+    (parsed && !KINDS.has(parsed.kind)) || (parsed && !CONFIDENCE.has(parsed.confidence))) failureClass="enum_invalid";
   else if (parsed && ((typeof parsed.summary==="string" && Array.from(parsed.summary).length>OUTPUT_LIMITS.summary) ||
     (typeof parsed.language==="string" && Array.from(parsed.language).length>OUTPUT_LIMITS.language) ||
-    (typeof parsed.clarification==="string" && Array.from(parsed.clarification).length>OUTPUT_LIMITS.clarificationMax))) failureClass="length_exceeded";
+    (typeof parsed.clarification==="string" && Array.from(parsed.clarification).length>OUTPUT_LIMITS.clarification))) failureClass="length_exceeded";
   return { valid:false, reason:reasonForValidation(checked.reason), failureClass };
 }
 function safeFinishReason(value) {
