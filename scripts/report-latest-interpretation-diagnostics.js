@@ -2,7 +2,7 @@ import { pathToFileURL } from "node:url";
 
 const API = "https://api.cloudflare.com/client/v4";
 const DATABASE_NAME = "mrai-live-test-db";
-const SAFE_TOKEN = /^[A-Za-z0-9_.:/-]{1,160}$/u;
+const SAFE_TOKEN = /^[A-Za-z0-9@_.:/-]{1,160}$/u;
 
 export const LATEST_JOB_ATTEMPTS_SQL = `
 SELECT j.status AS job_status, j.attempt_count, j.generation,
@@ -32,6 +32,7 @@ function safe(value, pattern = SAFE_TOKEN) {
 }
 
 function safeInteger(value) {
+  if (value === null || value === undefined || value === "") return "invalid_or_missing";
   return Number.isSafeInteger(Number(value)) && Number(value) >= 0
     ? String(Number(value)) : "invalid_or_missing";
 }
