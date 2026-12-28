@@ -677,3 +677,34 @@ test("reviewed live cost SQL applies on migrated D1, audits hashes, commits and 
   assert.equal(denied.reason,"COST_CEILING_REACHED");
   assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM usage_reservations WHERE job_id='neuron-peg-overflow-job'").first()).n,0);
 });
+
+
+test("20261228 testing limits keep platform ceilings out of the way of Cloudflare Free",async()=>{
+  await seedCostConfig();
+  clockValue="2026-12-28T21:00:00.000Z";
+  const limitsSql=readFileSync(join(root,"sql/live-reviewed/20261228-testing-limits.sql"),"utf8")
+    .replace(/^--.*$/gm,"");
+  for(const statement of limitsSql.split(";").map(item=>item.trim()).filter(Boolean)) await db.prepare(statement).run();
+
+  for(const kind of ["day","month"]) {
+    const row=await db.prepare("SELECT limit_cost_micro_zar,currency,effective_from FROM platform_limits WHERE kind=? AND effective_from<=? ORDER BY effective_from DESC LIMIT 1").bind(kind,clockValue).first();
+    assert.deepEqual(row,{limit_cost_micro_zar:1000000000000,currency:"ZAR",effective_from:"2026-12-28T00:00:00.000Z"});
+    const audit=await db.prepare("SELECT table_name,after_hash,reason FROM config_audit WHERE audit_id=?")
+      .bind("live-platform-limit-"+kind+"-testing-20261228").first();
+    assert.equal(audit.table_name,"platform_limits");
+    assert.match(audit.reason,/Bookkeeping ceiling only/);
+    const hash=await sha256Hex({table:"platform_limits",row:{kind,limit_cost_micro_zar:1000000000000,currency:"ZAR",effective_from:"2026-12-28T00:00:00.000Z"}});
+    assert.equal(audit.after_hash,hash);
+  }
+
+  // Model the existing committed platform cost in both active windows.
+  await db.prepare("INSERT OR IGNORE INTO platform_cost_windows(kind,window_start) VALUES('day','2026-12-28T00:00:00.000Z'),('month','2026-12-01T00:00:00.000Z')").run();
+  await db.prepare("UPDATE platform_cost_windows SET actual_cost_micro_zar=1541196,reserved_cost_micro_zar=0 WHERE (kind='day' AND window_start='2026-12-28T00:00:00.000Z') OR (kind='month' AND window_start='2026-12-01T00:00:00.000Z')").run();
+  await seedJob("testing-limits-owner","testing-limits-job");
+  const reservation=await reserve("testing-limits-owner","testing-limits-job",gate());
+  assert.equal(reservation.allowed,true,JSON.stringify(reservation));
+  assert.equal(reservation.estCostMicroZar,385299);
+  const day=await db.prepare("SELECT actual_cost_micro_zar,reserved_cost_micro_zar FROM platform_cost_windows WHERE kind='day' AND window_start='2026-12-28T00:00:00.000Z'").first();
+  assert.equal(day.actual_cost_micro_zar,1541196);
+  assert.equal(day.reserved_cost_micro_zar,385299);
+});
