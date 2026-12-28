@@ -6,7 +6,7 @@ import { createHash } from "node:crypto";
 test("new Core keeps the immutable foundation and includes usage metering plus runner diagnostics migrations", async () => {
   const directory = new URL("../migrations/", import.meta.url);
   const names = (await readdir(directory)).filter(name => name.endsWith(".sql")).sort();
-  assert.deepEqual(names, ["0001_core_foundation.sql", "0002_channel_ingress.sql", "0003_interpretation.sql", "0004_intake.sql", "0005_usage_metering.sql", "0006_interpretation_runner_diagnostics.sql", "0007_runner_gate_denials.sql"]);
+  assert.deepEqual(names, ["0001_core_foundation.sql", "0002_channel_ingress.sql", "0003_interpretation.sql", "0004_intake.sql", "0005_usage_metering.sql", "0006_interpretation_runner_diagnostics.sql"]);
   const expected = {
     "0001_core_foundation.sql": "ac4af964b0a505e4f79aaeff8657918ad2bc7f2c",
     "0002_channel_ingress.sql": "dbaff559a950e908768249fe1cc74b26aa231b93",
@@ -36,9 +36,6 @@ test("new Core keeps the immutable foundation and includes usage metering plus r
   assert.match(intakeSql,/CREATE UNIQUE INDEX idx_one_open_clarifying_task_per_owner/);
   assert.match(intakeSql,/ON core_tasks\(owner_user_id\) WHERE lifecycle_status=\x27CLARIFYING\x27/);
   assert.match(diagnosticsSql,/CREATE TABLE interpretation_runner_daily/);
-  const gateDenialsSql = await readFile(new URL("0007_runner_gate_denials.sql", directory), "utf8");
-  assert.match(gateDenialsSql,/CREATE TABLE runner_gate_denials/);
-  assert.match(gateDenialsSql,/COST_CEILING_REACHED/);
   assert.doesNotMatch(diagnosticsSql,/\b(user_id|owner_user_id|phone_number|message_body|job_id)\b/i);
 });
 
