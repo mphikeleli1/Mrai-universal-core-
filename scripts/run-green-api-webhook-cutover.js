@@ -125,6 +125,11 @@ export async function runGreenApiWebhookCutover({
     }),
     redirect: "error", cache: "no-store", signal: AbortSignal.timeout(15000)
   });
+  if (!setResponse?.ok) {
+    const error = new Error("Green API setSettings failed");
+    error.httpStatus = setResponse.status;
+    throw error;
+  }
   const setResult = await readJson(setResponse);
   if (setResult.saveSettings !== true) throw new Error("Green API did not confirm settings save");
 
