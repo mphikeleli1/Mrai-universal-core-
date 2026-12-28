@@ -85,7 +85,6 @@ export function createInterpretationRunner({
           ownerUserId:candidate.owner_user_id,appEnv,enforcement
         });
       } catch {
-        await recordGateDenial("GATE_DENIED");
         await recordRunnerEvent("GATE_DENIED");
         return Object.freeze({status:"denied",reason:"GATE_DENIED"});
       }
