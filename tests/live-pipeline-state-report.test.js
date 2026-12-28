@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   LIVE_FLAG_NAMES,
   LIVE_PIPELINE_D1_QUERIES,
+  inspectAiConfiguration,
   resolveWorkersDevEnabled,
   safeD1FailureCategory,
   safeD1ProviderCode
@@ -71,4 +72,22 @@ test("live D1 diagnostics use separate read-only queries with stable safe labels
     assert.doesNotMatch(query.sql, /\bUNION\s+ALL\b/i);
     assert.doesNotMatch(query.sql, /\b(INSERT|UPDATE|DELETE|REPLACE|DROP|ALTER|CREATE)\b/i);
   }
+});
+
+
+test("AI configuration diagnostics expose presence and equality without model identifiers", () => {
+  const configured = inspectAiConfiguration([
+    { type: "ai", name: "AI" },
+    { type: "plain_text", name: "AI_PRIMARY_MODEL", text: "@cf/meta/llama-3.3-70b-instruct-fp8-fast" },
+    { type: "plain_text", name: "AI_FALLBACK_MODEL", text: "@cf/meta/llama-3.3-70b-instruct-fp8-fast" }
+  ]);
+  assert.deepEqual(configured, {
+    aiBinding: true, primaryModel: true, fallbackModel: true, modelsMatch: true
+  });
+  const missing = inspectAiConfiguration([
+    { type: "plain_text", name: "AI_PRIMARY_MODEL", text: "invalid model id with spaces" }
+  ]);
+  assert.deepEqual(missing, {
+    aiBinding: false, primaryModel: false, fallbackModel: false, modelsMatch: false
+  });
 });
