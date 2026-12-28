@@ -2,7 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   LIVE_FLAG_NAMES,
-  resolveWorkersDevEnabled
+  resolveWorkersDevEnabled,
+  safeD1FailureCategory
 } from "../scripts/report-live-pipeline-state.js";
 
 test("live flag report excludes PUBLIC_ENDPOINT because workers_dev reports it", () => {
@@ -27,4 +28,15 @@ test("workers.dev state falls back to the script subdomain enabled field", () =>
 test("workers.dev state remains unknown when neither source provides a boolean", () => {
   assert.equal(resolveWorkersDevEnabled({}, {}), null);
   assert.equal(resolveWorkersDevEnabled(null, { enabled: "yes" }), null);
+});
+
+
+test("D1 report exposes only allowlisted failure categories", () => {
+  assert.equal(safeD1FailureCategory({ code: "HTTP_403" }), "HTTP_403");
+  assert.equal(safeD1FailureCategory({ code: "HTTP_500" }), "HTTP_500");
+  assert.equal(safeD1FailureCategory({ code: "API_REJECTED" }), "API_REJECTED");
+  assert.equal(safeD1FailureCategory({ code: "D1_RESPONSE_SHAPE" }), "D1_RESPONSE_SHAPE");
+  assert.equal(safeD1FailureCategory({ code: "DATABASE_NOT_UNIQUE" }), "DATABASE_NOT_UNIQUE");
+  assert.equal(safeD1FailureCategory({ code: "secret-or-provider-text" }), "NETWORK_OR_UNEXPECTED");
+  assert.equal(safeD1FailureCategory(new Error("sensitive response body")), "NETWORK_OR_UNEXPECTED");
 });
