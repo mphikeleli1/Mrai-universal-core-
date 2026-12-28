@@ -324,6 +324,25 @@ test("valid refuse output with an extra key is classified as key mismatch", asyn
   } finally { console.warn = original; }
 });
 
+test("invalid kind and confidence are classified without throwing", async () => {
+  const original = console.warn;
+  const lines = [];
+  console.warn = value => lines.push(String(value));
+  try {
+    const invalidKind = { ...valid, kind: "not-a-kind" };
+    const invalidConfidence = { ...valid, confidence: "not-a-confidence" };
+    const h = harness({ responses: [
+      { outcome: "ok", raw: encoded(invalidKind) },
+      { outcome: "ok", raw: encoded(invalidConfidence) },
+      { outcome: "ok", raw: encoded(valid) }
+    ] });
+    assert.equal((await h.runner.runOne()).status, "done");
+    assert.equal(lines.length, 2);
+    assert.ok(lines.every(line => line.startsWith("AI_OUTPUT_INVALID class=enum_invalid ")));
+    assert.equal(h.port.calls, 3);
+  } finally { console.warn = original; }
+});
+
 test("persisted inbound job reaches Core informational decision and queues one reply for plain and fenced output", async () => {
   for (const fenced of [false, true]) {
     const raw = encoded(valid);
