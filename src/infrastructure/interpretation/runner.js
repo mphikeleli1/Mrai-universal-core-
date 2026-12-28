@@ -39,12 +39,27 @@ export function createInterpretationRunner({
   if (!payloadSealer || typeof payloadSealer.open!=="function" || typeof payloadSealer.seal!=="function" ||
       typeof clock?.now!=="function" || typeof idGenerator?.next!=="function" ||
       typeof activeSealKeyId!=="string" || !activeSealKeyId) throw new TypeError("Sealer, key ID, clock and ID generator are required");
+  async function recordRunnerEvent(code) {
+    if (typeof jobRepository.recordRunnerEvent !== "function") return;
+    try { await jobRepository.recordRunnerEvent(code, clock.now()); } catch {}
+  }
   return Object.freeze({
     async runOne() {
-      if (enabled !== "on") return Object.freeze({status:"disabled",reason:"DISABLED"});
+      await recordRunnerEvent("RUN_INVOKED");
+      if (enabled !== "on") {
+        await recordRunnerEvent("RUN_DISABLED");
+        return Object.freeze({status:"disabled",reason:"DISABLED"});
+      }
       const candidate=await jobRepository.findNextPending();
-      if (!candidate) return Object.freeze({status:"empty"});
-      if (!isUsageGate(usageGate)) return Object.freeze({status:"denied",reason:"GATE_DENIED"});
+      if (!candidate) {
+        await recordRunnerEvent("NO_PENDING_JOB");
+        return Object.freeze({status:"empty"});
+      }
+      await recordRunnerEvent("JOB_SELECTED");
+      if (!isUsageGate(usageGate)) {
+        await recordRunnerEvent("GATE_DENIED");
+        return Object.freeze({status:"denied",reason:"GATE_DENIED"});
+      }
       let reservation;
       try {
         reservation=await usageGate.reserve({
@@ -53,9 +68,11 @@ export function createInterpretationRunner({
           ownerUserId:candidate.owner_user_id,appEnv,enforcement
         });
       } catch {
+        await recordRunnerEvent("GATE_DENIED");
         return Object.freeze({status:"denied",reason:"GATE_DENIED"});
       }
       if (!reservation || reservation.allowed !== true || typeof reservation.reservationId!=="string") {
+        await recordRunnerEvent("GATE_DENIED");
         return Object.freeze({status:"denied",reason:"GATE_DENIED"});
       }
       const fencingToken=idGenerator.next();
@@ -65,9 +82,11 @@ export function createInterpretationRunner({
         reservationId:reservation.reservationId,fencingToken
       });
       if (!job) {
+        await recordRunnerEvent("CLAIM_LOST");
         try { await jobRepository.releaseReservation(usageGate,reservation); } catch {}
         return Object.freeze({status:"claim_lost"});
       }
+      await recordRunnerEvent("JOB_CLAIMED");
       let inbound;
       try { inbound=await jobRepository.loadInbound(job.job_id); }
       catch { return await jobRepository.failFinal({job,reason:"PAYLOAD_INVALID",reservation,gate:usageGate,operationType}); }
