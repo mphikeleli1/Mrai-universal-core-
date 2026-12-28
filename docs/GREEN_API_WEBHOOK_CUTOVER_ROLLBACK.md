@@ -66,7 +66,7 @@ Do not proceed unless every item is confirmed:
 
 - [ ] Claude has approved the exact cutover plan and a maintenance/test window.
 - [ ] The old webhook destination has been recorded privately in the password manager, exactly as displayed/configured in Green API. Do not put it in GitHub, issues, logs, or chat.
-- [ ] The old webhook authentication configuration/token needed to restore the old receiver has been recorded privately. Do not rotate or overwrite the old token.
+- [ ] Before cutover, confirm you hold the old Worker's `SENTINEL_ADMIN_TOKEN` or can read the old webhook token in the Green API console. Do not put either credential in GitHub, issues, logs, or chat.
 - [ ] The old Worker is still deployed and its existing credentials/configuration have not been changed.
 - [ ] The new Worker has a separately approved, reachable HTTPS route. Confirm the exact URL from Cloudflare; do not infer it.
 - [ ] The new endpoint's `Authorization: Bearer` requirement has been verified against the actual Green API webhook configuration.
@@ -87,9 +87,9 @@ Do not proceed unless every item is confirmed:
 
 ## Rollback sequence
 
-1. Open the same Green API instance in the console.
-2. Restore the exact old webhook destination and its original authentication configuration from the private password-manager record. Do not substitute the new Worker URL or new webhook token.
-3. Save the restored configuration.
+1. Confirm you hold the old Worker's `SENTINEL_ADMIN_TOKEN` or can read the old webhook token in the Green API console.
+2. Re-run the old Worker's own setup endpoint: `POST /api/v25/webhook/greenapi/setup`. The endpoint is protected by `SENTINEL_ADMIN_TOKEN`; send the admin credential only through the protected request header required by that endpoint. Never place it in a URL, issue, log, or chat.
+3. The old Worker's setup endpoint registers its own old callback URL and webhook authentication configuration with Green API. Do not substitute the new Worker's URL or new webhook token.
 4. Verify the old bot receives a test message and responds as expected.
 5. Confirm that the old bot is again the active receiver before ending the incident.
 6. Preserve diagnostic evidence without copying secrets, phone numbers, message bodies, or authentication headers into logs or chat.
