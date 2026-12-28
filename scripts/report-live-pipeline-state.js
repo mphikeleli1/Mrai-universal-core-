@@ -38,8 +38,24 @@ async function cloudflareJson(path, token, options = {}) {
     cache: "no-store",
     signal: AbortSignal.timeout(15000)
   });
-  const body = await response.json().catch(() => null);
-  if (!response.ok || body?.success !== true) throw new Error("Cloudflare read failed");
+  let body;
+  try {
+    body = await response.json();
+  } catch {
+    const error = new Error("Cloudflare returned invalid JSON");
+    error.code = "INVALID_JSON";
+    throw error;
+  }
+  if (!response.ok) {
+    const error = new Error("Cloudflare HTTP request failed");
+    error.code = "HTTP_" + response.status;
+    throw error;
+  }
+  if (body?.success !== true) {
+    const error = new Error("Cloudflare API rejected the request");
+    error.code = "API_REJECTED";
+    throw error;
+  }
   return body.result;
 }
 function extractBindings(result) {
@@ -66,9 +82,19 @@ export function resolveWorkersDevEnabled(settings, subdomainSettings) {
 
 function rowsFromD1(result) {
   if (!Array.isArray(result) || result.length !== 1 || !Array.isArray(result[0]?.results)) {
-    throw new Error("Unexpected D1 read response");
+    const error = new Error("Unexpected D1 read response");
+    error.code = "D1_RESPONSE_SHAPE";
+    throw error;
   }
   return result[0].results;
+}
+
+export function safeD1FailureCategory(error) {
+  const code = typeof error?.code === "string" ? error.code : "";
+  if (/^HTTP_[0-9]{3}$/.test(code)) return code;
+  if (["INVALID_JSON", "API_REJECTED", "D1_RESPONSE_SHAPE", "DATABASE_NOT_UNIQUE",
+       "D1_ROW_INVALID", "ACTIVE_ROUTE_COUNT_MISSING"].includes(code)) return code;
+  return "NETWORK_OR_UNEXPECTED";
 }
 
 async function main() {
@@ -138,7 +164,9 @@ async function main() {
     const databases = await cloudflareJson("/accounts/" + encodeURIComponent(accountId) + "/d1/database", token);
     const matches = Array.isArray(databases) ? databases.filter(item => item?.name === DATABASE_NAME) : [];
     if (matches.length !== 1 || !/^[0-9a-f-]{36}$/i.test(matches[0]?.uuid || "")) {
-      throw new Error("Database not uniquely identified");
+      const error = new Error("Database not uniquely identified");
+      error.code = "DATABASE_NOT_UNIQUE";
+      throw error;
     }
     const sql = LIVE_PIPELINE_D1_SQL;
     const queryResult = await cloudflareJson("/accounts/" + encodeURIComponent(accountId) +
@@ -151,14 +179,20 @@ async function main() {
     for (const row of rows) {
       if (typeof row?.metric !== "string" || typeof row?.status !== "string" ||
           !Number.isSafeInteger(Number(row?.count)) || Number(row.count) < 0) {
-        throw new Error("Invalid D1 count row");
+        const error = new Error("Invalid D1 count row");
+        error.code = "D1_ROW_INVALID";
+        throw error;
       }
       process.stdout.write("COUNT " + row.metric + "." + row.status + "=" + Number(row.count) + "\n");
     }
-    if (!rows.some(row => row.metric === "active_routes")) throw new Error("Active route count missing");
+    if (!rows.some(row => row.metric === "active_routes")) {
+      const error = new Error("Active route count missing");
+      error.code = "ACTIVE_ROUTE_COUNT_MISSING";
+      throw error;
+    }
     pass("d1_read=complete");
-  } catch {
-    fail("d1_read=failed");
+  } catch (error) {
+    fail("d1_read=failed reason=" + safeD1FailureCategory(error));
   }
 }
 
