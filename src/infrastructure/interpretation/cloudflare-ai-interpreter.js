@@ -45,8 +45,8 @@ function providerFailure(error) {
   const reason = statusCode === null
     ? "TRANSPORT"
     : statusCode >= 500 ? "PROVIDER_5XX" : "PROVIDER_4XX";
-  const reasonCode = providerCode
-    ? "PROVIDER_ERROR_" + providerCode
+  const reasonCode = diagnosticCode
+    ? "PROVIDER_ERROR_" + diagnosticCode
     : candidateCode
       ? "PROVIDER_ERROR_UNKNOWN"
       : statusCode !== null && PROVIDER_HTTP_STATUSES.has(statusCode)
