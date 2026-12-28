@@ -5,7 +5,7 @@ import { createCloudflareAiInterpreter } from "../src/infrastructure/interpretat
 import { validateInterpretation } from "../src/core/interpretation/output-schema.js";
 import { denyAllGate, unmeteredGate } from "../src/infrastructure/interpretation/usage-gates.js";
 
-const PRIMARY = "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
+const PRIMARY = "@cf/google/gemma-4-26b-a4b-it";
 const valid = {v:1,kind:"informational",language:"en",summary:"A safe summary",capability_id:null,clarification:null,confidence:"medium",flags:[]};
 
 function realGate() {
@@ -18,7 +18,7 @@ function realGate() {
     }
   };
 }
-function make({primary=PRIMARY,fallback=PRIMARY,aiRun=async()=>({response:JSON.stringify(valid)}),gate=realGate(),enforcement="enforce"}={}) {
+function make({primary=PRIMARY,fallback=PRIMARY,aiRun=async()=>({choices:[{message:{content:JSON.stringify(valid)}}]}),gate=realGate(),enforcement="enforce"}={}) {
   const calls=[];
   const env={USAGE_ENFORCEMENT:enforcement,AI_PRIMARY_MODEL:primary,AI_FALLBACK_MODEL:fallback,
     AI:{async run(model,input){calls.push({model,input});return aiRun(model,input);}}};
@@ -33,9 +33,11 @@ test("calls configured Cloudflare model with closed JSON schema",async()=>{
   assert.deepEqual(result,{outcome:"ok",raw:JSON.stringify(valid),modelId:PRIMARY});
   assert.equal(h.calls.length,1);
   assert.equal(h.calls[0].model,PRIMARY);
-  assert.equal(h.calls[0].input.max_tokens,400);
+  assert.equal(h.calls[0].input.max_completion_tokens,400);
   assert.equal(h.calls[0].input.response_format.type,"json_schema");
-  assert.equal(h.calls[0].input.response_format.json_schema.additionalProperties,false);
+  assert.equal(h.calls[0].input.response_format.json_schema.name,"mrai_interpretation_v1");
+  assert.equal(h.calls[0].input.response_format.json_schema.strict,true);
+  assert.equal(h.calls[0].input.response_format.json_schema.schema.additionalProperties,false);
 });
 
 test("primary retry and fallback use explicitly configured model slots",async()=>{
@@ -48,15 +50,28 @@ test("primary retry and fallback use explicitly configured model slots",async()=
 });
 
 test("malformed model text is returned for Core validation and never executed",async()=>{
-  const h=make({aiRun:async()=>({response:"{not-json"})});
+  const h=make({aiRun:async()=>({choices:[{message:{content:"{not-json"}}]})});
   const result=await h.interpreter.interpret({prompt:"p",modelRole:"primary",reservation:held});
   assert.equal(result.outcome,"ok");
   assert.equal(result.raw,"{not-json");
   assert.throws(()=>JSON.parse(result.raw),SyntaxError);
 });
 
+test("Gemma chat-completion response content is extracted exactly",async()=>{
+  const h=make({aiRun:async()=>({id:"generated",object:"chat.completion",choices:[{index:0,message:{role:"assistant",content:JSON.stringify(valid),refusal:null},finish_reason:"stop"}]})});
+  const result=await h.interpreter.interpret({prompt:"p",modelRole:"primary",reservation:held});
+  assert.equal(result.raw,JSON.stringify(valid));
+  assert.equal(result.outcome,"ok");
+});
+
+test("array text content is extracted without accepting unrelated parts",async()=>{
+  const h=make({aiRun:async()=>({choices:[{message:{content:[{type:"text",text:JSON.stringify(valid)}]}}]})});
+  const result=await h.interpreter.interpret({prompt:"p",modelRole:"primary",reservation:held});
+  assert.equal(result.raw,JSON.stringify(valid));
+});
+
 test("empty model response is classified as EMPTY",async()=>{
-  const h=make({aiRun:async()=>({response:""})});
+  const h=make({aiRun:async()=>({choices:[{message:{content:""}}]})});
   const result=await h.interpreter.interpret({prompt:"p",modelRole:"primary",reservation:held});
   assert.equal(result.reason,"EMPTY");
 });

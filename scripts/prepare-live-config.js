@@ -39,8 +39,8 @@ source.vars = {
   CHANNEL_TEST_ACK: channelTestAck,
   OUTBOUND_ENABLED: outboundEnabled,
   USAGE_WARNINGS: "off",
-  AI_PRIMARY_MODEL: "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
-  AI_FALLBACK_MODEL: "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+  AI_PRIMARY_MODEL: "@cf/google/gemma-4-26b-a4b-it",
+  AI_FALLBACK_MODEL: "@cf/google/gemma-4-26b-a4b-it",
   MRAI_ACTIVE_SEAL_KEY_ID: process.env.MRAI_ACTIVE_SEAL_KEY_ID ?? "seal-v1",
   MRAI_ACTIVE_HMAC_KEY_ID: process.env.MRAI_ACTIVE_HMAC_KEY_ID ?? "hmac-v1"
 };

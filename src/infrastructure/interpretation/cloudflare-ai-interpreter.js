@@ -53,9 +53,19 @@ function providerFailure(error) {
 
 function responseText(result) {
   if (typeof result === "string") return result;
+  const choiceContent = result?.choices?.[0]?.message?.content;
+  if (typeof choiceContent === "string") return choiceContent;
+  if (Array.isArray(choiceContent)) {
+    const textParts = choiceContent.filter(part => part && part.type === "text" && typeof part.text === "string");
+    if (textParts.length) return textParts.map(part => part.text).join("");
+  }
   const value = result?.response ?? result?.output ?? result?.result;
   if (typeof value === "string") return value;
-  if (value && typeof value === "object") return JSON.stringify(value);
+  if (value && typeof value === "object") {
+    const nestedChoice = value?.choices?.[0]?.message?.content;
+    if (typeof nestedChoice === "string") return nestedChoice;
+    return JSON.stringify(value);
+  }
   if (result && typeof result === "object" && !Object.hasOwn(result, "success")) {
     return JSON.stringify(result);
   }
@@ -106,10 +116,14 @@ export function createCloudflareAiInterpreter({
       try {
         result = await env.AI.run(modelId, {
           prompt,
-          max_tokens: maxOutputTokens,
+          max_completion_tokens: maxOutputTokens,
           response_format: {
             type: "json_schema",
-            json_schema: outputSchema
+            json_schema: {
+              name: "mrai_interpretation_v1",
+              schema: outputSchema,
+              strict: true
+            }
           }
         });
       } catch (error) {
