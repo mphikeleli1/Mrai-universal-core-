@@ -10,7 +10,6 @@ export const LIVE_PIPELINE_D1_QUERIES = [
   { name: "interpretation_attempts", sql: "SELECT 'interpretation_attempts' AS metric, outcome || ':' || COALESCE(reason_code,'none') AS status, COUNT(*) AS count FROM interpretation_attempts GROUP BY outcome, reason_code" },
   { name: "usage_reservations", sql: "SELECT 'usage_reservations' AS metric, status, COUNT(*) AS count FROM usage_reservations GROUP BY status" },
   { name: "runner_events_30d", sql: "SELECT 'runner_events_30d' AS metric, event_code AS status, SUM(event_count) AS count FROM interpretation_runner_daily WHERE day_utc >= date('now','-30 days') GROUP BY event_code" },
-  { name: "runner_gate_denials", sql: "SELECT 'runner_gate_denials' AS metric, reason AS status, event_count AS count, day_utc FROM runner_gate_denials WHERE day_utc >= date('now','-30 days') ORDER BY day_utc,reason" },
   { name: "platform_cost_windows", sql: "SELECT 'platform_cost_windows' AS metric, windows.kind AS status, COUNT(costs.kind) AS count, windows.window_start AS window_start, COALESCE(costs.actual_cost_micro_zar,0) AS actual_cost_micro_zar, COALESCE(costs.reserved_cost_micro_zar,0) AS reserved_cost_micro_zar FROM (SELECT 'day' AS kind, strftime('%Y-%m-%dT00:00:00.000Z','now') AS window_start UNION ALL SELECT 'month', strftime('%Y-%m-01T00:00:00.000Z','now')) AS windows LEFT JOIN platform_cost_windows AS costs ON costs.kind=windows.kind AND costs.window_start=windows.window_start GROUP BY windows.kind, windows.window_start, costs.actual_cost_micro_zar, costs.reserved_cost_micro_zar" },
   { name: "usage_periods", sql: "SELECT 'usage_periods' AS metric, 'current' AS status, COUNT(*) AS count, COALESCE(SUM(included_milli),0) AS included_milli, COALESCE(SUM(used_milli),0) AS used_milli, COALESCE(SUM(reserved_milli),0) AS reserved_milli FROM usage_periods WHERE period_start <= strftime('%Y-%m-%dT%H:%M:%fZ','now') AND period_end > strftime('%Y-%m-%dT%H:%M:%fZ','now')" },
   { name: "usage_configuration_counts", sql: "SELECT 'usage_policies' AS metric, 'rows' AS status, COUNT(*) AS count FROM usage_policies UNION ALL SELECT 'usage_policy_versions', 'rows', COUNT(*) FROM usage_policy_versions UNION ALL SELECT 'operation_weights', 'rows', COUNT(*) FROM operation_weights" },
@@ -19,7 +18,6 @@ export const LIVE_PIPELINE_D1_QUERIES = [
 ];
 
 export function formatUsageDiagnosticRow(queryName, row) {
-  if (queryName === "runner_gate_denials") return "GATE_DENIAL day=" + row.day_utc + " reason=" + row.status + " count=" + Number(row.count);
   if (queryName === "platform_cost_windows") {
     return "COST_WINDOW kind=" + row.status + " window_start=" + row.window_start +
       " actual_cost_micro_zar=" + Number(row.actual_cost_micro_zar) +
