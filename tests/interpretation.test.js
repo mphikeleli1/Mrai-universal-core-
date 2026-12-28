@@ -287,3 +287,23 @@ test("Core persists an unlisted numeric provider code on each failed attempt", a
     "PROVIDER_ERROR_5006"
   ]);
 });
+
+
+test("runner accepts one complete surrounding JSON markdown fence without relaxing schema",async()=>{
+  const h=harness({responses:[{outcome:"ok",raw:"\x60\x60\x60json\n"+encoded(valid)+"\n\x60\x60\x60"}]});
+  assert.equal((await h.runner.runOne()).status,"done");
+  assert.deepEqual(h.savedResult,valid);
+});
+
+test("invalid model output is classified with bounded metadata and never logged",async()=>{
+  const original=console.warn; const lines=[]; console.warn=value=>lines.push(String(value));
+  const secret="PRIVATE MODEL OUTPUT NOT FOR LOGGING";
+  try {
+    const h=harness({responses:[{outcome:"ok",raw:secret},{outcome:"ok",raw:encoded({...valid,extra:"reject"})},{outcome:"ok",raw:encoded(valid)}]});
+    assert.equal((await h.runner.runOne()).status,"done");
+    assert.equal(lines.length,2);
+    assert.match(lines[0],/^AI_OUTPUT_INVALID class=not_json finish=other len_bucket=1-100$/);
+    assert.match(lines[1],/^AI_OUTPUT_INVALID class=key_mismatch finish=other len_bucket=101-400$/);
+    assert.equal(lines.some(line=>line.includes(secret)),false);
+  } finally { console.warn=original; }
+});

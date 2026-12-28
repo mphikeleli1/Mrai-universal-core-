@@ -43,7 +43,7 @@ export function createChannelAcknowledgementService({
     async enqueuePending({ limit = 10, eventId = null } = {}) {
       const now = Date.parse(clock.now());
       if (!Number.isFinite(now)) throw new TypeError("Clock must return a valid timestamp");
-      const receivedAfter = new Date(now - 24 * 60 * 60 * 1000).toISOString();
+      const receivedAfter = new Date(now - 10 * 60 * 1000).toISOString();
       const rows = await inboundRepository.listPendingAcknowledgements({ limit, eventId, receivedAfter });
       let enqueued = 0;
       for (const row of rows) {
