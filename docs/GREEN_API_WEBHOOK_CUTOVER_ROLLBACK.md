@@ -8,7 +8,7 @@ The Green API instance may reboot for a few minutes after its settings are chang
 
 ## Before cutover
 
-- Claude must approve the exact main commit SHA, target Worker, authorised test routes, and test window.
+- The repository owner must approve the exact main commit SHA, target Worker, authorised test routes, and test window.
 - Confirm the `mrai-live` GitHub environment secrets are present.
 - Confirm the isolated Worker is deployed and its health endpoint is reachable.
 - Keep all execution flags off unless separately approved. A webhook cutover does not authorize interpretation, replies, acknowledgements, or outbound delivery.
@@ -32,6 +32,6 @@ If anything is wrong, stop immediately:
 
 1. Run the manual **mrAI emergency stop - disable execution and public endpoint** workflow from `main`, using the exact approved main commit SHA. It deploys the complete fail-closed configuration with all execution flags and the public endpoint off.
 2. As a manual backstop, open the Green API console, clear the configured **Webhook URL**, and save the settings. Do not delete the Green API instance.
-3. Keep the system stopped. Do not re-enable the endpoint or any execution flag until Claude has reviewed the incident and explicitly approved the next action.
+3. Keep the system stopped. Do not re-enable the endpoint or any execution flag until the repository owner has reviewed the incident and explicitly approved the next action.
 
 There is no old-bot restoration procedure in this plan.
