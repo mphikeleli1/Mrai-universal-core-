@@ -682,9 +682,6 @@ test("reviewed live cost SQL applies on migrated D1, audits hashes, commits and 
 test("20261228 testing limits keep platform ceilings out of the way of Cloudflare Free",async()=>{
   await seedCostConfig();
   clockValue="2026-12-28T21:00:00.000Z";
-  const priorSql=readFileSync(join(root,"sql/live-reviewed/20261227-cost-and-limits.sql"),"utf8")
-    .replace(/^--.*$/gm,"");
-  for(const statement of priorSql.split(";").map(item=>item.trim()).filter(Boolean)) await db.prepare(statement).run();
   const limitsSql=readFileSync(join(root,"sql/live-reviewed/20261228-testing-limits.sql"),"utf8")
     .replace(/^--.*$/gm,"");
   for(const statement of limitsSql.split(";").map(item=>item.trim()).filter(Boolean)) await db.prepare(statement).run();
