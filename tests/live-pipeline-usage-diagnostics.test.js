@@ -83,13 +83,15 @@ test("live usage diagnostics execute against the complete migrated schema", asyn
       Number.isSafeInteger(Number(row.reserved_cost_micro_zar))
     ));
 
-    const periods = db.prepare(usageQueries[1].sql).all();
+    const periodsQuery = usageQueries.find(query => query.name === "usage_periods");
+    const periods = db.prepare(periodsQuery.sql).all();
     assert.equal(periods.length, 1);
     assert.equal(Number(periods[0].included_milli), 0);
     assert.equal(Number(periods[0].used_milli), 0);
     assert.equal(Number(periods[0].reserved_milli), 0);
 
-    const configCounts = db.prepare(usageQueries[2].sql).all();
+    const configCountsQuery = usageQueries.find(query => query.name === "usage_configuration_counts");
+    const configCounts = db.prepare(configCountsQuery.sql).all();
     assert.deepEqual(configCounts.map(row => row.metric).sort(), [
       "operation_weights", "usage_policies", "usage_policy_versions"
     ]);
