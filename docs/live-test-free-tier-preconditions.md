@@ -4,7 +4,7 @@ Cloudflare Free is the only enforced capacity limit during the testing period. T
 
 ## Cloudflare hard limits
 
-Cloudflare may refuse Workers AI requests when the Free allowance or capacity is exhausted. HTTP 429 and error 3036 must result in a safe pause/failure. The current adapter uses its bounded retry handling before safe failure; it must never retry indefinitely or fall back to a paid provider.
+Cloudflare refuses calls once the daily free allowance is used up (error 3036, HTTP 429). mrAI retries a job a bounded number of times, then fails it. There is no unbounded loop, and no charge arises.
 
 ## Application-side accounting
 
