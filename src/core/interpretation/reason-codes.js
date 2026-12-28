@@ -13,3 +13,8 @@ export const REASON_CODES = Object.freeze([
   "PROVIDER_ERROR_HTTP_502","PROVIDER_ERROR_HTTP_503","PROVIDER_ERROR_HTTP_504"
 ]);
 export const REASON_CODE_SET = new Set(REASON_CODES);
+const PROVIDER_ERROR_REASON_PATTERN = /^PROVIDER_ERROR_[35]\d{3}$/u;
+export function isReasonCode(value) {
+  return typeof value === "string" &&
+    (REASON_CODE_SET.has(value) || PROVIDER_ERROR_REASON_PATTERN.test(value));
+}

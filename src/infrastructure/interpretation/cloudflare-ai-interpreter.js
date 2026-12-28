@@ -1,4 +1,3 @@
-import outputSchema from "../../core/interpretation/output-schema.json" with { type: "json" };
 import { isUsageGate } from "../../core/ports/interpretation.js";
 import { assertRealAdapterAllowed, denyAllGate, unmeteredGate } from "./usage-gates.js";
 
@@ -13,9 +12,6 @@ function readModelId(value) {
   return typeof value === "string" && MODEL_ID.test(value) ? value : null;
 }
 
-const PROVIDER_ERROR_CODES = new Set([
-  "3036","3040","5004","5005","5007","5016","5018","5019","5028","5035"
-]);
 const PROVIDER_HTTP_STATUSES = new Set([
   400,403,404,405,408,410,413,429,500,502,503,504
 ]);
@@ -29,26 +25,43 @@ function providerFailure(error) {
     : typeof error?.errors?.[0]?.message === "string" ? error.errors[0].message : "";
   const messageCode = message.match(/\b(3\d{3}|5\d{3})\b/u)?.[1] ?? null;
   const candidateCode = directCode ?? messageCode;
-  const providerCode = candidateCode && PROVIDER_ERROR_CODES.has(candidateCode) ? candidateCode : null;
+  const diagnosticCode = candidateCode && /^[35]\d{3}$/u.test(candidateCode) ? candidateCode : null;
+  let constructorName = "";
+  try {
+    constructorName = typeof error?.constructor?.name === "string" ? error.constructor.name : "";
+  } catch {
+    constructorName = "";
+  }
+  const errorName = ["AiError","TypeError","Error","AbortError"].includes(constructorName) ? constructorName : "other";
   const rawStatus = error?.statusCode ?? error?.status;
   const statusCode = typeof rawStatus === "number" && Number.isInteger(rawStatus) &&
     rawStatus >= 400 && rawStatus <= 599 ? rawStatus : null;
   const reason = statusCode === null
     ? "TRANSPORT"
     : statusCode >= 500 ? "PROVIDER_5XX" : "PROVIDER_4XX";
-  const reasonCode = providerCode
-    ? "PROVIDER_ERROR_" + providerCode
+  const reasonCode = diagnosticCode
+    ? "PROVIDER_ERROR_" + diagnosticCode
     : candidateCode
       ? "PROVIDER_ERROR_UNKNOWN"
       : statusCode !== null && PROVIDER_HTTP_STATUSES.has(statusCode)
         ? "PROVIDER_ERROR_HTTP_" + statusCode
         : "PROVIDER_ERROR_UNKNOWN";
   return Object.freeze({
-    outcome: "error",
-    reason,
-    reasonCode,
-    ...(statusCode === null ? {} : { statusCode })
+    response: Object.freeze({
+      outcome: "error",
+      reason,
+      reasonCode,
+      ...(statusCode === null ? {} : { statusCode })
+    }),
+    diagnostic: Object.freeze({ diagnosticCode, errorName })
   });
+}
+
+function logProviderFailure(diagnostic, response) {
+  const code = typeof diagnostic.diagnosticCode === "string" && /^[35]\d{3}$/u.test(diagnostic.diagnosticCode) ? diagnostic.diagnosticCode : "none";
+  const status = Number.isInteger(response.statusCode) && response.statusCode >= 100 && response.statusCode <= 599 ? String(response.statusCode) : "none";
+  const name = ["AiError","TypeError","Error","AbortError"].includes(diagnostic.errorName) ? diagnostic.errorName : "other";
+  console.warn("AI_RUN_FAILED code=" + code + " status=" + status + " name=" + name);
 }
 
 function responseText(result) {
@@ -114,24 +127,22 @@ export function createCloudflareAiInterpreter({
 
       let result;
       try {
+        // Provider-side schema enforcement is intentionally omitted for compatibility.
+        // The deterministic Core runner remains the sole authority for JSON/schema validation.
         result = await env.AI.run(modelId, {
           prompt,
-          max_completion_tokens: maxOutputTokens,
-          response_format: {
-            type: "json_schema",
-            json_schema: {
-              name: "mrai_interpretation_v1",
-              schema: outputSchema,
-              strict: true
-            }
-          }
+          max_completion_tokens: maxOutputTokens
         });
       } catch (error) {
-        return Object.freeze({ ...providerFailure(error), modelId });
+        const failure = providerFailure(error);
+        logProviderFailure(failure.diagnostic, failure.response);
+        return Object.freeze({ ...failure.response, modelId });
       }
 
       if (result?.success === false) {
-        return Object.freeze({ ...providerFailure(result), modelId });
+        const failure = providerFailure(result);
+        logProviderFailure(failure.diagnostic, failure.response);
+        return Object.freeze({ ...failure.response, modelId });
       }
       const raw = responseText(result);
       if (!raw.trim()) return Object.freeze({ outcome: "error", reason: "EMPTY", modelId });

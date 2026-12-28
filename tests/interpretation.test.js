@@ -255,3 +255,35 @@ test("runner passes its held reservation to every model call and records the ret
   assert.equal(seen[0].reservation.reservationId, "reservation-1");
   assert.equal(h.jobRepository.attempts[0].modelId, "configured-model-id");
 });
+
+
+test("Core rejects malformed JSON and schema-invalid model output before accepting a valid result", async () => {
+  const h=harness({responses:[
+    {outcome:"ok",raw:"this is not JSON"},
+    {outcome:"ok",raw:encoded({...valid,extra:"reject"})},
+    {outcome:"ok",raw:encoded(valid)}
+  ]});
+  assert.equal((await h.runner.runOne()).status,"done");
+  assert.equal(h.port.calls,3);
+  assert.deepEqual(h.jobRepository.attempts.map(x=>x.outcome),["invalid","invalid","valid"]);
+  assert.deepEqual(h.jobRepository.attempts.slice(0,2).map(x=>x.reasonCode),["SCHEMA_INVALID","SCHEMA_INVALID"]);
+  assert.deepEqual(h.savedResult,valid);
+});
+
+
+test("Core persists an unlisted numeric provider code on each failed attempt", async () => {
+  const port = {
+    modelId: "test-provider",
+    async interpret() {
+      return { outcome: "error", reason: "TRANSPORT", reasonCode: "PROVIDER_ERROR_5006", modelId: "test-provider" };
+    }
+  };
+  const h = harness({ interpreterPort: port });
+  assert.equal((await h.runner.runOne()).reason, "ATTEMPTS_EXHAUSTED");
+  assert.equal(h.jobRepository.attempts.length, 3);
+  assert.deepEqual(h.jobRepository.attempts.map(attempt => attempt.reasonCode), [
+    "PROVIDER_ERROR_5006",
+    "PROVIDER_ERROR_5006",
+    "PROVIDER_ERROR_5006"
+  ]);
+});

@@ -26,18 +26,15 @@ function make({primary=PRIMARY,fallback=PRIMARY,aiRun=async()=>({choices:[{messa
 }
 const held={allowed:true,status:"HELD",reservationId:"held-1"};
 
-test("calls configured Cloudflare model with closed JSON schema",async()=>{
+test("calls configured Cloudflare model with prompt and token limit only",async()=>{
   const h=make();
   assert.equal(h.interpreter.modelId, PRIMARY);
   const result=await h.interpreter.interpret({prompt:"interpret this",modelRole:"primary",maxOutputTokens:400,reservation:held});
   assert.deepEqual(result,{outcome:"ok",raw:JSON.stringify(valid),modelId:PRIMARY});
   assert.equal(h.calls.length,1);
   assert.equal(h.calls[0].model,PRIMARY);
-  assert.equal(h.calls[0].input.max_completion_tokens,400);
-  assert.equal(h.calls[0].input.response_format.type,"json_schema");
-  assert.equal(h.calls[0].input.response_format.json_schema.name,"mrai_interpretation_v1");
-  assert.equal(h.calls[0].input.response_format.json_schema.strict,true);
-  assert.equal(h.calls[0].input.response_format.json_schema.schema.additionalProperties,false);
+  assert.deepEqual(h.calls[0].input,{prompt:"interpret this",max_completion_tokens:400});
+  assert.equal(Object.hasOwn(h.calls[0].input,"response_format"),false);
 });
 
 test("primary retry and fallback use explicitly configured model slots",async()=>{
@@ -111,10 +108,10 @@ test("allowlisted Workers AI error codes are reduced to fixed safe reason codes"
   }
 });
 
-test("unknown provider codes never leak message text and map to UNKNOWN",async()=>{
+test("unlisted numeric provider codes remain safe and never leak message text",async()=>{
   const h=make({aiRun:async()=>{throw new Error("Cloudflare 5999: user text account-token=abc123");}});
   const result=await h.interpreter.interpret({prompt:"p",modelRole:"primary",reservation:held});
-  assert.equal(result.reasonCode,"PROVIDER_ERROR_UNKNOWN");
+  assert.equal(result.reasonCode,"PROVIDER_ERROR_5999");
   assert.equal(JSON.stringify(result).includes("user text"),false);
   assert.equal(JSON.stringify(result).includes("abc123"),false);
 });
@@ -193,4 +190,34 @@ test("Wrangler declares only the AI binding for Workers AI and keeps local resou
   assert.equal(config.workers_dev,false);
   assert.equal(config.preview_urls,false);
   assert.equal(config.d1_databases[0].database_id,"00000000-0000-0000-0000-000000000001");
+});
+
+
+test("numeric provider codes outside behaviour mapping persist as safe reason codes", async () => {
+  const h=make({aiRun:async()=>{throw Object.assign(new Error("private user text"),{code:5006});}});
+  const lines=[];
+  const original=console.warn;
+  console.warn=(line)=>lines.push(line);
+  try {
+    const result=await h.interpreter.interpret({prompt:"private prompt",modelRole:"primary",reservation:held});
+    assert.equal(result.reasonCode,"PROVIDER_ERROR_5006");
+    assert.deepEqual(lines,["AI_RUN_FAILED code=5006 status=none name=Error"]);
+    assert.equal(JSON.stringify(result).includes("private user text"),false);
+    assert.doesNotMatch(lines.join(" "),/private|prompt/);
+  } finally { console.warn=original; }
+});
+
+test("malformed provider code formats map to UNKNOWN and fixed allowlisted log names", async () => {
+  for (const code of [500,50000,"bad-code"]) {
+    const h=make({aiRun:async()=>{throw Object.assign(new TypeError("sensitive body"),{code});}});
+    const lines=[];
+    const original=console.warn;
+    console.warn=(line)=>lines.push(line);
+    try {
+      const result=await h.interpreter.interpret({prompt:"sensitive prompt",modelRole:"primary",reservation:held});
+      assert.equal(result.reasonCode,"PROVIDER_ERROR_UNKNOWN");
+      assert.deepEqual(lines,["AI_RUN_FAILED code=none status=none name=TypeError"]);
+      assert.doesNotMatch(lines.join(" "),/sensitive|body|prompt/);
+    } finally { console.warn=original; }
+  }
 });
