@@ -11,24 +11,6 @@ export function createD1InterpretationJobRepository(db, { clock, idGenerator, le
     return new Date(value).toISOString();
   };
   return Object.freeze({
-    async recordRunnerEvent(eventCode, recordedAt) {
-      const allowed = new Set([
-        "RUN_INVOKED","RUN_DISABLED","NO_PENDING_JOB","JOB_SELECTED",
-        "GATE_DENIED","CLAIM_LOST","JOB_CLAIMED"
-      ]);
-      if (!allowed.has(eventCode)) throw new TypeError("Invalid interpretation runner diagnostic event");
-      if (typeof recordedAt !== "string" || !Number.isFinite(Date.parse(recordedAt))) {
-        throw new TypeError("Invalid interpretation runner diagnostic timestamp");
-      }
-      const timestamp = new Date(recordedAt).toISOString();
-      const day = timestamp.slice(0,10);
-      await db.prepare(`
-        INSERT INTO interpretation_runner_daily (day_utc,event_code,event_count,updated_at)
-        VALUES(?,?,1,?)
-        ON CONFLICT(day_utc,event_code) DO UPDATE SET
-          event_count=event_count+1,updated_at=excluded.updated_at
-      `).bind(day,eventCode,timestamp).run();
-    },
     async createRecentJobs({ limit = 10 } = {}) {
       if (!Number.isSafeInteger(limit) || limit < 1 || limit > 10) throw new TypeError("Invalid job creation limit");
       const now = nowUtc();

@@ -2,16 +2,6 @@ import { pathToFileURL } from "node:url";
 const ACCOUNT_API = "https://api.cloudflare.com/client/v4";
 const WORKER_NAME = "mrai-live-test";
 const DATABASE_NAME = "mrai-live-test-db";
-export const LIVE_PIPELINE_D1_SQL = [
-  "SELECT 'active_routes' AS metric, 'active' AS status, COUNT(*) AS count FROM channel_routes WHERE status='active'",
-  "UNION ALL SELECT 'inbound_events', processing_status, COUNT(*) FROM inbound_events GROUP BY processing_status",
-  "UNION ALL SELECT 'outbox', status, COUNT(*) FROM outbound_messages GROUP BY status",
-  "UNION ALL SELECT 'interpretation_jobs', status, COUNT(*) FROM interpretation_jobs GROUP BY status",
-  "UNION ALL SELECT 'interpretation_attempts', outcome || ':' || COALESCE(reason_code,'none'), COUNT(*) FROM interpretation_attempts GROUP BY outcome, reason_code",
-  "UNION ALL SELECT 'usage_reservations', status, COUNT(*) FROM usage_reservations GROUP BY status",
-  "UNION ALL SELECT 'runner_events_30d', event_code, SUM(event_count) FROM interpretation_runner_daily WHERE day_utc >= date('now','-30 days') GROUP BY event_code"
-].join(" ");
-
 export const LIVE_FLAG_NAMES = [
   "INTERPRETER_ENABLED",
   "CORE_REPLIES",
@@ -140,7 +130,14 @@ async function main() {
     if (matches.length !== 1 || !/^[0-9a-f-]{36}$/i.test(matches[0]?.uuid || "")) {
       throw new Error("Database not uniquely identified");
     }
-    const sql = LIVE_PIPELINE_D1_SQL;
+    const sql = [
+      "SELECT 'active_routes' AS metric, 'active' AS status, COUNT(*) AS count FROM channel_routes WHERE status='active'",
+      "UNION ALL SELECT 'inbound_events', processing_status, COUNT(*) FROM inbound_events GROUP BY processing_status",
+      "UNION ALL SELECT 'outbox', status, COUNT(*) FROM outbound_messages GROUP BY status",
+      "UNION ALL SELECT 'interpretation_jobs', status, COUNT(*) FROM interpretation_jobs GROUP BY status",
+      "UNION ALL SELECT 'interpretation_attempts', outcome || ':' || COALESCE(reason_code,'none'), COUNT(*) FROM interpretation_attempts GROUP BY outcome, reason_code",
+      "UNION ALL SELECT 'usage_reservations', status, COUNT(*) FROM usage_reservations GROUP BY status"
+    ].join(" ");
     const queryResult = await cloudflareJson("/accounts/" + encodeURIComponent(accountId) +
       "/d1/database/" + encodeURIComponent(matches[0].uuid) + "/query", token, {
         method: "POST",

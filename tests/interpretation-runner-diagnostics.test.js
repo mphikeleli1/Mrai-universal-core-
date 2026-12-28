@@ -5,12 +5,14 @@ import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { LIVE_PIPELINE_D1_SQL } from "../scripts/report-live-pipeline-state.js";
 import { createD1InterpretationJobRepository } from "../src/infrastructure/interpretation/job-repository.js";
+import { createInterpretationRunner } from "../src/infrastructure/interpretation/runner.js";
 
 test("live pipeline diagnostic SQL runs against the complete migrated schema", async () => {
   const db = new DatabaseSync(":memory:");
   const directory = new URL("../migrations/", import.meta.url);
   const names = (await readdir(directory)).filter(name => name.endsWith(".sql")).sort();
   for (const name of names) db.exec(await readFile(join(directory.pathname, name), "utf8"));
+  db.prepare("INSERT INTO interpretation_runner_daily (day_utc,event_code,event_count,updated_at) VALUES(date('now'),'RUN_INVOKED',1,datetime('now'))").run();
   const rows = db.prepare(LIVE_PIPELINE_D1_SQL).all();
   assert.ok(rows.some(row => row.metric === "active_routes"));
   assert.ok(rows.some(row => row.metric === "interpretation_jobs"));
@@ -44,4 +46,27 @@ test("runner diagnostics persist only allowlisted daily aggregate counters", asy
     ["day_utc","event_code","event_count","updated_at"]);
   await assert.rejects(repository.recordRunnerEvent("USER_PHONE", "2026-12-28T10:00:00.000Z"), /Invalid interpretation runner diagnostic event/);
   db.close();
+});
+
+test("runner records a selected job and UsageGate denial without identifiers", async () => {
+  const events = [];
+  const jobRepository = {
+    async findNextPending() { return { job_id: "internal-job", owner_user_id: "internal-user", generation: 0 }; },
+    async claim() { throw new Error("claim must not run after a denied gate"); },
+    async loadInbound() { throw new Error("not reached"); },
+    async complete() { throw new Error("not reached"); },
+    async failFinal() { throw new Error("not reached"); },
+    async recordRunnerEvent(code) { events.push(code); }
+  };
+  const runner = createInterpretationRunner({
+    jobRepository,
+    payloadSealer: { open: async () => "", seal: async () => ({}) },
+    activeSealKeyId: "test-key",
+    clock: { now: () => "2026-12-28T10:00:00.000Z" },
+    idGenerator: { next: () => "test-id" },
+    enabled: "on",
+    usageGate: null
+  });
+  assert.deepEqual(await runner.runOne(), { status: "denied", reason: "GATE_DENIED" });
+  assert.deepEqual(events, ["RUN_INVOKED", "JOB_SELECTED", "GATE_DENIED"]);
 });
