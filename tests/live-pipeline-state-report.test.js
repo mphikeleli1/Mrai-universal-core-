@@ -65,7 +65,6 @@ test("live D1 diagnostics use separate read-only queries with stable safe labels
     "interpretation_attempts",
     "usage_reservations",
     "runner_events_30d",
-    "runner_gate_denials",
     "platform_cost_windows",
     "usage_periods",
     "usage_configuration_counts",
