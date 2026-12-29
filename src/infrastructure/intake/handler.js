@@ -6,6 +6,15 @@ import { sha256Hex } from "../../core/security/canonical-json.js";
 
 const FALLBACK_CLARIFICATION = REPLY_TEMPLATES_V1.clarification_fallback;
 function uniqueConflict(error) { return /unique constraint|constraint failed/i.test(String(error?.message||error)); }
+function intakeFailureReason(error) {
+  const code=String(error?.code||error?.cause?.code||"").toUpperCase();
+  const name=String(error?.name||"");
+  const message=String(error?.message||"");
+  if (/SQLITE_CONSTRAINT|CONSTRAINT FAILED|FOREIGN KEY CONSTRAINT|CHECK CONSTRAINT/i.test(code+" "+message)) return "D1_CONSTRAINT";
+  if (/^(SEAL_FAILED|PAYLOAD_SEAL_FAILED)$/.test(code) || /seal|encrypt|encryption/i.test(name+" "+message)) return "SEAL_FAILED";
+  if (/^(SQLITE_BUSY|SQLITE_IOERR|SQLITE_CORRUPT|D1_ERROR)$/.test(code) || /D1Error|SQLiteError/i.test(name)) return "D1_OTHER";
+  return "UNKNOWN";
+}
 function unsafeClarification(text) {
   if (/(?:https?:\/\/|www\.)\S+|\b[a-z0-9-]+\.(?:com|org|net|co\.za|gov\.za|edu|io|app|info)\b/iu.test(text)) return "URL";
   if (/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/iu.test(text)) return "EMAIL";
@@ -244,7 +253,7 @@ export function createD1IntakeHandler({
         try {
           const result=await this.handleOne(row.interpretation_id);
           if (result.status==="handled"||result.status==="already_handled") handled++;
-        } catch { console.warn("INTAKE_HANDLE_FAILED"); }
+        } catch(error) { console.warn("INTAKE_HANDLE_FAILED reason="+intakeFailureReason(error)); }
       }
       return Object.freeze({examined:(rows.results||[]).length,handled,disabled:false});
     }
