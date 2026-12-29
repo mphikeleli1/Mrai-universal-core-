@@ -113,7 +113,7 @@ async function main() {
   const [bounds, limits, audits] = await Promise.all([
     query("SELECT op_type,model_role,max_input_tokens,max_output_tokens,input_price_micro_zar_per_mtok,output_price_micro_zar_per_mtok,worst_case_cost_micro_zar,currency,effective_from FROM operation_cost_bounds WHERE effective_from='" + EFFECTIVE + "'"),
     query("SELECT kind,limit_cost_micro_zar,currency,effective_from FROM platform_limits WHERE effective_from='" + EFFECTIVE + "'"),
-    query("SELECT audit_id FROM config_audit WHERE audit_id LIKE 'live-glm47-output-bound-%' OR audit_id LIKE 'live-platform-limit-%'")
+    query("SELECT audit_id FROM config_audit WHERE (audit_id LIKE 'live-glm47-output-bound-%20261229' OR audit_id LIKE 'live-platform-limit-%20261229')")
   ]);
   const report = verifyUsageConfig({ bounds, limits, audits });
   for (const item of report.results) process.stdout.write(item.status + " " + item.label + (item.reason ? " reason=" + item.reason : "") + "\n");
