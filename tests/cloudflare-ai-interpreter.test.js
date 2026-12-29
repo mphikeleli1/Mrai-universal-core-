@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { createCloudflareAiInterpreter } from "../src/infrastructure/interpretation/cloudflare-ai-interpreter.js";
+import { MIN_INTERPRETATION_OUTPUT_TOKENS } from "../src/core/usage/cost-constants.js";
 import { nextAttempt } from "../src/core/interpretation/attempt-policy.js";
 import { validateInterpretation } from "../src/core/interpretation/output-schema.js";
 import { denyAllGate, unmeteredGate } from "../src/infrastructure/interpretation/usage-gates.js";
@@ -30,8 +31,8 @@ const held={allowed:true,status:"HELD",reservationId:"held-1"};
 test("calls configured Cloudflare model with prompt and token limit only",async()=>{
   const h=make({aiRun:async()=>({response:valid,usage:{completion_tokens:1234}})});
   assert.equal(h.interpreter.modelId, PRIMARY);
-  const result=await h.interpreter.interpret({prompt:"interpret this",modelRole:"primary",maxOutputTokens:2000,reservation:held});
-  assert.deepEqual(result,{outcome:"ok",raw:JSON.stringify(valid),modelId:PRIMARY,finishReason:"other",completionTokens:1234});
+  const result=await h.interpreter.interpret({prompt:"interpret this",modelRole:"primary",maxOutputTokens:MIN_INTERPRETATION_OUTPUT_TOKENS,reservation:held});
+  assert.deepEqual(result,{outcome:"ok",raw:JSON.stringify(valid),modelId:PRIMARY,finishReason:"other",requestedMaxOutputTokens:MIN_INTERPRETATION_OUTPUT_TOKENS,completionTokens:1234});
   assert.equal(h.calls.length,1);
   assert.equal(h.calls[0].model,PRIMARY);
   assert.deepEqual(h.calls[0].input,{prompt:"interpret this",max_completion_tokens:2000});
