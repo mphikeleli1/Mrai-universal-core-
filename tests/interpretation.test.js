@@ -318,7 +318,7 @@ test("valid refuse output with an extra key is classified as key mismatch", asyn
   console.warn = value => lines.push(String(value));
   try {
     const refusal = { ...valid, kind: "refuse", extra: "not allowed" };
-    const h = harness({ responses: [{ outcome: "ok", raw: encoded(refusal) }, { outcome: "ok", raw: encoded(valid) }] });
+    const h = harness({ responses: [{ outcome: "ok", raw: encoded(refusal) }, { outcome: "ok", raw: encoded(valid), requestedMaxOutputTokens: MIN_INTERPRETATION_OUTPUT_TOKENS }] });
     assert.equal((await h.runner.runOne()).status, "done");
     assert.match(lines[0], /^AI_OUTPUT_INVALID class=key_mismatch finish=other len_bucket=101-400$/);
     assert.equal(h.port.calls, 2);
@@ -395,7 +395,7 @@ test("301-character clarification is classified as length_exceeded", async () =>
   try {
     const tooLong = { ...valid, kind: "clarify", clarification: "x".repeat(301) };
     const h = harness({ responses: [
-      { outcome: "ok", raw: encoded(tooLong) },
+      { outcome: "ok", raw: encoded(tooLong), requestedMaxOutputTokens: MIN_INTERPRETATION_OUTPUT_TOKENS },
       { outcome: "ok", raw: encoded(valid) }
     ] });
     assert.equal((await h.runner.runOne()).status, "done");
@@ -414,7 +414,7 @@ test("extra key takes precedence over an overlong clarification", async () => {
   try {
     const invalid = { ...valid, kind: "clarify", clarification: "x".repeat(301), extra: true };
     const h = harness({ responses: [
-      { outcome: "ok", raw: encoded(invalid) },
+      { outcome: "ok", raw: encoded(invalid), requestedMaxOutputTokens: MIN_INTERPRETATION_OUTPUT_TOKENS },
       { outcome: "ok", raw: encoded(valid) }
     ] });
     assert.equal((await h.runner.runOne()).status, "done");
