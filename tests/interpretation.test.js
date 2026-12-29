@@ -113,17 +113,20 @@ test("runner always uses v3 and supplies the approved catalogue, with optional p
     assert.equal(h.jobRepository.attempts[0].promptSha256,PROMPT_V3_SHA256);
   }
 });
-test("v3 catalogue block is deterministic, contains only approved ids and descriptions, and is bounded",()=>{
-  const catalogue=[{id:"alpha",description:{en:"Alpha description"}},{id:"beta",description:{en:"Beta description"}}];
+test("v3 catalogue block is deterministic, contains only approved ids, statuses and hints, and is bounded",()=>{
+  const catalogue=[
+    {id:"alpha",status:"coming_soon",hint:"Alpha hint"},
+    {id:"beta",status:"intake_only",hint:"Beta hint"}
+  ];
   const first=buildPromptV3("hello",catalogue);
   const second=buildPromptV3("hello",catalogue);
   assert.equal(first,second);
-  const block=first.split("Capability catalogue (fixed, approved data):\n")[1].split("\n\nRules:")[0];
+  const block=first.split("Capability catalogue (fixed, approved data):\\n")[1].split("\\n\\nRules:")[0];
   assert.deepEqual(JSON.parse(block),[
-    {id:"alpha",description:"Alpha description"},
-    {id:"beta",description:"Beta description"}
+    {id:"alpha",status:"coming_soon",hint:"Alpha hint"},
+    {id:"beta",status:"intake_only",hint:"Beta hint"}
   ]);
-  assert.throws(()=>buildPromptV3("hello",Array.from({length:10},(_,i)=>({id:"id"+i,description:{en:"x".repeat(500)}}))),/600-token/);
+  assert.throws(()=>buildPromptV3("hello",Array.from({length:10},(_,i)=>({id:"id"+i,status:"coming_soon",hint:"x".repeat(500)}))),/600-token/);
 });
 test("one interpretation gate reserves once and retains the existing maximum of three attempts",async()=>{
   const h=harness({responses:[
