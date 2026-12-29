@@ -116,7 +116,7 @@ async function makeFixture(responses) {
     (event_id,channel,provider_message_id,provider_event_type,provider_status,owner_user_id,
      conversation_id,payload_id,provider_timestamp,received_at,processing_status)
     VALUES(?,'whatsapp',?,'incomingMessageReceived',NULL,?,?,?,?,?,'RECEIVED_PENDING_INTERPRETATION')`)
-    .bind(inboundEvent,"provider-real-usage-message",owner,conversation,inboundPayload,1798548000,now).run();
+    .bind(inboundEvent,"provider-real-usage-message-"+fixtureSequence,owner,conversation,inboundPayload,1798548000,now).run();
 
   const jobRepository=createD1InterpretationJobRepository(db,{clock,idGenerator});
   assert.equal(await jobRepository.createRecentJobs({limit:10}),1,
