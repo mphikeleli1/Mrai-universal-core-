@@ -13,6 +13,7 @@ import {
   LIVE_MIGRATION_LEDGER_QUERY,
   LIVE_HANDLING_COUNTS_QUERY,
   LIVE_UNHANDLED_DONE_QUERY,
+  LIVE_UNHANDLED_DONE_COUNT_QUERY,
   formatSchemaObjectRow,
   formatMigrationLedgerRow,
   formatHandlingCountRow,
@@ -129,7 +130,7 @@ test("recent-job report emits an opaque ID and status metadata only", () => {
 
 test("new live diagnostics are SELECT-only and limited to schema, ledger and status metadata", () => {
   for (const sql of [LIVE_SCHEMA_OBJECTS_QUERY, LIVE_MIGRATION_LEDGER_QUERY,
-    LIVE_HANDLING_COUNTS_QUERY, LIVE_UNHANDLED_DONE_QUERY]) {
+    LIVE_HANDLING_COUNTS_QUERY, LIVE_UNHANDLED_DONE_COUNT_QUERY, LIVE_UNHANDLED_DONE_QUERY]) {
     assert.match(sql,/^\\s*SELECT /i);
     assert.doesNotMatch(sql,/\\b(INSERT|UPDATE|DELETE|REPLACE|DROP|ALTER|CREATE)\\b/i);
     assert.doesNotMatch(sql,/payload|ciphertext|message_text|body_text/i);
@@ -138,6 +139,7 @@ test("new live diagnostics are SELECT-only and limited to schema, ledger and sta
   assert.match(LIVE_MIGRATION_LEDGER_QUERY,/d1_migrations/);
   assert.match(LIVE_HANDLING_COUNTS_QUERY,/GROUP BY reply_kind/);
   assert.match(LIVE_UNHANDLED_DONE_QUERY,/j.status = 'DONE'/);
+  assert.match(LIVE_UNHANDLED_DONE_COUNT_QUERY,/COUNT\\(\\*\\)/);
   assert.match(LIVE_UNHANDLED_DONE_QUERY,/LIMIT 10/);
 });
 
