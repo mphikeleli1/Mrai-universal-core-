@@ -37,3 +37,21 @@ VALUES
    '486a33bf1bc879307c17cac7123aea237f3f8f51e0a3fc2d40918889beac4693',
    'GLM-4.7-Flash interpretation pricing and 2,000-token output bound; append-only reviewed model cost config.',
    '2026-12-29T06:00:00.000Z');
+
+INSERT INTO platform_limits
+  (kind,limit_cost_micro_zar,currency,effective_from)
+VALUES
+  ('day',1800000,'ZAR','2026-12-29T06:00:00.000Z'),
+  ('month',55800000,'ZAR','2026-12-29T06:00:00.000Z');
+
+INSERT INTO config_audit
+  (audit_id,actor,table_name,before_hash,after_hash,reason,effective_at)
+VALUES
+  ('live-platform-limit-day-20261229','mrai-live-setup','platform_limits',NULL,
+   '57f2c134c76186858de7f360b5aeaa9dc9daa80a2c520ce448deb8d2e04c8048',
+   'Retain existing isolated daily platform usage ceiling for GLM experiment.',
+   '2026-12-29T06:00:00.000Z'),
+  ('live-platform-limit-month-20261229','mrai-live-setup','platform_limits',NULL,
+   '5f28a61ca12ccf5c9f67fab3dc6a1ee4e6ea92864de899e09cbd8872ecd2578b',
+   'Retain existing isolated monthly platform usage ceiling for GLM experiment.',
+   '2026-12-29T06:00:00.000Z');
