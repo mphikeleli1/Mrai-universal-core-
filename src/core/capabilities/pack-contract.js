@@ -2,7 +2,7 @@ const KEYS = ["capability_id","label","risk_class","required_information","conse
 const ID = /^[a-z0-9][a-z0-9._-]{0,79}$/u;
 const CODE = /^[a-z][a-z0-9._:-]{0,63}$/u;
 const RISK = new Set(["low","medium","high","regulated"]);
-const TEXT = value => typeof value === "string" && value.length > 0 && value.length <= 120 && !/[\u0000-\u001f\u007f-\u009f]/u.test(value);
+const TEXT = value => typeof value === "string" && value.length > 0 && value.length <= 120 && !/[\\u0000-\\u001f\\u007f-\\u009f]/u.test(value);
 function codeList(value) {
   return Array.isArray(value) && value.length <= 20 &&
     value.every(item => typeof item === "string" && CODE.test(item)) &&
@@ -24,13 +24,15 @@ export function validateCapabilityPack(pack) {
 }
 
 const CATALOGUE_STATUSES = new Set(["available","intake_only","coming_soon","unconfigured"]);
+const CATALOGUE_KINDS = new Set(["os","capability","destination"]);
 const LOCALE = /^[a-z]{2,3}(?:-[A-Z]{2})?$/u;
+const COUNTRY = /^[A-Z]{2}$/u;
 const CATALOGUE_TEXT = value => typeof value === "string" && value.length > 0 &&
-  value.length <= 500 && !/[\u0000-\u001f\u007f-\u009f]/u.test(value);
+  value.length <= 500 && !/[\\u0000-\\u001f\\u007f-\\u009f]/u.test(value);
 
-export function validateCapabilityCatalogueEntry(entry) {
+export function validateCapabilityCatalogueEntry(entry, {osIds=null}={}) {
   const fail = reason => Object.freeze({valid:false,reason});
-  const allowed = ["id","label","status","description","required_details"];
+  const allowed = ["id","label","status","description","required_details","kind","serves","open_scope","jurisdictions","hint"];
   if (!entry || typeof entry !== "object" || Array.isArray(entry) ||
       Object.keys(entry).some(key => !allowed.includes(key)) ||
       ["id","label","status","description"].some(key => !Object.hasOwn(entry,key))) {
@@ -49,9 +51,47 @@ export function validateCapabilityCatalogueEntry(entry) {
   const details = entry.required_details === undefined ? [] : entry.required_details;
   if (!Array.isArray(details) || details.length > 12 ||
       details.some(value => !TEXT(value) || value.length > 80)) return fail("CATALOGUE_DETAILS_INVALID");
+
+  // Legacy test fixtures may omit the new taxonomy fields. Production catalogue
+  // entries use the complete typed shape; whenever kind is present, enforce it.
+  if (entry.kind !== undefined) {
+    if (!CATALOGUE_KINDS.has(entry.kind)) return fail("CATALOGUE_KIND_INVALID");
+    if (entry.kind === "os") {
+      if (Object.hasOwn(entry,"serves")) return fail("CATALOGUE_OS_SERVES_INVALID");
+    } else {
+      if (!Array.isArray(entry.serves) || entry.serves.length === 0 || entry.serves.length > 20 ||
+          entry.serves.some(id => typeof id !== "string" || !ID.test(id)) ||
+          new Set(entry.serves).size !== entry.serves.length) return fail("CATALOGUE_SERVES_INVALID");
+      if (osIds && entry.serves.some(id => !osIds.has(id))) return fail("CATALOGUE_SERVES_UNKNOWN_OS");
+    }
+  } else if (Object.hasOwn(entry,"serves")) {
+    return fail("CATALOGUE_KIND_INVALID");
+  }
+
+  if (entry.open_scope !== undefined &&
+      (typeof entry.open_scope !== "boolean" || (entry.open_scope && entry.kind !== "os"))) {
+    return fail("CATALOGUE_OPEN_SCOPE_INVALID");
+  }
+  if (entry.jurisdictions !== undefined &&
+      (!Array.isArray(entry.jurisdictions) || entry.jurisdictions.length === 0 || entry.jurisdictions.length > 20 ||
+       entry.jurisdictions.some(code => typeof code !== "string" || !COUNTRY.test(code)) ||
+       new Set(entry.jurisdictions).size !== entry.jurisdictions.length)) {
+    return fail("CATALOGUE_JURISDICTIONS_INVALID");
+  }
+  if (entry.hint !== undefined &&
+      (typeof entry.hint !== "string" || entry.hint.length === 0 || entry.hint.length > 60 ||
+       /[\\u0000-\\u001f\\u007f-\\u009f]/u.test(entry.hint))) {
+    return fail("CATALOGUE_HINT_INVALID");
+  }
+
   return Object.freeze({valid:true,value:Object.freeze({
     id:entry.id,label:entry.label,status:entry.status,
     description:Object.freeze({...description}),
-    required_details:Object.freeze([...details])
+    required_details:Object.freeze([...details]),
+    ...(entry.kind === undefined ? {} : {kind:entry.kind}),
+    ...(entry.serves === undefined ? {} : {serves:Object.freeze([...entry.serves])}),
+    ...(entry.open_scope === undefined ? {} : {open_scope:entry.open_scope}),
+    ...(entry.jurisdictions === undefined ? {} : {jurisdictions:Object.freeze([...entry.jurisdictions])}),
+    ...(entry.hint === undefined ? {} : {hint:entry.hint})
   })});
 }
