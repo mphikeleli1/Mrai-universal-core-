@@ -261,3 +261,32 @@ test("AI reliability report fails closed when query snapshots contain different 
   const different={...first,job_id:"cohort-b"};
   assert.throws(()=>formatAiReliabilityReport([first],[different]),error=>error.code==="D1_ROW_INVALID");
 });
+
+
+test("AI reliability report splits first-attempt outcomes by model and prompt version", () => {
+  const base = {
+    status: "DONE",
+    created_at: "2026-12-29T10:00:00Z",
+    attempt_count: 1,
+    attempt_number: 1,
+    model_role: "primary",
+    model_id: "@cf/zai-org/glm-4.7-flash",
+    prompt_version: "v3",
+    reason_code: null,
+    attempted_at: "2026-12-29T10:00:01Z"
+  };
+  const rows = [
+    { ...base, job_id: "glm-v3-valid", outcome: "valid" },
+    { ...base, job_id: "glm-v3-invalid", outcome: "invalid" },
+    { ...base, job_id: "glm-v3-timeout", outcome: "timeout" },
+    { ...base, job_id: "glm-v1-timeout", prompt_version: "v1", outcome: "timeout" },
+    { ...base, job_id: "other-model-invalid", model_id: "@cf/other-model", outcome: "invalid" }
+  ];
+  const lines = formatAiReliabilityReport(rows, rows);
+  assert.ok(lines.includes("FIRST_ATTEMPT_MODEL_OUTCOME prompt_version=v1 model_id=@cf/zai-org/glm-4.7-flash outcome=timeout jobs=1"));
+  assert.ok(lines.includes("FIRST_ATTEMPT_MODEL_OUTCOME prompt_version=v3 model_id=@cf/zai-org/glm-4.7-flash outcome=invalid jobs=1"));
+  assert.ok(lines.includes("FIRST_ATTEMPT_MODEL_OUTCOME prompt_version=v3 model_id=@cf/zai-org/glm-4.7-flash outcome=timeout jobs=1"));
+  assert.ok(lines.includes("FIRST_ATTEMPT_MODEL_OUTCOME prompt_version=v3 model_id=@cf/zai-org/glm-4.7-flash outcome=valid jobs=1"));
+  assert.ok(lines.includes("FIRST_ATTEMPT_MODEL_OUTCOME prompt_version=v3 model_id=@cf/other-model outcome=invalid jobs=1"));
+  assert.equal(lines.filter(line => line.startsWith("FIRST_ATTEMPT_MODEL_OUTCOME ")).length, 5);
+});
