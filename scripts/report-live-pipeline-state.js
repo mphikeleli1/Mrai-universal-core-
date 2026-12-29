@@ -142,6 +142,21 @@ export function formatAiReliabilityReport(firstAttemptRows, attemptRows) {
     lines.push("PROMPT_MODEL_SPLIT prompt_version=" + split.promptVersion + " model_id=" + split.modelId +
       " first_valid=" + split.valid + " jobs=" + split.jobs);
   }
+  const outcomeSplits = new Map();
+  for (const job of jobs) {
+    if (job.outcome === "no_attempt") continue;
+    const key = job.promptVersion + "|" + job.modelId + "|" + job.outcome;
+    if (!outcomeSplits.has(key)) outcomeSplits.set(key, {
+      promptVersion: job.promptVersion, modelId: job.modelId, outcome: job.outcome, jobs: 0
+    });
+    outcomeSplits.get(key).jobs++;
+  }
+  for (const split of [...outcomeSplits.values()].sort((a,b) =>
+    (a.promptVersion + "|" + a.modelId + "|" + a.outcome).localeCompare(
+      b.promptVersion + "|" + b.modelId + "|" + b.outcome))) {
+    lines.push("FIRST_ATTEMPT_MODEL_OUTCOME prompt_version=" + split.promptVersion +
+      " model_id=" + split.modelId + " outcome=" + split.outcome + " jobs=" + split.jobs);
+  }
   const expectedByJob = new Map(jobs.map(job => [job.jobId, job.attemptCount]));
   const actualByJob = new Map();
   const seen = new Set();
