@@ -56,10 +56,31 @@ after(async()=>{
   rmSync(persistPath,{recursive:true,force:true});
 });
 
+function splitSqlStatements(source) {
+  const statements=[];
+  let current="",quoted=false;
+  for(let index=0;index<source.length;index++) {
+    const character=source[index];
+    if(character==="'") {
+      current+=character;
+      if(quoted && source[index+1]==="'") {
+        current+=source[++index];
+        continue;
+      }
+      quoted=!quoted;
+    } else if(character===";" && !quoted) {
+      if(current.trim()) statements.push(current.trim());
+      current="";
+    } else current+=character;
+  }
+  if(quoted) throw new Error("Unterminated SQL string in reviewed fixture");
+  if(current.trim()) statements.push(current.trim());
+  return statements;
+}
+
 async function applyReviewedFixtureSql(name) {
   const source=readFileSync(join(root,"sql/live-reviewed",name),"utf8").replace(/^--.*$/gm,"");
-  const statements=source.split(";").map(value=>value.trim()).filter(Boolean);
-  for(const statement of statements) await db.prepare(statement).run();
+  for(const statement of splitSqlStatements(source)) await db.prepare(statement).run();
 }
 
 async function makeFixture(responses) {
