@@ -158,7 +158,7 @@ test("structured provider failure without HTTP status preserves transport retry 
     assert.equal(result.reasonCode,"PROVIDER_ERROR_5006");
     assert.equal(result.statusCode,undefined);
     assert.equal(nextAttempt({outcome:"error",reason:result.reason,attemptIndex:0}).action,"retry");
-    assert.match(lines[0],new RegExp("^AI_RUN_FAILED model="+PRIMARY+" role=primary code=5006 status=none reason=TRANSPORT duration_ms=\d+ name=other$"));
+    assert.match(lines[0],new RegExp("^AI_RUN_FAILED model="+PRIMARY+" role=primary code=5006 status=none reason=TRANSPORT duration_ms=\\d+ name=other$"));
     assert.doesNotMatch(lines.join(" "),/private|prompt|content/);
   } finally { console.warn=original; }
 });
@@ -265,7 +265,7 @@ test("numeric provider codes outside behaviour mapping persist as safe reason co
   try {
     const result=await h.interpreter.interpret({prompt:"private prompt",modelRole:"primary",reservation:held});
     assert.equal(result.reasonCode,"PROVIDER_ERROR_5006");
-    assert.match(lines[0],new RegExp("^AI_RUN_FAILED model="+PRIMARY+" role=primary code=5006 status=none reason=TRANSPORT duration_ms=\d+ name=Error$"));
+    assert.match(lines[0],new RegExp("^AI_RUN_FAILED model="+PRIMARY+" role=primary code=5006 status=none reason=TRANSPORT duration_ms=\\d+ name=Error$"));
     assert.equal(JSON.stringify(result).includes("private user text"),false);
     assert.doesNotMatch(lines.join(" "),/private|prompt/);
   } finally { console.warn=original; }
@@ -281,7 +281,7 @@ test("malformed provider code formats map to UNKNOWN and fixed allowlisted log n
       const result=await h.interpreter.interpret({prompt:"sensitive prompt",modelRole:"primary",reservation:held});
       assert.equal(result.reasonCode,"PROVIDER_ERROR_UNKNOWN");
       assert.equal(result.reason,"TRANSPORT");
-      assert.match(lines[0],new RegExp("^AI_RUN_FAILED model="+PRIMARY+" role=primary code=none status=none reason=TRANSPORT duration_ms=\d+ name=TypeError$"));
+      assert.match(lines[0],new RegExp("^AI_RUN_FAILED model="+PRIMARY+" role=primary code=none status=none reason=TRANSPORT duration_ms=\\d+ name=TypeError$"));
       assert.doesNotMatch(lines.join(" "),/sensitive|body|prompt/);
     } finally { console.warn=original; }
   }
