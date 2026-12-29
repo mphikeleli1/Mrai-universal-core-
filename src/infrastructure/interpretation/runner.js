@@ -43,6 +43,17 @@ function parseRaw(raw, registry) {
 function safeFinishReason(value) {
   return value === "stop" ? "stop" : value === "length" ? "length" : "other";
 }
+function logModelDiagnostic(response, modelRole) {
+  const role = ["primary","primary_retry","fallback"].includes(modelRole) ? modelRole : "unknown";
+  const numeric = value => Number.isSafeInteger(value) && value >= 0 ? String(value) : "unknown";
+  const reasoningPresent = response?.reasoningPresent === "yes" ? "yes"
+    : response?.reasoningPresent === "no" ? "no" : "unknown";
+  console.info("AI_MODEL_DIAGNOSTIC role=" + role +
+    " prompt_tokens=" + numeric(response?.promptTokens) +
+    " total_tokens=" + numeric(response?.totalTokens) +
+    " reasoning_tokens=" + numeric(response?.reasoningTokens) +
+    " reasoning_present=" + reasoningPresent);
+}
 function lengthBucket(value) {
   return value === 0 ? "0" : value <= 100 ? "1-100" : value <= 400 ? "101-400" : "401+";
 }
@@ -198,6 +209,7 @@ export function createInterpretationRunner({
               prompt:makePrompt(measured.text),modelRole:role,maxOutputTokens:MIN_INTERPRETATION_OUTPUT_TOKENS,timeoutMs:20000,reservation
             }),20000);
           } catch { response={outcome:"error",reason:"TRANSPORT"}; }
+          logModelDiagnostic(response,role);
           let validation=null, attemptOutcome, reasonCode=null;
           if (response?.outcome==="ok") {
             validation=parseRaw(response.raw,capabilityRegistry);
