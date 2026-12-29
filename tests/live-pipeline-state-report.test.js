@@ -141,6 +141,7 @@ test("new live diagnostics are SELECT-only and limited to schema, ledger and sta
   assert.match(LIVE_UNHANDLED_DONE_QUERY,/j.status = 'DONE'/);
   assert.match(LIVE_UNHANDLED_DONE_COUNT_QUERY,/COUNT\(\*\)/);
   assert.match(LIVE_UNHANDLED_DONE_QUERY,/LIMIT 10/);
+  assert.match(LIVE_UNHANDLED_DONE_QUERY,/h\\.task_id/);
 });
 
 test("schema and migration formatters allow only expected object names and safe ledger labels", () => {
@@ -157,11 +158,11 @@ test("handling counts and unhandled rows expose counts and opaque identifiers on
   const privateJob="raw-job-id";
   const privateMessage="PRIVATE WHATSAPP BODY";
   const line=formatUnhandledDoneRow({interpretation_id:privateInterpretation,job_id:privateJob,status:"DONE",
-    created_at:"2026-12-29T18:14:43.000Z",handling_status:"NONE",outbox_status:"NONE",message_text:privateMessage});
-  assert.match(line,/^UNHANDLED_DONE interpretation=[a-f0-9]{16} job_id=[a-f0-9]{16} job=DONE handling=NONE outbox=NONE created_at=/);
+    created_at:"2026-12-29T18:14:43.000Z",handling_status:"coming_soon",task_status:"NONE",outbox_status:"NONE",message_text:privateMessage});
+  assert.match(line,/^UNHANDLED_DONE interpretation=[a-f0-9]{16} job_id=[a-f0-9]{16} job=DONE handling=coming_soon task=NONE outbox=NONE created_at=/);
   assert.equal(line.includes(privateInterpretation),false);
   assert.equal(line.includes(privateJob),false);
   assert.equal(line.includes(privateMessage),false);
   assert.throws(()=>formatUnhandledDoneRow({interpretation_id:"i",job_id:"j",status:"RUNNING",
-    created_at:"2026-12-29T18:14:43.000Z",handling_status:"NONE",outbox_status:"NONE"}),/Invalid unhandled interpretation diagnostic row/);
+    created_at:"2026-12-29T18:14:43.000Z",handling_status:"NONE",task_status:"NONE",outbox_status:"NONE"}),/Invalid unhandled interpretation diagnostic row/);
 });
