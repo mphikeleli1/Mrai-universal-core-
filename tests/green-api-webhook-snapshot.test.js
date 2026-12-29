@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { formatSafeSnapshot, runReadOnlyWebhookSnapshot } from "../scripts/report-green-api-webhook-snapshot.js";
+import { spawnSync } from "node:child_process";
+import { formatSafeSnapshot, readConfig, runReadOnlyWebhookSnapshot } from "../scripts/report-green-api-webhook-snapshot.js";
 
 const env = {
   CLOUDFLARE_ACCOUNT_ID: "a".repeat(32),
@@ -111,4 +112,53 @@ test("network failures are labelled without inventing an HTTP status", async () 
     runReadOnlyWebhookSnapshot({ env, fetchImpl: async () => { throw new Error("PRIVATE"); } }),
     error => error.stage === "whatsapp_settings" && error.httpStatus === null
   );
+});
+
+
+test("snapshot accepts the shared Green API universal host", () => {
+  for (const baseUrl of ["https://api.greenapi.com", "https://7103.api.greenapi.com"]) {
+    const config = readConfig({ ...env, GREEN_API_BASE_URL: baseUrl });
+    assert.equal(config.apiBase, new URL(baseUrl).origin);
+  }
+});
+
+test("snapshot reports only the rejected setting name for invalid stored URL values", () => {
+  for (const baseUrl of [
+    " https://api.greenapi.com",
+    "https://api.greenapi.com.evil.example"
+  ]) {
+    assert.throws(
+      () => readConfig({ ...env, GREEN_API_BASE_URL: baseUrl }),
+      error => error.setting === "GREEN_API_BASE_URL" &&
+        !error.message.includes(baseUrl)
+    );
+  }
+});
+
+test("snapshot identifies other invalid stored configuration by setting name only", () => {
+  assert.throws(
+    () => readConfig({ ...env, GREEN_API_API_TOKEN: "short" }),
+    error => error.setting === "GREEN_API_API_TOKEN" &&
+      !error.message.includes("short")
+  );
+});
+
+test("configuration failure output names the rejected setting without printing its value", () => {
+  const script = new URL("../scripts/report-green-api-webhook-snapshot.js", import.meta.url);
+  const rejectedValue = "https://api.greenapi.com.evil.example";
+  const result = spawnSync(process.execPath, [script.pathname], {
+    encoding: "utf8",
+    env: {
+      PATH: process.env.PATH,
+      CLOUDFLARE_ACCOUNT_ID: env.CLOUDFLARE_ACCOUNT_ID,
+      CLOUDFLARE_API_TOKEN: env.CLOUDFLARE_API_TOKEN,
+      GREEN_API_INSTANCE_ID: env.GREEN_API_INSTANCE_ID,
+      GREEN_API_API_TOKEN: env.GREEN_API_API_TOKEN,
+      GREEN_API_BASE_URL: rejectedValue
+    }
+  });
+  assert.equal(result.status, 1);
+  assert.equal(result.stdout, "FAIL stage=configuration setting=GREEN_API_BASE_URL\n");
+  assert.ok(!result.stdout.includes(rejectedValue));
+  assert.ok(!result.stderr.includes(rejectedValue));
 });
