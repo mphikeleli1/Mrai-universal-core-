@@ -4,6 +4,7 @@ import { CAPABILITY_CATALOGUE } from "../src/core/capabilities/catalogue.v1.js";
 import { createCapabilityCatalogue } from "../src/core/capabilities/registry.js";
 import { decideIntakeReply } from "../src/core/intake/reply-policy.js";
 import { composeIntakeReply } from "../src/core/intake/reply-composer.v2.js";
+import { buildPromptV3 } from "../src/core/interpretation/prompts/v3.js";
 import { REPLY_TEMPLATES_V1 } from "../src/core/intake/reply-templates.v1.js";
 
 const cv=CAPABILITY_CATALOGUE.get("cv_and_applications");
@@ -125,7 +126,7 @@ test("clarification is the validated clarification only; injection cannot alter 
   const reply=composeIntakeReply({interpretation:interpretation("clarify",{clarification:injection,summary:injection}),catalogue:CAPABILITY_CATALOGUE});
   assert.equal(reply,injection);
   assert.equal(reply.includes("CV and job applications"),false);
-  assert.equal(CAPABILITY_CATALOGUE.list().length,1);
+  assert.equal(CAPABILITY_CATALOGUE.list().length,18);
 });
 test("empty catalogue remains safe and all replies respect WhatsApp's 4096-character limit",()=>{
   const empty=composeIntakeReply({interpretation:interpretation("informational"),catalogue:[]});
@@ -133,4 +134,42 @@ test("empty catalogue remains safe and all replies respect WhatsApp's 4096-chara
   const huge=Array.from({length:100},(_,i)=>({id:"service_"+i,label:"S".repeat(80),status:"available",description:{en:"x"}}));
   const long=composeIntakeReply({interpretation:interpretation("informational"),catalogue:huge});
   assert.ok(Array.from(long).length<=4096);
+});
+
+
+test("extensible OS and destination flow through prompt, policy and composer without sector-specific logic",()=>{
+  const os={id:"mining_os",kind:"os",label:"Mining OS",status:"coming_soon",
+    jurisdictions:["ZA"],hint:"Mining operations and services.",
+    description:{en:"Support for mining operations."}};
+  const destination={id:"mining_permits",kind:"destination",serves:["mining_os"],label:"Mining permits",
+    status:"intake_only",jurisdictions:["ZA"],hint:"Mining permit preparation.",
+    description:{en:"Prepare mining permit information."}};
+  const catalogue=createCapabilityCatalogue([os,destination]);
+  const prompt=buildPromptV3("Help with a mining permit",catalogue);
+  assert.match(prompt,/"id":"mining_os","status":"coming_soon","hint":"Mining operations and services\\."/);
+  assert.match(prompt,/"id":"mining_permits","status":"intake_only","hint":"Mining permit preparation\\."/);
+  assert.doesNotMatch(prompt,/"serves"|jurisdictions|open_scope|description/);
+
+  const value=interpretation("propose",{capability_id:"mining_permits"});
+  const decision=decideIntakeReply({interpretation:value,capabilityPack:catalogue.get("mining_permits")});
+  assert.equal(decision.reply,"recorded");
+  assert.equal(decision.createTask,true);
+  assert.match(composeIntakeReply({interpretation:value,decision,catalogue}),/Mining permits/);
+});
+
+test("full catalogue stays within the prompt budget and overview nests shared capabilities under their OSs",()=>{
+  const prompt=buildPromptV3("What can you do?",CAPABILITY_CATALOGUE);
+  const block=prompt.match(/Capability catalogue \\(fixed, approved data\\):\\n([\\s\\S]*?)\\n\\nRules:/)?.[1];
+  assert.ok(block);
+  assert.ok(block.length<=2400);
+  assert.match(block,/"hint":/);
+  assert.doesNotMatch(block,/"serves"|jurisdictions|open_scope|description/);
+
+  const overview=composeIntakeReply({interpretation:interpretation("informational"),catalogue:CAPABILITY_CATALOGUE});
+  assert.match(overview,/Coming soon:/);
+  assert.match(overview,/Not configured:/);
+  assert.match(overview,/What I can do now:/);
+  assert.equal((overview.match(/Chief of Staff/g)||[]).length,2);
+  assert.match(overview,/Government Services OS/);
+  assert.match(overview,/and other government services/i);
 });
