@@ -158,7 +158,7 @@ test("invalid output diagnostics expose only allowlisted reasons and structural 
   assert.equal(invalid.length,2);
   assert.match(invalid[0],/^AI_OUTPUT_INVALID class=fenced reason=SCHEMA_INVALID sub=non_json_inside finish=stop requested_max=2000 completion_tokens=unknown len_bucket=\d+-\d+\+?$/);
   assert.match(invalid[1],/^AI_OUTPUT_INVALID class=enum_invalid reason=UNKNOWN_CAPABILITY finish=stop requested_max=2000 completion_tokens=unknown len_bucket=\d+-\d+\+?$/);
-  const allowed=/^AI_OUTPUT_INVALID class=(empty|finish_length|fenced|not_json|key_mismatch|enum_invalid|length_exceeded|other) reason=(SCHEMA_INVALID|UNKNOWN_CAPABILITY|PROPOSE_WITHOUT_CAPABILITY|CAPABILITY_NOT_ALLOWED|CLARIFY_WITHOUT_QUESTION)(?: sub=(unclosed|text_outside|multiple_fences|non_json_inside|empty_inside|empty|no_brace|parse_error|text_before_json|text_after_json|multiple_objects|not_object|reasoning_only|other_unknown))? finish=(stop|length|other) requested_max=(2000|other) completion_tokens=(unknown|0|1-400|401-1999|2000\+) len_bucket=(0|1-100|101-400|401\+)$/;
+  const allowed=/^AI_OUTPUT_INVALID class=(empty|finish_length|fenced|not_json|key_mismatch|enum_invalid|length_exceeded|other) reason=(SCHEMA_INVALID|UNKNOWN_CAPABILITY|PROPOSE_WITHOUT_CAPABILITY|CAPABILITY_NOT_ALLOWED|CLARIFY_WITHOUT_QUESTION)(?: detail=(V_OBJECT|V_KEYS|V_VERSION|V_KIND|V_LANGUAGE|V_SUMMARY|V_CAPABILITY_TYPE|V_CLARIFICATION|V_CONFIDENCE|V_FLAGS))?(?: sub=(unclosed|text_outside|multiple_fences|non_json_inside|empty_inside|empty|no_brace|parse_error|text_before_json|text_after_json|multiple_objects|not_object|reasoning_only|other_unknown))? finish=(stop|length|other) requested_max=(2000|other) completion_tokens=(unknown|0|1-400|401-1999|2000\+) len_bucket=(0|1-100|101-400|401\+)$/;
   assert.ok(invalid.every(line=>allowed.test(line)),"every emitted field must be allowlisted");
   assert.doesNotMatch(lines.join("\n"),/PRIVATE_PROMPT_SENTINEL|PRIVATE_MODEL_OUTPUT_SENTINEL/);
 });
@@ -248,10 +248,11 @@ test("schema validation diagnostics identify each fixed validation check without
 
 test("clean JSON, fenced prose and unclosed fences retain bounded structural diagnostics", async () => {
   const valid={v:1,kind:"unsupported",language:"en",summary:"Safe result",capability_id:null,clarification:null,confidence:"high",flags:[]};
+  const tick=String.fromCharCode(96).repeat(3);
   const cases=[
-    ["V_VERSION", JSON.stringify({...valid,v:2}), "detail=V_VERSION"],
-    ["fenced prose", "intro\\n\\x60\\x60\\x60json\\nnot-json\\n\\x60\\x60\\x60\\noutro", "sub=text_outside"],
-    ["unclosed fence", "\\x60\\x60\\x60json\\nnot-json", "sub=unclosed"]
+    ["clean JSON", JSON.stringify({...valid,v:2}), "detail=V_VERSION"],
+    ["fenced prose", "intro\n"+tick+"json\nnot-json\n"+tick+"\noutro", "sub=text_outside"],
+    ["unclosed fence", tick+"json\nnot-json", "sub=unclosed"]
   ];
   for (const [name,raw,expected] of cases) {
     const lines=[];
@@ -267,7 +268,7 @@ test("clean JSON, fenced prose and unclosed fences retain bounded structural dia
     const line=lines.find(value=>value.startsWith("AI_OUTPUT_INVALID"));
     assert.ok(line, name+" must be diagnosed");
     assert.ok(line.includes(expected), line);
-    assert.doesNotMatch(lines.join("\\n"),/PRIVATE_PROMPT_SENTINEL|PRIVATE_MODEL_OUTPUT_SENTINEL/);
+    assert.doesNotMatch(lines.join("\n"),/PRIVATE_PROMPT_SENTINEL|PRIVATE_MODEL_OUTPUT_SENTINEL/);
   }
 });
 
