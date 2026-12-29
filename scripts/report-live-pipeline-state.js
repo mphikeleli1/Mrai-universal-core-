@@ -89,7 +89,7 @@ function validateAiJobRow(row) {
     }
     return { jobId: row.job_id, status: row.status, attemptCount: Number(row.attempt_count), outcome: "no_attempt" };
   }
-  if (Number(row.attempt_number) !== 1 || typeof row.model_role !== "string" ||
+  if (Number(row.attempt_number) !== 1 || Number(row.attempt_count) < 1 || typeof row.model_role !== "string" ||
       !SAFE_AI_TOKEN.test(row.model_role) || typeof row.model_id !== "string" ||
       !SAFE_AI_MODEL.test(row.model_id) || typeof row.prompt_version !== "string" ||
       !SAFE_AI_TOKEN.test(row.prompt_version) || !AI_ATTEMPT_OUTCOMES.has(row.outcome) ||
@@ -107,7 +107,7 @@ export function formatAiReliabilityReport(firstAttemptRows, attemptRows) {
       !Array.isArray(attemptRows) || attemptRows.length > 80) {
     const error = new Error("Invalid AI reliability report shape"); error.code = "D1_ROW_INVALID"; throw error;
   }
-  const jobs = firstAttemptRows.map(validateAiJobRow);
+  const jobs = firstAttemptRows.map(validateAiJobRow);\n  const jobIds = new Set();\n  for (const job of jobs) {\n    if (jobIds.has(job.jobId)) { const error = new Error("Duplicate AI first-attempt job row"); error.code = "D1_ROW_INVALID"; throw error; }\n    jobIds.add(job.jobId);\n  }
   const outcomes = new Map();
   for (const job of jobs) outcomes.set(job.outcome, (outcomes.get(job.outcome) || 0) + 1);
   const lines = ["FIRST_ATTEMPT_VALID valid=" + (outcomes.get("valid") || 0) + " jobs=" + jobs.length];
@@ -141,7 +141,7 @@ export function formatAiReliabilityReport(firstAttemptRows, attemptRows) {
   for (const row of attemptRows) {
     if (!row || typeof row.job_id !== "string" || !row.job_id ||
         !Number.isSafeInteger(Number(row.attempt_number)) || Number(row.attempt_number) < 1 ||
-        Number(row.attempt_number) > 3 || typeof row.model_role !== "string" || !SAFE_AI_TOKEN.test(row.model_role) ||
+        Number(row.attempt_number) > 80 || typeof row.model_role !== "string" || !SAFE_AI_TOKEN.test(row.model_role) ||
         typeof row.model_id !== "string" || !SAFE_AI_MODEL.test(row.model_id) ||
         typeof row.prompt_version !== "string" || !SAFE_AI_TOKEN.test(row.prompt_version) ||
         !AI_ATTEMPT_OUTCOMES.has(row.outcome) ||
