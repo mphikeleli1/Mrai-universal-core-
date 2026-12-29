@@ -153,16 +153,17 @@ export function createCloudflareAiInterpreter({
       const finishReason = result?.choices?.[0]?.finish_reason === "stop" ? "stop"
         : result?.choices?.[0]?.finish_reason === "length" ? "length" : "other";
       const safeCount = value => Number.isSafeInteger(value) && value >= 0 ? value : null;
-      const promptTokens = safeCount(result?.usage?.prompt_tokens);
-      const completionTokens = safeCount(result?.usage?.completion_tokens);
-      const totalTokens = safeCount(result?.usage?.total_tokens);
-      const reasoningTokens = safeCount(result?.usage?.reasoning_tokens ??
-        result?.usage?.completion_tokens_details?.reasoning_tokens);
+      const usage = result?.usage ?? result?.result?.usage;
+      const promptTokens = safeCount(usage?.prompt_tokens);
+      const completionTokens = safeCount(usage?.completion_tokens);
+      const totalTokens = safeCount(usage?.total_tokens);
+      const reasoningTokens = safeCount(usage?.reasoning_tokens ??
+        usage?.completion_tokens_details?.reasoning_tokens);
       const message = result?.choices?.[0]?.message ?? result?.result?.choices?.[0]?.message;
-      const reasoningPresent = message && (
-        Object.hasOwn(message, "reasoning") || Object.hasOwn(message, "reasoning_content") ||
-        Object.hasOwn(message, "reasoning_details")
-      ) ? "yes" : "no";
+      const reasoningPresent = message && typeof message === "object"
+        ? (Object.hasOwn(message, "reasoning") || Object.hasOwn(message, "reasoning_content") ||
+          Object.hasOwn(message, "reasoning_details") ? "yes" : "no")
+        : "unknown";
       const diagnostics = {
         requestedMaxOutputTokens: maxOutputTokens,
         reasoningPresent,
