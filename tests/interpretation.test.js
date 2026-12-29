@@ -478,6 +478,19 @@ test("catch-all schema failure logs a structural subclass and never model conten
   } finally { console.warn=original; }
 });
 
+test("non-object JSON retains the existing other/not_object diagnostic label", async () => {
+  const original=console.warn, lines=[]; console.warn=value=>lines.push(String(value));
+  try {
+    const h=harness({responses:[
+      {outcome:"ok",raw:encoded([]),requestedMaxOutputTokens:MIN_INTERPRETATION_OUTPUT_TOKENS},
+      {outcome:"ok",raw:encoded(valid)}
+    ]});
+    assert.equal((await h.runner.runOne()).status,"done");
+    assert.equal(lines.length,1);
+    assert.match(lines[0],/^AI_OUTPUT_INVALID class=other reason=SCHEMA_INVALID detail=V_OBJECT sub=not_object finish=other requested_max=2000 completion_tokens=unknown len_bucket=1-100$/);
+  } finally { console.warn=original; }
+});
+
 test("wrapped and multiple JSON objects are classified without logging their contents", async () => {
   const original=console.warn, lines=[]; console.warn=value=>lines.push(String(value));
   try {
