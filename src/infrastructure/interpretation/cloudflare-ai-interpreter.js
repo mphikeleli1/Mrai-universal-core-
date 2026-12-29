@@ -79,10 +79,10 @@ function responseText(result) {
   if (value && typeof value === "object") {
     const nestedChoice = value?.choices?.[0]?.message?.content;
     if (typeof nestedChoice === "string") return nestedChoice;
-    return JSON.stringify(value);
-  }
-  if (result && typeof result === "object" && !Object.hasOwn(result, "success")) {
-    return JSON.stringify(result);
+    if (Array.isArray(nestedChoice)) {
+      const textParts = nestedChoice.filter(part => part && part.type === "text" && typeof part.text === "string");
+      if (textParts.length) return textParts.map(part => part.text).join("");
+    }
   }
   return "";
 }
