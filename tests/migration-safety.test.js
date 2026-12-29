@@ -36,7 +36,10 @@ test("new Core keeps the immutable foundation and includes usage metering plus r
   assert.match(intakeSql,/CREATE TABLE intake_abort/);
   assert.match(intakeSql,/CREATE UNIQUE INDEX idx_one_open_clarifying_task_per_owner/);
   assert.match(intakeSql,/ON core_tasks\(owner_user_id\) WHERE lifecycle_status=\x27CLARIFYING\x27/);
-  assert.match(diagnosticsSql,/CREATE TABLE interpretation_runner_daily/);
+  assert.match(diagnosticsSql,/CREATE TABLE IF NOT EXISTS interpretation_runner_daily/);
+  assert.match(diagnosticsSql,/CREATE INDEX IF NOT EXISTS idx_interpretation_runner_daily_day/);
+  assert.doesNotMatch(diagnosticsSql,/CREATE TABLE interpretation_runner_daily\s*\(/);
+  assert.doesNotMatch(diagnosticsSql,/CREATE INDEX idx_interpretation_runner_daily_day\s/);
   assert.doesNotMatch(diagnosticsSql,/\b(user_id|owner_user_id|phone_number|message_body|job_id)\b/i);
   assert.match(replyKindsSql,/ALTER TABLE interpretation_handling RENAME TO interpretation_handling_v1/);
   assert.match(replyKindsSql,/INSERT INTO interpretation_handling[\s\S]*FROM interpretation_handling_v1/);
