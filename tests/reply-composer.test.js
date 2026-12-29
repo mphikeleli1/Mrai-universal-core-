@@ -17,13 +17,16 @@ test("greeting and mrAI overview list catalogue labels and honest statuses",()=>
 test("known informational capability returns its approved description",()=>{
   assert.equal(composeIntakeReply({interpretation:interpretation("informational",{capability_id:cv.id}),catalogue:CAPABILITY_CATALOGUE}),cv.description.en);
 });
-test("CV request reply uses approved intake-only wording and creates only the existing intake task",()=>{
+test("CV proposal confirms only that the request was recorded; informational keeps the catalogue description",()=>{
   const value=interpretation("propose",{capability_id:cv.id});
   const decision=decideIntakeReply({interpretation:value,capabilityPack:cv});
   assert.equal(decision.createTask,true);
   assert.equal(decision.initialState,"RECEIVED");
-  assert.equal(composeIntakeReply({interpretation:value,catalogue:CAPABILITY_CATALOGUE}),
-    "I can start a CV request and ask you for the details. Building the CV is coming soon.");
+  const reply=composeIntakeReply({interpretation:value,decision,catalogue:CAPABILITY_CATALOGUE});
+  assert.match(reply,/I've recorded your request for CV and job applications/);
+  assert.match(reply,/Building it is coming soon/);
+  assert.doesNotMatch(reply,/ask you/i);
+  assert.equal(composeIntakeReply({interpretation:interpretation("informational",{capability_id:cv.id}),catalogue:CAPABILITY_CATALOGUE}),cv.description.en);
 });
 test("coming-soon capabilities never create tasks or promises",()=>{
   const soon=createCapabilityCatalogue([{id:"future_service",label:"Future service",status:"coming_soon",description:{en:"This is not yet available."}}]);
@@ -59,6 +62,50 @@ test("unconfigured capabilities are never presented as usable and never create t
   }
   const overview=composeIntakeReply({interpretation:interpretation("informational"),catalogue:unconfigured});
   assert.match(overview,/Passport renewal — not configured/);
+});
+test("every intake decision across every catalogue status has a truthful composed reply",()=>{
+  const statuses=["available","intake_only","coming_soon","unconfigured"];
+  const kinds=["propose","clarify","informational","unsupported","refuse"];
+  for (const status of statuses) {
+    const catalogue=createCapabilityCatalogue([{id:"matrix_service",label:"Matrix service",status,
+      description:{en:"I can start Matrix service and ask you for the details."}}]);
+    const entry=catalogue.get("matrix_service");
+    for (const kind of kinds) {
+      const value=interpretation(kind,{capability_id:["propose","clarify","informational"].includes(kind)?entry.id:null,
+        clarification:kind==="clarify"?"Which detail?":null});
+      const decision=decideIntakeReply({interpretation:value,capabilityPack:entry});
+      const reply=composeIntakeReply({interpretation:value,decision,catalogue});
+      if (kind==="propose" && ["available","intake_only"].includes(status)) {
+        assert.equal(decision.reply,"recorded");
+        assert.equal(decision.createTask,true);
+        assert.match(reply,/I've recorded your request/);
+        assert.doesNotMatch(reply,/ask you/i);
+      } else if (kind==="propose" && status==="coming_soon") {
+        assert.equal(decision.reply,"coming_soon");
+        assert.equal(decision.createTask,false);
+        assert.match(reply,/coming soon/i);
+      } else if (kind==="propose" && status==="unconfigured") {
+        assert.equal(decision.reply,"unconfigured");
+        assert.equal(decision.createTask,false);
+        assert.match(reply,/not configured/i);
+        assert.doesNotMatch(reply,/usable|available|connected|ready/i);
+      }
+      if (kind==="informational" && status!=="unconfigured") {
+        assert.equal(decision.reply,"informational");
+        assert.equal(reply,entry.description.en);
+      }
+      if (kind==="informational" && status==="unconfigured") {
+        assert.match(reply,/not configured/i);
+        assert.doesNotMatch(reply,/ask you|usable|available|connected|ready/i);
+      }
+      if (kind==="clarify" && ["coming_soon","unconfigured"].includes(status)) {
+        assert.equal(decision.createTask,false);
+        assert.match(reply,status==="coming_soon"?/coming soon/i:/not configured/i);
+      }
+      if (kind==="unsupported") assert.match(reply,/can't help with that request yet/i);
+      if (kind==="refuse") assert.match(reply,/can't assist with that request/i);
+    }
+  }
 });
 test("unsupported replies include the same catalogue overview; refusal remains unchanged",()=>{
   const unsupported=composeIntakeReply({interpretation:interpretation("unsupported"),catalogue:CAPABILITY_CATALOGUE});
