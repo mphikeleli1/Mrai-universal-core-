@@ -39,7 +39,7 @@ function overview(entries) {
     const capabilities = group.filter(entry => entry.kind === "capability");
     const topLevel = group.filter(entry => entry.kind !== "os" && entry.kind !== "capability");
     for (const os of operatingSystems) {
-      lines.push("• " + os.label);
+      lines.push("• " + os.label + (os.open_scope && os.hint ? " — " + os.hint : ""));
       for (const capability of capabilities.filter(item => item.serves?.includes(os.id))) {
         lines.push("  ◦ " + capability.label + " — " + (STATUS_LABELS[capability.status] || "status unavailable"));
       }
