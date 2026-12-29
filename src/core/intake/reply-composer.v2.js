@@ -28,7 +28,7 @@ function overview(entries) {
     "• " + entry.label + " — " + (STATUS_LABELS[entry.status] || "status unavailable"));
   return fit(REPLY_TEMPLATES_V2.informational_intro + "\n" + lines.join("\n"));
 }
-export function composeIntakeReply({interpretation,catalogue=[]}={}) {
+export function composeIntakeReply({interpretation,catalogue=[],decision=null}={}) {
   if (!interpretation || !["propose","clarify","informational","unsupported","refuse"].includes(interpretation.kind)) {
     throw new TypeError("Validated interpretation required");
   }
@@ -37,7 +37,14 @@ export function composeIntakeReply({interpretation,catalogue=[]}={}) {
   const entry = id === null || id === undefined ? null :
     entries.find(item => (item.id || item.capability_id) === id) || null;
   let reply;
-  if (entry?.status === "unconfigured" && ["propose","clarify","informational"].includes(interpretation.kind)) {
+  if (decision?.reply === "recorded" && decision.createTask === true && entry) {
+    reply = "I've recorded your request for " + entry.label + "." +
+      (entry.status === "intake_only" ? " Building it is coming soon." : "");
+  } else if (decision?.reply === "coming_soon") {
+    reply = REPLY_TEMPLATES_V2.coming_soon.replace("{{capability_label}}",entry?.label || "This capability");
+  } else if (decision?.reply === "unconfigured") {
+    reply = (entry?.label || "This capability") + " is not configured yet, so I cannot currently use or start it.";
+  } else if (entry?.status === "unconfigured" && ["propose","clarify","informational"].includes(interpretation.kind)) {
     reply = entry.label + " is not configured yet, so I cannot currently use or start it.";
   } else if (interpretation.kind === "refuse") reply = REPLY_TEMPLATES_V2.refuse;
   else if (entry?.status === "coming_soon" && ["propose","clarify"].includes(interpretation.kind)) {
