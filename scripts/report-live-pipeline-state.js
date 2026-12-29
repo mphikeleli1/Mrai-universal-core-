@@ -1,4 +1,5 @@
-import { pathToFileURL } from "node:url";\nimport { createHash } from "node:crypto";
+import { pathToFileURL } from "node:url";
+import { createHash } from "node:crypto";
 const ACCOUNT_API = "https://api.cloudflare.com/client/v4";
 const WORKER_NAME = "mrai-live-test";
 const DATABASE_NAME = "mrai-live-test-db";

@@ -6,7 +6,9 @@ import {
   inspectAiConfiguration,
   resolveWorkersDevEnabled,
   safeD1FailureCategory,
-  safeD1ProviderCode,\n  LIVE_PIPELINE_RECENT_JOBS_QUERY,\n  formatRecentJobRow
+  safeD1ProviderCode,
+  LIVE_PIPELINE_RECENT_JOBS_QUERY,
+  formatRecentJobRow
 } from "../scripts/report-live-pipeline-state.js";
 
 test("live flag report excludes PUBLIC_ENDPOINT because workers_dev reports it", () => {
