@@ -27,7 +27,7 @@ export function validateInterpretation(value, { registry = CAPABILITY_CATALOGUE 
   if (value.kind === "clarify") {
     if (typeof value.clarification !== "string" || value.clarification.trim() !== value.clarification ||
         Array.from(value.clarification).length < OUTPUT_LIMITS.clarificationMin || Array.from(value.clarification).length > OUTPUT_LIMITS.clarificationMax ||
-        CONTROL.test(value.clarification) || /[\r\n]/u.test(value.clarification)) return fail("CLARIFY_WITHOUT_QUESTION");
+        CONTROL.test(value.clarification) || /[\r\n]/u.test(value.clarification)) return fail("CLARIFY_WITHOUT_QUESTION", "V_CLARIFICATION");
   } else if (value.clarification !== null) return fail("SCHEMA_INVALID", "V_CLARIFICATION");
   if (!Array.isArray(value.flags) || value.flags.length > OUTPUT_LIMITS.flags ||
       value.flags.some(flag => !FLAGS.has(flag)) || new Set(value.flags).size !== value.flags.length) return fail("SCHEMA_INVALID", "V_FLAGS");
