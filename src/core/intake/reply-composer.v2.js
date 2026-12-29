@@ -4,7 +4,8 @@ const MAX_WHATSAPP_LENGTH = 4096;
 const STATUS_LABELS = Object.freeze({
   available:"available",
   intake_only:"intake only",
-  coming_soon:"coming soon"
+  coming_soon:"coming soon",
+  unconfigured:"not configured"
 });
 function entriesOf(catalogue) {
   if (Array.isArray(catalogue)) return catalogue;
@@ -36,7 +37,9 @@ export function composeIntakeReply({interpretation,catalogue=[]}={}) {
   const entry = id === null || id === undefined ? null :
     entries.find(item => (item.id || item.capability_id) === id) || null;
   let reply;
-  if (interpretation.kind === "refuse") reply = REPLY_TEMPLATES_V2.refuse;
+  if (entry?.status === "unconfigured" && ["propose","clarify","informational"].includes(interpretation.kind)) {
+    reply = entry.label + " is not configured yet, so I cannot currently use or start it.";
+  } else if (interpretation.kind === "refuse") reply = REPLY_TEMPLATES_V2.refuse;
   else if (entry?.status === "coming_soon" && ["propose","clarify"].includes(interpretation.kind)) {
     reply = REPLY_TEMPLATES_V2.coming_soon.replace("{{capability_label}}",entry.label);
   } else if (interpretation.kind === "clarify") reply = interpretation.clarification || REPLY_TEMPLATES_V2.unsupported;
