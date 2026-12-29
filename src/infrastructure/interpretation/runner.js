@@ -119,6 +119,19 @@ function logInvalidOutput(raw, finishReason, failureClass, completionTokens, req
     " completion_tokens=" + completionTokensBucket(completionTokens) +
     " len_bucket=" + lengthBucket(text.length));
 }
+const INVALID_CLASSES = new Set(["empty","finish_length","fenced","not_json","key_mismatch","enum_invalid","length_exceeded","other"]);
+const INVALID_DETAILS = new Set(["V_OBJECT","V_KEYS","V_VERSION","V_KIND","V_LANGUAGE","V_SUMMARY","V_CAPABILITY_TYPE","V_CLARIFICATION","V_CONFIDENCE","V_FLAGS"]);
+const INVALID_SUBS = new Set(["unclosed","text_outside","multiple_fences","non_json_inside","empty_inside","empty","no_brace","parse_error","text_before_json","text_after_json","multiple_objects","not_object","reasoning_only","other_unknown"]);
+function invalidOutputDiagnostics(failureClass, failureSubClass=null, diagnosticDetail=null, finishReason="other") {
+  const classification = safeFinishReason(finishReason) === "length" ? "finish_length" : failureClass;
+  const invalidClass = INVALID_CLASSES.has(classification) ? classification : "other";
+  const invalidDetail = INVALID_DETAILS.has(diagnosticDetail) ? diagnosticDetail : null;
+  const subAllowed = invalidClass === "fenced"
+    ? new Set(["unclosed","text_outside","multiple_fences","non_json_inside","empty_inside"])
+    : invalidClass === "other" ? INVALID_SUBS : new Set();
+  const invalidSub = subAllowed.has(failureSubClass) ? failureSubClass : null;
+  return { invalidClass, invalidDetail, invalidSub };
+}
 function timeoutCall(promise, ms) {
   return new Promise(resolve=>{
     const timer=setTimeout(()=>resolve({outcome:"error",reason:"TIMEOUT"}),ms);
@@ -243,13 +256,16 @@ export function createInterpretationRunner({
         for (let index=0;index<ATTEMPT_SEQUENCE.length;index++) {
           const role=ATTEMPT_SEQUENCE[index];
           let response;
+          let durationMs=null;
+          const attemptStartedAt=Date.now();
           try {
             response=await timeoutCall(interpreterPort.interpret({
               prompt:makePrompt(measured.text),modelRole:role,maxOutputTokens:MIN_INTERPRETATION_OUTPUT_TOKENS,timeoutMs:20000,reservation
             }),20000);
           } catch { response={outcome:"error",reason:"TRANSPORT"}; }
+          durationMs=Math.min(600000,Math.max(0,Math.trunc(Date.now()-attemptStartedAt)));
           logModelDiagnostic(response,role);
-          let validation=null, attemptOutcome, reasonCode=null;
+          let validation=null, attemptOutcome, reasonCode=null, invalidDiagnostics=null;
           if (response?.outcome==="ok") {
             validation=parseRaw(response.raw,capabilityRegistry);
             if (validation.valid) {
@@ -259,6 +275,7 @@ export function createInterpretationRunner({
                 " completion_tokens=" + completionTokensBucket(response.completionTokens));
             } else {
               attemptOutcome="invalid"; reasonCode=validation.reason;
+              invalidDiagnostics=invalidOutputDiagnostics(validation.failureClass,validation.failureSubClass,validation.detail,response.finishReason);
               logInvalidOutput(response.raw,response.finishReason,validation.failureClass,response.completionTokens,response.requestedMaxOutputTokens,validation.failureSubClass,validation.diagnosticReason,validation.detail);
             }
           } else {
@@ -267,8 +284,13 @@ export function createInterpretationRunner({
               const safeRole = ["primary","primary_retry","fallback"].includes(role) ? role : "unknown";
               console.warn("AI_ATTEMPT_FAILED role=" + safeRole + " reason=" + reason);
             }
-            if (reason === "EMPTY") logInvalidOutput("",response?.finishReason,"empty",response?.completionTokens,response?.requestedMaxOutputTokens);
-            else if (response?.finishReason === "length") logInvalidOutput("",response.finishReason,"other",response?.completionTokens,response?.requestedMaxOutputTokens);
+            if (reason === "EMPTY") {
+              invalidDiagnostics=invalidOutputDiagnostics("empty",null,null,response?.finishReason);
+              logInvalidOutput("",response?.finishReason,"empty",response?.completionTokens,response?.requestedMaxOutputTokens);
+            } else if (response?.finishReason === "length") {
+              invalidDiagnostics=invalidOutputDiagnostics("other",null,null,response.finishReason);
+              logInvalidOutput("",response.finishReason,"other",response?.completionTokens,response?.requestedMaxOutputTokens);
+            }
             attemptOutcome=({TIMEOUT:"timeout",TRANSPORT:"transport",PROVIDER_5XX:"provider_5xx",PROVIDER_4XX:"provider_4xx",EMPTY:"empty"})[reason] || "transport";
             reasonCode=isReasonCode(response?.reasonCode) ? response.reasonCode : (reason==="TIMEOUT" ? "PROVIDER_TIMEOUT" : reason==="PROVIDER_4XX" ? "PROVIDER_ERROR" : reason==="EMPTY" ? "SCHEMA_INVALID" : "PROVIDER_ERROR");
           }
@@ -276,7 +298,11 @@ export function createInterpretationRunner({
             attemptId:idGenerator.next(),jobId:job.job_id,attemptNumber:job.attempt_count+index+1,
             fencingToken:job.fencing_token,modelRole:role,modelId:String(response?.modelId || interpreterPort.modelId || "unknown"),
             promptVersion,promptSha256,outcome:attemptOutcome,
-            reasonCode,attemptedAt:clock.now()
+            reasonCode,attemptedAt:clock.now(),
+            invalidClass:invalidDiagnostics?.invalidClass ?? null,
+            invalidDetail:invalidDiagnostics?.invalidDetail ?? null,
+            invalidSub:invalidDiagnostics?.invalidSub ?? null,
+            durationMs
           });
           const decision=nextAttempt({
             outcome:attemptOutcome==="valid" ? "valid" : "error",
