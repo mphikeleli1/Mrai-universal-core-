@@ -114,10 +114,10 @@ export function formatAiReliabilityReport(firstAttemptRows, attemptRows) {
   for (const outcome of [...outcomes.keys()].filter(value => value !== "valid").sort()) {
     lines.push("FIRST_ATTEMPT_OUTCOME outcome=" + outcome + " jobs=" + outcomes.get(outcome));
   }
-  const buckets = new Map([["1",0],["2",0],["3_PLUS",0]]);
-  const failed = new Map([["1",0],["2",0],["3_PLUS",0]]);
+  const buckets = new Map([["0",0],["1",0],["2",0],["3_PLUS",0]]);
+  const failed = new Map([["0",0],["1",0],["2",0],["3_PLUS",0]]);
   for (const job of jobs) {
-    const bucket = job.attemptCount <= 1 ? "1" : job.attemptCount === 2 ? "2" : "3_PLUS";
+    const bucket = job.attemptCount === 0 ? "0" : job.attemptCount === 1 ? "1" : job.attemptCount === 2 ? "2" : "3_PLUS";
     buckets.set(bucket,buckets.get(bucket)+1);
     if (job.status === "FAILED_FINAL") failed.set(bucket,failed.get(bucket)+1);
   }
