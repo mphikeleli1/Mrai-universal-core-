@@ -417,6 +417,26 @@ async function main() {
       fail("d1_query=recent_jobs reason=" + category + (providerCode === null ? "" : " provider_code=" + providerCode));
       throw error;
     }
+    const diagnosticQueries = [
+      ["schema_objects", LIVE_SCHEMA_OBJECTS_QUERY, formatSchemaObjectRow],
+      ["migration_ledger", LIVE_MIGRATION_LEDGER_QUERY, formatMigrationLedgerRow],
+      ["handling_counts", LIVE_HANDLING_COUNTS_QUERY, formatHandlingCountRow],
+      ["unhandled_done", LIVE_UNHANDLED_DONE_QUERY, formatUnhandledDoneRow]
+    ];
+    for (const [name, sql, format] of diagnosticQueries) {
+      try {
+        const rows = await runD1Query(sql);
+        process.stdout.write("DIAGNOSTIC " + name + " count=" + rows.length + "\\n");
+        for (const row of rows) process.stdout.write(format(row) + "\\n");
+        pass("d1_query=" + name);
+      } catch (error) {
+        const category = safeD1FailureCategory(error);
+        const providerCode = safeD1ProviderCode(error);
+        fail("d1_query=" + name + " reason=" + category +
+          (providerCode === null ? "" : " provider_code=" + providerCode));
+        throw error;
+      }
+    }
     pass("d1_read=complete");
   } catch (error) {
     const category = safeD1FailureCategory(error);
