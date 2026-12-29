@@ -158,7 +158,7 @@ test("configuration failure output names the rejected setting without printing i
     }
   });
   assert.equal(result.status, 1);
-  assert.equal(result.stdout, "FAIL stage=configuration setting=GREEN_API_BASE_URL\\n");
+  assert.equal(result.stdout, "FAIL stage=configuration setting=GREEN_API_BASE_URL\n");
   assert.ok(!result.stdout.includes(rejectedValue));
   assert.ok(!result.stderr.includes(rejectedValue));
 });
