@@ -43,6 +43,7 @@ function parseRaw(raw, registry) {
 function safeFinishReason(value) {
   return value === "stop" ? "stop" : value === "length" ? "length" : "other";
 }
+// EXPERIMENT, remove after the winner is known.
 function logModelDiagnostic(response, modelRole) {
   const role = ["primary","primary_retry","fallback"].includes(modelRole) ? modelRole : "unknown";
   const numeric = value => Number.isSafeInteger(value) && value >= 0 ? String(value) : "unknown";
