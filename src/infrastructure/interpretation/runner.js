@@ -36,7 +36,7 @@ function parseRaw(raw, registry) {
     (parsed && !OUTPUT_KINDS.includes(parsed.kind)) || (parsed && !OUTPUT_CONFIDENCE.includes(parsed.confidence))) failureClass="enum_invalid";
   else if (parsed && ((typeof parsed.summary==="string" && Array.from(parsed.summary).length>OUTPUT_LIMITS.summary) ||
     (typeof parsed.language==="string" && Array.from(parsed.language).length>OUTPUT_LIMITS.language) ||
-    (typeof parsed.clarification==="string" && Array.from(parsed.clarification).length>OUTPUT_LIMITS.clarification))) failureClass="length_exceeded";
+    (typeof parsed.clarification==="string" && Array.from(parsed.clarification).length>OUTPUT_LIMITS.clarificationMax))) failureClass="length_exceeded";
   return { valid:false, reason:reasonForValidation(checked.reason), failureClass };
 }
 function safeFinishReason(value) {
