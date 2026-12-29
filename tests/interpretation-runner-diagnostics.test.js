@@ -101,7 +101,7 @@ test("completion token diagnostics use only the approved coarse buckets", () => 
 });
 
 
-function diagnosticRunnerFixture({ responses }) {
+function diagnosticRunnerFixture({ responses, attempts = [] }) {
   let nextId=0;
   const reservation={allowed:true,status:"HELD",reservationId:"diagnostic-reservation"};
   const usageGate={
@@ -114,7 +114,7 @@ function diagnosticRunnerFixture({ responses }) {
     async findNextPending(){return {job_id:"diagnostic-job",generation:1,owner_user_id:"diagnostic-owner"};},
     async claim(){return {job_id:"diagnostic-job",owner_user_id:"diagnostic-owner",attempt_count:0,fencing_token:"diagnostic-fence"};},
     async loadInbound(){return {payload_id:"diagnostic-payload",payload_owner:"diagnostic-owner",purpose:"whatsapp-inbound",key_id:"key",algorithm:"AES-GCM",nonce_b64:"n",ciphertext_b64:"c",auth_tag_b64:"t"};},
-    async appendAttempt(){},
+    async appendAttempt(attempt){attempts.push(attempt);},
     async complete(){return {status:"done"};},
     async failFinal({reason}){return {status:"failed",reason};},
     async recordRunnerEvent(){}
@@ -275,3 +275,30 @@ test("clean JSON, fenced prose and unclosed fences retain bounded structural dia
 
 
 
+
+
+test("runner persists allowlisted invalid diagnostics and duration, while valid attempts store only duration", async () => {
+  const attempts=[];
+  const valid={v:1,kind:"unsupported",language:"en",summary:"Safe result",capability_id:null,clarification:null,confidence:"high",flags:[]};
+  const lines=[];
+  const originalWarn=console.warn, originalInfo=console.info;
+  try {
+    console.warn=line=>lines.push(String(line)); console.info=line=>lines.push(String(line));
+    const runner=diagnosticRunnerFixture({attempts,responses:[
+      {outcome:"ok",raw:JSON.stringify({...valid,v:2}),modelId:"diagnostic-model",finishReason:"stop",requestedMaxOutputTokens:2000},
+      {outcome:"ok",raw:JSON.stringify(valid),modelId:"diagnostic-model",finishReason:"stop",requestedMaxOutputTokens:2000}
+    ]});
+    assert.equal((await runner.runOne()).status,"done");
+  } finally { console.warn=originalWarn; console.info=originalInfo; }
+  assert.equal(attempts.length,2);
+  assert.equal(attempts[0].invalidClass,"other");
+  assert.equal(attempts[0].invalidDetail,"V_VERSION");
+  assert.equal(attempts[0].invalidSub,"other_unknown");
+  assert.ok(Number.isSafeInteger(attempts[0].durationMs) && attempts[0].durationMs>=0 && attempts[0].durationMs<=600000);
+  assert.equal(attempts[1].invalidClass,null);
+  assert.equal(attempts[1].invalidDetail,null);
+  assert.equal(attempts[1].invalidSub,null);
+  assert.ok(Number.isSafeInteger(attempts[1].durationMs) && attempts[1].durationMs>=0 && attempts[1].durationMs<=600000);
+  assert.ok(lines.some(line=>line.startsWith("AI_OUTPUT_INVALID class=other reason=SCHEMA_INVALID detail=V_VERSION")));
+  assert.doesNotMatch(lines.join("\n"),/Safe result/);
+});

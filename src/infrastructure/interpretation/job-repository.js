@@ -98,13 +98,15 @@ export function createD1InterpretationJobRepository(db, { clock, idGenerator, le
       const results=await db.batch([
         db.prepare(`
           INSERT INTO interpretation_attempts
-            (attempt_id,job_id,attempt_number,fencing_token,model_role,model_id,prompt_version,prompt_sha256,outcome,reason_code,attempted_at)
-          SELECT ?,?,?,?,?,?,?,?,?,?,?
+            (attempt_id,job_id,attempt_number,fencing_token,model_role,model_id,prompt_version,prompt_sha256,outcome,reason_code,attempted_at,invalid_class,invalid_detail,invalid_sub,duration_ms)
+          SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?
           WHERE EXISTS(SELECT 1 FROM interpretation_jobs
             WHERE job_id=? AND status='RUNNING' AND fencing_token=? AND attempt_count=?)
         `).bind(attempt.attemptId,attempt.jobId,attempt.attemptNumber,attempt.fencingToken,
           attempt.modelRole,attempt.modelId,attempt.promptVersion,attempt.promptSha256,
-          attempt.outcome,attempt.reasonCode,attempt.attemptedAt,attempt.jobId,attempt.fencingToken,previousCount),
+          attempt.outcome,attempt.reasonCode,attempt.attemptedAt,attempt.invalidClass ?? null,
+          attempt.invalidDetail ?? null,attempt.invalidSub ?? null,attempt.durationMs ?? null,
+          attempt.jobId,attempt.fencingToken,previousCount),
         db.prepare(`
           UPDATE interpretation_jobs SET attempt_count=attempt_count+1,updated_at=?
           WHERE job_id=? AND status='RUNNING' AND fencing_token=? AND attempt_count=?

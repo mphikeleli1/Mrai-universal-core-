@@ -63,7 +63,8 @@ export const LIVE_RECENT_ATTEMPTS_QUERY = `
     LIMIT 20
   )
   SELECT j.job_id, a.attempt_number, a.model_role, a.model_id,
-    a.prompt_version, a.outcome, a.reason_code, a.attempted_at
+    a.prompt_version, a.outcome, a.reason_code, a.attempted_at,
+    a.invalid_class, a.invalid_detail, a.invalid_sub, a.duration_ms
   FROM recent_jobs AS j
   JOIN interpretation_attempts AS a ON a.job_id = j.job_id
   ORDER BY j.created_at DESC, j.job_id DESC, a.attempt_number ASC
@@ -72,6 +73,9 @@ export const LIVE_RECENT_ATTEMPTS_QUERY = `
 
 const AI_JOB_STATUSES = new Set(["PENDING","RUNNING","DONE","FAILED_FINAL"]);
 const AI_ATTEMPT_OUTCOMES = new Set(["valid","invalid","timeout","transport","provider_5xx","provider_4xx","empty","local"]);
+const AI_INVALID_CLASSES = new Set(["empty","finish_length","fenced","not_json","key_mismatch","enum_invalid","length_exceeded","other"]);
+const AI_INVALID_DETAILS = new Set(["V_OBJECT","V_KEYS","V_VERSION","V_KIND","V_LANGUAGE","V_SUMMARY","V_CAPABILITY_TYPE","V_CLARIFICATION","V_CONFIDENCE","V_FLAGS"]);
+const AI_INVALID_SUBS = new Set(["unclosed","text_outside","multiple_fences","non_json_inside","empty_inside","empty","no_brace","parse_error","text_before_json","text_after_json","multiple_objects","not_object","reasoning_only","other_unknown"]);
 const SAFE_AI_TOKEN = /^[A-Za-z0-9_.:@/-]{1,160}$/;
 const SAFE_AI_MODEL = /^[@A-Za-z0-9._:/-]{1,128}$/u;
 
@@ -168,6 +172,10 @@ export function formatAiReliabilityReport(firstAttemptRows, attemptRows) {
         typeof row.prompt_version !== "string" || !SAFE_AI_TOKEN.test(row.prompt_version) ||
         !AI_ATTEMPT_OUTCOMES.has(row.outcome) ||
         (row.reason_code != null && (typeof row.reason_code !== "string" || !SAFE_AI_TOKEN.test(row.reason_code))) ||
+        (row.invalid_class != null && !AI_INVALID_CLASSES.has(row.invalid_class)) ||
+        (row.invalid_detail != null && !AI_INVALID_DETAILS.has(row.invalid_detail)) ||
+        (row.invalid_sub != null && !AI_INVALID_SUBS.has(row.invalid_sub)) ||
+        (row.duration_ms != null && (!Number.isSafeInteger(Number(row.duration_ms)) || Number(row.duration_ms) < 0 || Number(row.duration_ms) > 600000)) ||
         typeof row.attempted_at !== "string" || !Number.isFinite(Date.parse(row.attempted_at))) {
       const error = new Error("Invalid AI per-attempt diagnostic row"); error.code = "D1_ROW_INVALID"; throw error;
     }
@@ -181,14 +189,42 @@ export function formatAiReliabilityReport(firstAttemptRows, attemptRows) {
     actualByJob.set(row.job_id, (actualByJob.get(row.job_id) || 0) + 1);
     lines.push("AI_ATTEMPT id=" + opaqueId + " attempt=" + Number(row.attempt_number) +
       " model_role=" + row.model_role + " outcome=" + row.outcome +
-      " reason_code=" + (row.reason_code || "none") + " attempted_at=" + new Date(row.attempted_at).toISOString());
+      " reason_code=" + (row.reason_code || "none") +
+      " duration_ms=" + (row.duration_ms == null ? "unknown" : Number(row.duration_ms)) +
+      " attempted_at=" + new Date(row.attempted_at).toISOString());
   }
   const expectedTotal = jobs.reduce((sum, job) => sum + job.attemptCount, 0);
   if (expectedTotal !== attemptRows.length ||
       jobs.some(job => (actualByJob.get(job.jobId) || 0) !== job.attemptCount)) {
     const error = new Error("AI attempt rows do not match the selected job cohort"); error.code = "D1_ROW_INVALID"; throw error;
   }
-  lines.push("LIMITATION invalid_class_detail_not_stored");
+  const glmAttempts = attemptRows.filter(row => /glm/iu.test(row.model_id));
+  const dimensions = [
+    ["CLASS","invalid_class",AI_INVALID_CLASSES],
+    ["DETAIL","invalid_detail",AI_INVALID_DETAILS],
+    ["SUB","invalid_sub",AI_INVALID_SUBS]
+  ];
+  for (const [label,field,allowed] of dimensions) {
+    const counts = new Map([...allowed].map(value => [value,0]));
+    counts.set("unknown",0);
+    for (const row of glmAttempts) {
+      if (row.outcome !== "invalid") continue;
+      const value = row[field] == null ? "unknown" : row[field];
+      counts.set(value,(counts.get(value) || 0)+1);
+    }
+    for (const [value,count] of [...counts.entries()].sort((a,b)=>a[0].localeCompare(b[0]))) {
+      if (count) lines.push("GLM_INVALID_" + label + " " + label.toLowerCase() + "=" + value + " count=" + count);
+    }
+  }
+  const durationCounts = new Map([["under_5s",0],["5_to_10s",0],["10_to_20s",0],["over_20s",0],["timeout",0],["unknown",0]]);
+  for (const row of glmAttempts) {
+    const bucket = row.outcome === "timeout" ? "timeout" : row.duration_ms == null ? "unknown"
+      : Number(row.duration_ms) < 5000 ? "under_5s" : Number(row.duration_ms) < 10000 ? "5_to_10s"
+      : Number(row.duration_ms) <= 20000 ? "10_to_20s" : "over_20s";
+    durationCounts.set(bucket,durationCounts.get(bucket)+1);
+  }
+  for (const [bucket,count] of durationCounts) lines.push("GLM_DURATION bucket=" + bucket + " count=" + count);
+  lines.push("LIMITATION pre_0008_attempts_have_null_diagnostics");
   return lines;
 }
 

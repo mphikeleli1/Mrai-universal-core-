@@ -290,3 +290,31 @@ test("AI reliability report splits first-attempt outcomes by model and prompt ve
   assert.ok(lines.includes("FIRST_ATTEMPT_MODEL_OUTCOME prompt_version=v3 model_id=@cf/other-model outcome=invalid jobs=1"));
   assert.equal(lines.filter(line => line.startsWith("FIRST_ATTEMPT_MODEL_OUTCOME ")).length, 5);
 });
+
+
+test("GLM diagnostic report emits allowlisted invalid dimensions and duration buckets", () => {
+  const base={job_id:"glm-job",status:"DONE",created_at:"2026-12-29T10:00:00Z",attempt_count:3,
+    attempt_number:1,model_role:"primary",model_id:"@cf/zai-org/glm-4.7-flash",prompt_version:"v3",
+    reason_code:"SCHEMA_INVALID",attempted_at:"2026-12-29T10:00:01Z"};
+  const first=[{...base,outcome:"invalid"}];
+  const attempts=[
+    {...base,outcome:"invalid",invalid_class:"key_mismatch",invalid_detail:"V_KEYS",invalid_sub:null,duration_ms:4200},
+    {...base,attempt_number:2,outcome:"timeout",reason_code:"PROVIDER_TIMEOUT",invalid_class:null,invalid_detail:null,invalid_sub:null,duration_ms:20000},
+    {...base,attempt_number:3,outcome:"valid",reason_code:null,invalid_class:null,invalid_detail:null,invalid_sub:null,duration_ms:12000}
+  ];
+  const lines=formatAiReliabilityReport(first,attempts);
+  assert.ok(lines.includes("GLM_INVALID_CLASS class=key_mismatch count=1"));
+  assert.ok(lines.includes("GLM_INVALID_DETAIL detail=V_KEYS count=1"));
+  assert.ok(lines.includes("GLM_DURATION bucket=under_5s count=1"));
+  assert.ok(lines.includes("GLM_DURATION bucket=timeout count=1"));
+  assert.ok(lines.includes("GLM_DURATION bucket=10_to_20s count=1"));
+  assert.ok(lines.includes("LIMITATION pre_0008_attempts_have_null_diagnostics"));
+});
+
+test("GLM diagnostic report rejects unapproved diagnostic values and durations", () => {
+  const row={job_id:"glm-job",status:"DONE",created_at:"2026-12-29T10:00:00Z",attempt_count:1,
+    attempt_number:1,model_role:"primary",model_id:"@cf/zai-org/glm-4.7-flash",prompt_version:"v3",
+    outcome:"invalid",reason_code:"SCHEMA_INVALID",attempted_at:"2026-12-29T10:00:01Z"};
+  assert.throws(()=>formatAiReliabilityReport([row],[{...row,invalid_class:"private",duration_ms:10}]),/Invalid AI per-attempt diagnostic row/);
+  assert.throws(()=>formatAiReliabilityReport([row],[{...row,invalid_class:null,duration_ms:600001}]),/Invalid AI per-attempt diagnostic row/);
+});
