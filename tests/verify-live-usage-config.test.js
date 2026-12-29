@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { verifyUsageConfig } from "../scripts/verify-live-usage-config.js";
+import { verifyUsageConfig, buildAuditIdWhereClause, isRelevantAuditId } from "../scripts/verify-live-usage-config.js";
 
 const stamp = "2026-12-29T06:00:00.000Z";
 const bounds = ["primary","primary_retry","fallback"].map(model_role => ({
@@ -45,9 +45,18 @@ test("unrelated historical audit rows do not fail GLM verification", () => {
     {audit_id:"live-platform-limit-month-testing-20261228"},
     {audit_id:"live-platform-limit-day-20261227"},
     {audit_id:"live-platform-limit-month-20261227"}];
-  const rows = verify({bounds,limits,audits:[...audits,...historical]});
-  assert.equal(rows.every(row => row.status === "PASS"), true);
+  const report = verifyUsageConfig({bounds,limits,audits:[...audits,...historical]});
+  assert.equal(report.results.every(row => row.status === "PASS"), true);
+  assert.equal(report.counts.audits, 5);
+  assert.equal(historical.every(row => isRelevantAuditId(row.audit_id)), false);
 });
+test("D1 audit query and verifier share the same dated audit scope", () => {
+  assert.equal(buildAuditIdWhereClause(),
+    "(audit_id LIKE 'live-glm47-output-bound-%-20261229') OR (audit_id LIKE 'live-platform-limit-%-20261229')");
+  assert.equal(isRelevantAuditId("live-glm47-output-bound-unexpected-20261229"), true);
+  assert.equal(isRelevantAuditId("live-platform-limit-day-testing-20261228"), false);
+});
+
 test("unexpected GLM or platform-limit audit rows are still rejected", () => {
   const rows = verify({bounds,limits,audits:[...audits,{audit_id:"live-glm47-output-bound-unexpected-20261229"}]});
   assert.ok(rows.some(row => row.label === "audit_rows" && row.status === "FAIL" && row.reason === "extra"));
