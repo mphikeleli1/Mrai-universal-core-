@@ -51,7 +51,6 @@ function parseRaw(raw, registry) {
       failureClass:fenceSubClass ? "fenced" : "other",
       failureSubClass:fenceSubClass || classifyOutputEnvelope(raw) };
   }
-  if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) return { valid:false, reason:"SCHEMA_INVALID", diagnosticReason:"SCHEMA_INVALID", failureClass:"other", failureSubClass:"not_object" };
   const checked=validateInterpretation(parsed,{registry});
   if (checked.valid) return checked;
   const keys = parsed && typeof parsed === "object" && !Array.isArray(parsed) ? Object.keys(parsed).sort() : [];
