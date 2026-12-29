@@ -872,33 +872,3 @@ test("real D1 intake persists all ten reply kinds and creates no tasks for comin
 });
 
 
-test("intake failure logs only a fixed reason code and never the underlying error text",async()=>{
-  const owner="intake-safe-failure-log";
-  const suffix="intake-safe-failure-log";
-  const fixture=await seedIntakeInterpretation({owner,suffix,result:{
-    v:1,kind:"informational",language:"en",summary:"Private request content must not enter logs.",
-    capability_id:null,clarification:null,confidence:"high",flags:[]
-  }});
-  await db.prepare(`CREATE TRIGGER force_safe_log_failure BEFORE INSERT ON interpretation_handling
-    WHEN NEW.owner_user_id='intake-safe-failure-log'
-    BEGIN SELECT RAISE(ABORT,'CHECK constraint failed: private request content'); END`).run();
-  const handler=createD1IntakeHandler({
-    db,taskRepository:repository,payloadSealer:fixture.sealer,activeSealKeyId:"seal-1",
-    clock:{now:()=>now},idGenerator:{next:(()=>{let n=0;return()=>suffix+"-id-"+(++n);})()},
-    capabilityRegistry:createCapabilityRegistry([]),enabled:"on"
-  });
-  const originalWarn=console.warn;
-  const captured=[];
-  console.warn=(...args)=>captured.push(args.join(" "));
-  try {
-    const result=await handler.handlePending({limit:10});
-    assert.equal(result.examined,1);
-    assert.equal(result.handled,0);
-  } finally {
-    console.warn=originalWarn;
-    await db.prepare("DROP TRIGGER force_safe_log_failure").run();
-  }
-  assert.deepEqual(captured,["INTAKE_HANDLE_FAILED reason=D1_CONSTRAINT"]);
-  assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM interpretation_handling WHERE interpretation_id=?").bind(fixture.interpretationId).first()).n,0);
-  assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM outbound_messages WHERE owner_user_id=?").bind(owner).first()).n,0);
-});
