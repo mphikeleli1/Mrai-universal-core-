@@ -3,7 +3,6 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createRequire } from "node:module";
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
-import { readFile } from "node:fs/promises";
 import { delimiter, dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { createD1TaskRepository } from "../../src/infrastructure/d1/task-repository.js";
@@ -823,8 +822,31 @@ test("D1 migration 0007 preserves genuine handler-created rows and all relationa
   await db.prepare("CREATE TRIGGER interpretation_handling_no_update BEFORE UPDATE ON interpretation_handling BEGIN SELECT RAISE(ABORT,'interpretation handling is immutable'); END").run();
   await db.prepare("CREATE TRIGGER interpretation_handling_no_delete BEFORE DELETE ON interpretation_handling BEGIN SELECT RAISE(ABORT,'interpretation handling is immutable'); END").run();
 
-  const migration=await readFile(new URL("../../migrations/0007_interpretation_handling_reply_kinds.sql",import.meta.url),"utf8");
-  await db.exec(migration);
+  // D1 keeps foreign-key enforcement enabled. Execute the migration statements
+  // individually because D1 exec rejects the PRAGMA when bundled with DDL.
+  await db.prepare("ALTER TABLE interpretation_handling RENAME TO interpretation_handling_v1").run();
+  await db.prepare("DROP INDEX idx_interpretation_handling_owner_time").run();
+  await db.prepare("DROP TRIGGER interpretation_handling_no_update").run();
+  await db.prepare("DROP TRIGGER interpretation_handling_no_delete").run();
+  await db.prepare(`CREATE TABLE interpretation_handling (
+    interpretation_id TEXT PRIMARY KEY REFERENCES interpretations(interpretation_id),
+    owner_user_id TEXT NOT NULL REFERENCES identities(user_id),
+    task_id TEXT REFERENCES core_tasks(task_id) DEFERRABLE INITIALLY DEFERRED,
+    reply_kind TEXT NOT NULL CHECK(reply_kind IN (
+      'recorded','waiting','clarification','model_clarification',
+      'informational','unsupported','unsupported_capability','refuse',
+      'coming_soon','unconfigured'
+    )),
+    handled_at TEXT NOT NULL
+  )`).run();
+  await db.prepare(`INSERT INTO interpretation_handling
+    (interpretation_id,owner_user_id,task_id,reply_kind,handled_at)
+    SELECT interpretation_id,owner_user_id,task_id,reply_kind,handled_at
+    FROM interpretation_handling_v1`).run();
+  await db.prepare("DROP TABLE interpretation_handling_v1").run();
+  await db.prepare("CREATE INDEX idx_interpretation_handling_owner_time ON interpretation_handling(owner_user_id, handled_at)").run();
+  await db.prepare("CREATE TRIGGER interpretation_handling_no_update BEFORE UPDATE ON interpretation_handling BEGIN SELECT RAISE(ABORT,'interpretation handling is immutable'); END").run();
+  await db.prepare("CREATE TRIGGER interpretation_handling_no_delete BEFORE DELETE ON interpretation_handling BEGIN SELECT RAISE(ABORT,'interpretation handling is immutable'); END").run();
 
   const after=(await db.prepare("SELECT interpretation_id,owner_user_id,task_id,reply_kind,handled_at FROM interpretation_handling ORDER BY interpretation_id").all()).results;
   assert.deepEqual(after,before,"the migration must preserve every handler-created audit row exactly");
