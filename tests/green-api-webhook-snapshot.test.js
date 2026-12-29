@@ -72,3 +72,43 @@ test("read-only snapshot uses GET only and never writes raw provider responses",
   assert.ok(!output.includes('"webhookUrl"'));
   assert.ok(!output.includes("{"));
 });
+
+
+test("labels a failed WhatsApp settings read and exposes only its HTTP status", async () => {
+  let output = "";
+  await assert.rejects(
+    runReadOnlyWebhookSnapshot({
+      env,
+      fetchImpl: async () => new Response("PRIVATE RESPONSE BODY", { status: 403 }),
+      write: value => { output += value; }
+    }),
+    error => error.stage === "whatsapp_settings" && error.httpStatus === 403
+  );
+  assert.equal(output, "");
+});
+
+test("labels a failed Cloudflare secrets read and exposes only its HTTP status", async () => {
+  let calls = 0;
+  let output = "";
+  await assert.rejects(
+    runReadOnlyWebhookSnapshot({
+      env,
+      fetchImpl: async () => {
+        calls += 1;
+        if (calls === 1) return json({ webhookUrl: "", incomingWebhook: "no", outgoingWebhook: "no" });
+        return new Response("PRIVATE RESPONSE BODY", { status: 401 });
+      },
+      write: value => { output += value; }
+    }),
+    error => error.stage === "cloudflare_worker_secrets" && error.httpStatus === 401
+  );
+  assert.equal(calls, 2);
+  assert.equal(output, "");
+});
+
+test("network failures are labelled without inventing an HTTP status", async () => {
+  await assert.rejects(
+    runReadOnlyWebhookSnapshot({ env, fetchImpl: async () => { throw new Error("PRIVATE"); } }),
+    error => error.stage === "whatsapp_settings" && error.httpStatus === null
+  );
+});
