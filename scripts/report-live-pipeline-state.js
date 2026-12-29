@@ -129,7 +129,7 @@ export function formatSchemaObjectRow(row) {
       typeof row.sql !== "string" || !row.sql.length || row.sql.length > 12000) {
     const error = new Error("Invalid schema diagnostic row"); error.code = "D1_ROW_INVALID"; throw error;
   }
-  return "SCHEMA_OBJECT type=" + row.type + " name=" + row.name + " sql=" + row.sql.replace(/\\s+/g, " ").trim();
+  return "SCHEMA_OBJECT type=" + row.type + " name=" + row.name + " sql=" + row.sql.trim();
 }
 export function formatMigrationLedgerRow(row) {
   if (!row || typeof row.name !== "string" || !/^[A-Za-z0-9_.-]{1,160}$/.test(row.name) ||
