@@ -41,22 +41,13 @@ function installWorkerSecret(token) {
   if (result.error || result.status !== 0) throw new Error("secret installation failed");
 }
 
-function settingsMatch(settings, webhookUrl) {
-  if (typeof settings?.webhookUrl !== "string" ||
-      settings.incomingWebhook !== "yes" || settings.outgoingWebhook !== "no") return false;
-  try {
-    const actual = new URL(settings.webhookUrl);
-    const expected = new URL(webhookUrl);
-    return actual.protocol === "https:" &&
-      actual.origin === expected.origin &&
-      actual.pathname === expected.pathname &&
-      actual.search === "" && actual.hash === "";
-  } catch {
-    return false;
-  }
+function settingsMatch(settings, expected) {
+  return settings?.webhookUrl === expected.webhookUrl &&
+    settings?.incomingWebhook === expected.incomingWebhook &&
+    settings?.outgoingWebhook === expected.outgoingWebhook;
 }
 
-async function verifySettingsApplied({ fetchImpl, settingsUrl, webhookUrl, now, sleep }) {
+async function verifySettingsApplied({ fetchImpl, settingsUrl, expected, now, sleep }) {
   const deadline = now() + SETTINGS_APPLY_TIMEOUT_MS;
   let lastFailure = "settings_not_applied";
   while (true) {
@@ -66,7 +57,7 @@ async function verifySettingsApplied({ fetchImpl, settingsUrl, webhookUrl, now, 
         redirect: "error", cache: "no-store", signal: AbortSignal.timeout(5000)
       });
       const settings = await readJson(response);
-      if (settingsMatch(settings, webhookUrl)) return;
+      if (settingsMatch(settings, expected)) return;
       lastFailure = "settings_not_applied";
     } catch {
       lastFailure = "settings_unavailable";
@@ -75,6 +66,21 @@ async function verifySettingsApplied({ fetchImpl, settingsUrl, webhookUrl, now, 
     if (remaining <= 0) throw new Error(lastFailure);
     await sleep(Math.min(SETTINGS_POLL_INTERVAL_MS, remaining));
   }
+}
+
+async function applySettings({ fetchImpl, settingsUrl, settings }) {
+  const response = await fetchImpl(settingsUrl, {
+    method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json" },
+    body: JSON.stringify(settings), redirect: "error", cache: "no-store",
+    signal: AbortSignal.timeout(15000)
+  });
+  if (!response?.ok) {
+    const error = new Error("Green API setSettings failed");
+    error.httpStatus = response.status;
+    throw error;
+  }
+  const result = await readJson(response);
+  if (result.saveSettings !== true) throw new Error("Green API did not confirm settings save");
 }
 
 async function verifyWebhookAuthentication({ fetchImpl, webhookUrl, token }) {
@@ -94,6 +100,30 @@ async function verifyWebhookAuthentication({ fetchImpl, webhookUrl, token }) {
     ...common, headers: { ...common.headers, Authorization: "Bearer " + token }
   });
   if (accepted.status !== 200) throw new Error("webhook_valid_token_probe_failed");
+}
+
+function snapshotPreviousSettings(settings, targetWebhookUrl) {
+  if (typeof settings?.webhookUrl !== "string" ||
+      !["yes", "no"].includes(settings.incomingWebhook) ||
+      !["yes", "no"].includes(settings.outgoingWebhook)) {
+    throw new Error("previous_settings_incomplete");
+  }
+  const previousToken = settings.webhookUrlToken;
+  if (settings.webhookUrl && typeof previousToken !== "string") {
+    throw new Error("previous_webhook_token_unreadable");
+  }
+  if (typeof previousToken === "string" && /[*•…]/.test(previousToken)) {
+    throw new Error("previous_webhook_token_masked");
+  }
+  if (settings.webhookUrl === targetWebhookUrl) {
+    throw new Error("target_webhook_already_configured_do_not_rotate");
+  }
+  return {
+    webhookUrl: settings.webhookUrl,
+    webhookUrlToken: typeof previousToken === "string" ? previousToken : "",
+    incomingWebhook: settings.incomingWebhook,
+    outgoingWebhook: settings.outgoingWebhook
+  };
 }
 
 export async function runGreenApiWebhookCutover({
@@ -119,11 +149,21 @@ export async function runGreenApiWebhookCutover({
   }
 
   const origin = "https://" + WORKER_NAME + "." + subdomain + ".workers.dev";
+  const webhookUrl = origin + "/webhook/whatsapp";
   onStage("health");
   const health = await fetchImpl(origin + "/health", {
     method: "GET", redirect: "error", cache: "no-store", signal: AbortSignal.timeout(10000)
   });
   if (!health?.ok || (await health.text()).trim() !== "ok") throw new Error("worker health check failed");
+
+  const settingsUrl = method => config.apiBase + "/waInstance" + encodeURIComponent(config.instanceId) +
+    "/" + method + "/" + encodeURIComponent(config.apiToken);
+  onStage("preflight_snapshot");
+  const previousResponse = await fetchImpl(settingsUrl("getSettings"), {
+    method: "GET", headers: { Accept: "application/json" },
+    redirect: "error", cache: "no-store", signal: AbortSignal.timeout(15000)
+  });
+  const previousSettings = snapshotPreviousSettings(await readJson(previousResponse), webhookUrl);
 
   onStage("secret_install");
   const token = createToken();
@@ -131,33 +171,48 @@ export async function runGreenApiWebhookCutover({
   maskSecret(token);
   installSecret(token);
 
-  onStage("set_settings");
-  const webhookUrl = origin + "/webhook/whatsapp";
-  const settingsUrl = method => config.apiBase + "/waInstance" + encodeURIComponent(config.instanceId) +
-    "/" + method + "/" + encodeURIComponent(config.apiToken);
-  const setResponse = await fetchImpl(settingsUrl("setSettings"), {
-    method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json" },
-    body: JSON.stringify({
-      webhookUrl, webhookUrlToken: "Bearer " + token,
-      incomingWebhook: "yes", outgoingWebhook: "no"
-    }),
-    redirect: "error", cache: "no-store", signal: AbortSignal.timeout(15000)
-  });
-  if (!setResponse?.ok) {
-    const error = new Error("Green API setSettings failed");
-    error.httpStatus = setResponse.status;
+  const desiredSettings = {
+    webhookUrl, webhookUrlToken: "Bearer " + token,
+    incomingWebhook: "yes", outgoingWebhook: "no"
+  };
+  let settingsMutationAttempted = false;
+  try {
+    onStage("set_settings");
+    settingsMutationAttempted = true;
+    await applySettings({ fetchImpl, settingsUrl: settingsUrl("setSettings"), settings: desiredSettings });
+
+    onStage("verify");
+    await verifySettingsApplied({
+      fetchImpl, settingsUrl: settingsUrl("getSettings"),
+      expected: { webhookUrl, incomingWebhook: "yes", outgoingWebhook: "no" }, now, sleep
+    });
+
+    onStage("webhook_auth_probes");
+    await verifyWebhookAuthentication({ fetchImpl, webhookUrl, token });
+  } catch (error) {
+    if (settingsMutationAttempted) {
+      try {
+        onStage("rollback");
+        await applySettings({
+          fetchImpl, settingsUrl: settingsUrl("setSettings"),
+          settings: previousSettings
+        });
+        await verifySettingsApplied({
+          fetchImpl, settingsUrl: settingsUrl("getSettings"),
+          expected: {
+            webhookUrl: previousSettings.webhookUrl,
+            incomingWebhook: previousSettings.incomingWebhook,
+            outgoingWebhook: previousSettings.outgoingWebhook
+          }, now, sleep
+        });
+      } catch {
+        const rollbackError = new Error("rollback_failed");
+        rollbackError.cause = error;
+        throw rollbackError;
+      }
+    }
     throw error;
   }
-  const setResult = await readJson(setResponse);
-  if (setResult.saveSettings !== true) throw new Error("Green API did not confirm settings save");
-
-  onStage("verify");
-  await verifySettingsApplied({
-    fetchImpl, settingsUrl: settingsUrl("getSettings"), webhookUrl, now, sleep
-  });
-
-  onStage("webhook_auth_probes");
-  await verifyWebhookAuthentication({ fetchImpl, webhookUrl, token });
 }
 
 async function main() {
@@ -167,9 +222,14 @@ async function main() {
     process.stdout.write("PASS\n");
   } catch (error) {
     const status = Number.isInteger(error?.httpStatus) ? " status=" + error.httpStatus : "";
-    const safeFailure = typeof error?.message === "string" &&
-      /^webhook_(missing|wrong|valid)_token_probe_failed$/.test(error.message)
-      ? " reason=" + error.message : "";
+    const safeReasons = [
+      "webhook_missing_token_probe_failed", "webhook_wrong_token_probe_failed",
+      "webhook_valid_token_probe_failed", "previous_settings_incomplete",
+      "previous_webhook_token_unreadable", "previous_webhook_token_masked",
+      "target_webhook_already_configured_do_not_rotate", "rollback_failed",
+      "settings_not_applied", "settings_unavailable"
+    ];
+    const safeFailure = safeReasons.includes(error?.message) ? " reason=" + error.message : "";
     process.stdout.write("FAIL stage=" + stage + status + safeFailure + "\n");
     process.exitCode = 1;
   }
