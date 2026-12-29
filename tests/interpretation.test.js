@@ -121,7 +121,7 @@ test("v3 catalogue block is deterministic, contains only approved ids, statuses 
   const first=buildPromptV3("hello",catalogue);
   const second=buildPromptV3("hello",catalogue);
   assert.equal(first,second);
-  const block=first.split("Capability catalogue (fixed, approved data):\\n")[1].split("\\n\\nRules:")[0];
+  const block=first.split("Capability catalogue (fixed, approved data):\n")[1].split("\n\nRules:")[0];
   assert.deepEqual(JSON.parse(block),[
     {id:"alpha",status:"coming_soon",hint:"Alpha hint"},
     {id:"beta",status:"intake_only",hint:"Beta hint"}
