@@ -27,7 +27,8 @@ function parseRaw(raw, registry) {
   let parsed;
   try { parsed=JSON.parse(extracted.text); }
   catch { return { valid:false, reason:"SCHEMA_INVALID", failureClass:extracted.fenced ? "fenced" : "other", failureSubClass:extracted.fenced ? null : classifyOutputEnvelope(raw) }; }
-  if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) return { valid:false, reason:"SCHEMA_INVALID", failureClass:"other", failureSubClass:"not_object" };\n  const checked=validateInterpretation(parsed,{registry});
+  if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) return { valid:false, reason:"SCHEMA_INVALID", failureClass:"other", failureSubClass:"not_object" };
+  const checked=validateInterpretation(parsed,{registry});
   if (checked.valid) return checked;
   const keys = parsed && typeof parsed === "object" && !Array.isArray(parsed) ? Object.keys(parsed).sort() : [];
   const expected = [...OUTPUT_KEYS].sort();

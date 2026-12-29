@@ -50,7 +50,7 @@ export function classifyOutputEnvelope(raw) {
     const ch = text[index];
     if (inString) {
       if (escaped) escaped = false;
-      else if (ch === "\\\\") escaped = true;
+      else if (ch === "\\") escaped = true;
       else if (ch === '"') inString = false;
       continue;
     }
@@ -63,7 +63,7 @@ export function classifyOutputEnvelope(raw) {
   }
   if (objects.length > 1) return "multiple_objects";
   if (objects.length === 0) {
-    if (!text.includes("{")) return /^[\\[{"]|^[+-]?(?:[0-9]|true\\b|false\\b|null\\b)/u.test(text) ? "parse_error" : "no_brace";
+    if (!text.includes("{")) return /^(?:\[|"|[+-]?(?:[0-9]|true\b|false\b|null\b))/u.test(text) ? "parse_error" : "no_brace";
     return "parse_error";
   }
   const object = objects[0];
