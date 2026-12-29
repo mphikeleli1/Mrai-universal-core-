@@ -417,7 +417,7 @@ async function main() {
       const recentJobs = await runD1Query(LIVE_PIPELINE_RECENT_JOBS_QUERY);
       if (!Array.isArray(recentJobs) || recentJobs.length > 10) { const error = new Error("Invalid recent job report shape"); error.code = "D1_ROW_INVALID"; throw error; }
       process.stdout.write("RECENT_JOBS count=" + recentJobs.length + "\\n");
-      for (const row of recentJobs) process.stdout.write(formatRecentJobRow(row) + "\n");
+      for (const row of recentJobs) process.stdout.write(formatRecentJobRow(row) + "\\n");
       pass("d1_query=recent_jobs");
     } catch (error) {
       const category = safeD1FailureCategory(error);
