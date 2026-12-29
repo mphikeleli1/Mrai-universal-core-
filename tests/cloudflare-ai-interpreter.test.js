@@ -39,15 +39,22 @@ test("calls configured Cloudflare model with prompt and token limit only",async(
   assert.equal(Object.hasOwn(h.calls[0].input,"response_format"),false);
 });
 
-test("primary retry and fallback use explicitly configured model slots",async()=>{
+test("three roles use exact distinct request parameters and the same reserved output bound",async()=>{
   const h=make({fallback:"@cf/meta/example-fallback"});
   for(const [modelRole,expected] of [["primary",PRIMARY],["primary_retry",PRIMARY],["fallback","@cf/meta/example-fallback"]]){
-    const result=await h.interpreter.interpret({prompt:"p",modelRole,reservation:held});
+    const result=await h.interpreter.interpret({prompt:"p",modelRole,maxOutputTokens:MIN_INTERPRETATION_OUTPUT_TOKENS,reservation:held});
     assert.equal(result.modelId,expected);
   }
   assert.deepEqual(h.calls.map(call=>call.model),[PRIMARY,PRIMARY,"@cf/meta/example-fallback"]);
-  assert.deepEqual(h.calls.map(call=>call.input.max_completion_tokens),[2000,2000,2000],
-    "adapter default must use the centrally configured output bound");
+  assert.deepEqual(h.calls.map(call=>call.input),[
+    {prompt:"p",max_completion_tokens:2000},
+    {prompt:"p",max_tokens:2000},
+    {prompt:"p",max_completion_tokens:2000,chat_template_kwargs:{enable_thinking:false}}
+  ]);
+  assert.ok(h.calls.every(call=>call.input.max_tokens === undefined || call.input.max_completion_tokens === undefined),
+    "never send both token-limit parameters");
+  assert.deepEqual(h.calls.map(call=>call.input.max_tokens ?? call.input.max_completion_tokens),[2000,2000,2000],
+    "all roles retain the same 2,000-token output bound");
 });
 
 test("malformed model text is returned for Core validation and never executed",async()=>{
