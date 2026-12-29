@@ -29,7 +29,7 @@ export function readConfig(env) {
     throw new SnapshotConfigurationError("CLOUDFLARE_API_TOKEN");
   }
   if (typeof env.GREEN_API_INSTANCE_ID !== "string" ||
-      !/^\\d{6,20}$/.test(env.GREEN_API_INSTANCE_ID)) {
+      !/^\d{6,20}$/.test(env.GREEN_API_INSTANCE_ID)) {
     throw new SnapshotConfigurationError("GREEN_API_INSTANCE_ID");
   }
   if (typeof env.GREEN_API_API_TOKEN !== "string" || env.GREEN_API_API_TOKEN.length < 20 ||
