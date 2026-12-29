@@ -18,13 +18,32 @@ const createTestCatalogue=entries=>createCapabilityCatalogue([
 
 test("greeting and mrAI overview list catalogue labels and honest statuses",()=>{
   const reply=composeIntakeReply({interpretation:interpretation("informational"),catalogue:CAPABILITY_CATALOGUE});
-  assert.equal(reply.startsWith("Hi! I'm mrAI.\n"),true);
-  assert.match(reply,/What I can do now:/);
-  assert.match(reply,/CV and job applications — intake only/);
-  assert.doesNotMatch(reply,/I can help with:/);
-  assert.match(reply,/Government Services OS — All SA government services, including unlisted ones\./);
-  assert.match(reply,/…and other government services\.$/);
-  assert.equal((reply.match(/other government services/gi)||[]).length,1);
+  assert.equal(reply,[
+    "Hi! I'm mrAI.",
+    "What I can do now:",
+    "• CV and job applications — intake only",
+    "Coming soon:",
+    "• WorkLife OS",
+    "• Government Services OS",
+    "• Professional OS",
+    "  ◦ Chief of Staff — coming soon",
+    "• Trades OS",
+    "  ◦ Chief of Staff — coming soon",
+    "• Tenders OS",
+    "• Marketplace OS",
+    "• NSFAS — coming soon",
+    "• SASSA — coming soon",
+    "• Home Affairs — coming soon",
+    "• Municipal services — coming soon",
+    "• SARS and business administration — coming soon",
+    "• Accommodation — coming soon",
+    "• Food and groceries — coming soon",
+    "• Travel bookings — coming soon",
+    "• CCMA help — coming soon",
+    "Not configured:",
+    "• Email assistant — not configured",
+    "…and other government services."
+  ].join("\n"));
 });
 test("known informational capability returns its approved description",()=>{
   assert.equal(composeIntakeReply({interpretation:interpretation("informational",{capability_id:cv.id}),catalogue:CAPABILITY_CATALOGUE}),cv.description.en);
