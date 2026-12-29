@@ -9,6 +9,12 @@ import { REPLY_TEMPLATES_V1 } from "../src/core/intake/reply-templates.v1.js";
 
 const cv=CAPABILITY_CATALOGUE.get("cv_and_applications");
 const interpretation=(kind,extra={})=>({kind,language:"en",summary:"ignored summary",capability_id:null,clarification:null,...extra});
+const createTestCatalogue=entries=>createCapabilityCatalogue([
+  {id:"fixture_os",kind:"os",label:"Fixture OS",status:"coming_soon",jurisdictions:["ZA"],
+    hint:"Fixture operations.",description:{en:"Fixture operations."}},
+  ...entries.map(entry=>({...entry,kind:"destination",serves:["fixture_os"],jurisdictions:["ZA"],
+    hint:entry.hint || entry.label+" services."}))
+]);
 
 test("greeting and mrAI overview list catalogue labels and honest statuses",()=>{
   const reply=composeIntakeReply({interpretation:interpretation("informational"),catalogue:CAPABILITY_CATALOGUE});
@@ -30,7 +36,7 @@ test("CV proposal confirms only that the request was recorded; informational kee
   assert.equal(composeIntakeReply({interpretation:interpretation("informational",{capability_id:cv.id}),catalogue:CAPABILITY_CATALOGUE}),cv.description.en);
 });
 test("coming-soon capabilities never create tasks or promises",()=>{
-  const soon=createCapabilityCatalogue([{id:"future_service",label:"Future service",status:"coming_soon",description:{en:"This is not yet available."}}]);
+  const soon=createTestCatalogue([{id:"future_service",label:"Future service",status:"coming_soon",description:{en:"This is not yet available."}}]);
   const value=interpretation("propose",{capability_id:"future_service"});
   const decision=decideIntakeReply({interpretation:value,capabilityPack:soon.get("future_service")});
   assert.equal(decision.createTask,false);
@@ -46,7 +52,7 @@ test("coming-soon clarification is not turned into a task or a normal clarificat
   assert.equal(composeIntakeReply({interpretation:value,catalogue:soon}),"Future service is coming soon.");
 });
 test("unconfigured capabilities are never presented as usable and never create tasks",()=>{
-  const unconfigured=createCapabilityCatalogue([{id:"unconfigured_service",label:"Passport renewal",status:"unconfigured",
+  const unconfigured=createTestCatalogue([{id:"unconfigured_service",label:"Passport renewal",status:"unconfigured",
     description:{en:"Passport renewal is ready to use."}}]);
   const entry=unconfigured.get("unconfigured_service");
   for (const kind of ["propose","clarify","informational"]) {
@@ -68,7 +74,7 @@ test("every intake decision across every catalogue status has a truthful compose
   const statuses=["available","intake_only","coming_soon","unconfigured"];
   const kinds=["propose","clarify","informational","unsupported","refuse"];
   for (const status of statuses) {
-    const catalogue=createCapabilityCatalogue([{id:"matrix_service",label:"Matrix service",status,
+    const catalogue=createTestCatalogue([{id:"matrix_service",label:"Matrix service",status,
       description:{en:"I can start Matrix service and ask you for the details."}}]);
     const entry=catalogue.get("matrix_service");
     for (const kind of kinds) {
