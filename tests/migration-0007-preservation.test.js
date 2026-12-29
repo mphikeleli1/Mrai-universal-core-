@@ -92,10 +92,29 @@ test("migration 0007 preserves valid existing handling rows, relationships, inde
         .run(interpretationId,"preserve-owner",replyKind,now);
     }
 
+    const suffix = "11";
+    const conversation = "preserve-conversation-"+suffix;
+    const inboundPayload = "preserve-inbound-payload-"+suffix;
+    const resultPayload = "preserve-result-payload-"+suffix;
+    const event = "preserve-event-"+suffix;
+    const job = "preserve-job-"+suffix;
+    db.prepare("INSERT INTO conversations(conversation_id,owner_user_id,channel,status,created_at,updated_at) VALUES(?,?,'whatsapp','active',?,?)")
+      .run(conversation,"preserve-owner",now,now);
+    for (const payload of [inboundPayload,resultPayload]) {
+      db.prepare("INSERT INTO protected_payloads(payload_id,owner_user_id,purpose,key_id,algorithm,nonce_b64,ciphertext_b64,auth_tag_b64,created_at) VALUES(?,?,'test','key-1','AES-256-GCM','nonce','ciphertext','tag',?)")
+        .run(payload,"preserve-owner",now);
+    }
+    db.prepare("INSERT INTO inbound_events(event_id,channel,provider_message_id,provider_event_type,provider_status,owner_user_id,conversation_id,payload_id,provider_timestamp,received_at,processing_status) VALUES(?,'whatsapp',?,'incomingMessageReceived',NULL,?,?,?,?,?,'RECEIVED_PENDING_INTERPRETATION')")
+      .run(event,"provider-"+suffix,"preserve-owner",conversation,inboundPayload,1798192800,now);
+    db.prepare("INSERT INTO interpretation_jobs(job_id,inbound_event_id,owner_user_id,status,created_at,updated_at) VALUES(?,?,?,'DONE',?,?)")
+      .run(job,event,"preserve-owner",now,now);
+    db.prepare("INSERT INTO interpretations(interpretation_id,job_id,owner_user_id,result_payload_id,schema_version,kind,confidence,created_at) VALUES(?,?,?, ?,1,'propose','high',?)")
+      .run("preserve-interpretation-"+suffix,job,"preserve-owner",resultPayload,now);
+
     assert.throws(()=>db.prepare("INSERT INTO interpretation_handling(interpretation_id,owner_user_id,task_id,reply_kind,handled_at) VALUES(?,?,NULL,'not_a_reply_kind',?)")
-      .run("preserve-interpretation-9","preserve-owner",now),/CHECK constraint failed/);
+      .run("preserve-interpretation-11","preserve-owner",now),/CHECK constraint failed/);
     assert.throws(()=>db.prepare("INSERT INTO interpretation_handling(interpretation_id,owner_user_id,task_id,reply_kind,handled_at) VALUES(?,?,NULL,'informational',?)")
-      .run("preserve-interpretation-10","missing-owner",now),/FOREIGN KEY constraint failed/);
+      .run("preserve-interpretation-11","missing-owner",now),/FOREIGN KEY constraint failed/);
     assert.deepEqual(db.prepare("PRAGMA foreign_key_check").all(),[]);
   } finally {
     db.close();
