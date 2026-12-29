@@ -32,11 +32,28 @@ test("calls configured Cloudflare model with prompt and token limit only",async(
   const h=make({aiRun:async()=>({response:valid,usage:{completion_tokens:1234}})});
   assert.equal(h.interpreter.modelId, PRIMARY);
   const result=await h.interpreter.interpret({prompt:"interpret this",modelRole:"primary",maxOutputTokens:MIN_INTERPRETATION_OUTPUT_TOKENS,reservation:held});
-  assert.deepEqual(result,{outcome:"ok",raw:JSON.stringify(valid),modelId:PRIMARY,finishReason:"other",requestedMaxOutputTokens:MIN_INTERPRETATION_OUTPUT_TOKENS,completionTokens:1234});
+  assert.deepEqual(result,{outcome:"ok",raw:JSON.stringify(valid),modelId:PRIMARY,finishReason:"other",
+    requestedMaxOutputTokens:MIN_INTERPRETATION_OUTPUT_TOKENS,reasoningPresent:"no",
+    completionTokens:1234});
   assert.equal(h.calls.length,1);
   assert.equal(h.calls[0].model,PRIMARY);
   assert.deepEqual(h.calls[0].input,{prompt:"interpret this",max_completion_tokens:2000});
   assert.equal(Object.hasOwn(h.calls[0].input,"response_format"),false);
+});
+
+test("numeric usage and reasoning diagnostics are extracted without exposing content",async()=>{
+  const h=make({aiRun:async()=>({usage:{prompt_tokens:321,total_tokens:1555,completion_tokens:1234,
+    completion_tokens_details:{reasoning_tokens:234}},choices:[{message:{
+      content:JSON.stringify(valid),reasoning:"private reasoning must never be logged"
+    },finish_reason:"stop"}]})});
+  const result=await h.interpreter.interpret({prompt:"private prompt",modelRole:"primary",reservation:held});
+  assert.equal(result.promptTokens,321);
+  assert.equal(result.totalTokens,1555);
+  assert.equal(result.completionTokens,1234);
+  assert.equal(result.reasoningTokens,234);
+  assert.equal(result.reasoningPresent,"yes");
+  assert.equal(JSON.stringify(result).includes("private reasoning"),false);
+  assert.equal(JSON.stringify(result).includes("private prompt"),false);
 });
 
 test("three roles use exact distinct request parameters and the same reserved output bound",async()=>{
