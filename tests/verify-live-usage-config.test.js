@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { verifyUsageConfig } from "../scripts/verify-live-usage-config.js";
+import { verifyUsageConfig, buildAuditIdWhereClause, isRelevantAuditId } from "../scripts/verify-live-usage-config.js";
 
 const stamp = "2026-12-29T06:00:00.000Z";
 const bounds = ["primary","primary_retry","fallback"].map(model_role => ({
@@ -33,8 +33,36 @@ test("different values are reported", () => {
 });
 test("extra rows are reported", () => {
   const rows = verify({bounds:[...bounds,{...bounds[0],model_role:"unexpected"}],
-    limits:[...limits,{...limits[0],kind:"unexpected"}],audits:[...audits,{audit_id:"unexpected-20261227"}]});
+    limits:[...limits,{...limits[0],kind:"unexpected"}],audits:[...audits,{audit_id:"live-glm47-output-bound-unexpected-20261229"}]});
   assert.ok(rows.some(row => row.label === "bounds_rows" && row.reason === "extra"));
   assert.ok(rows.some(row => row.label === "limits_rows" && row.reason === "extra"));
   assert.ok(rows.some(row => row.label === "audit_rows" && row.reason === "extra"));
+});
+
+
+test("unrelated historical audit rows do not fail GLM verification", () => {
+  const historical = [{audit_id:"live-platform-limit-day-testing-20261228"},
+    {audit_id:"live-platform-limit-month-testing-20261228"},
+    {audit_id:"live-platform-limit-day-20261227"},
+    {audit_id:"live-platform-limit-month-20261227"}];
+  const report = verifyUsageConfig({bounds,limits,audits:[...audits,...historical]});
+  assert.equal(report.results.every(row => row.status === "PASS"), true);
+  assert.equal(report.counts.audits, 5);
+  assert.equal(historical.every(row => isRelevantAuditId(row.audit_id)), false);
+});
+test("D1 audit query and verifier share the same dated audit scope", () => {
+  assert.equal(buildAuditIdWhereClause(),
+    "(audit_id LIKE 'live-glm47-output-bound-%-20261229') OR (audit_id LIKE 'live-platform-limit-%-20261229')");
+  assert.equal(isRelevantAuditId("live-glm47-output-bound-unexpected-20261229"), true);
+  assert.equal(isRelevantAuditId("live-platform-limit-day-testing-20261228"), false);
+});
+
+test("unexpected GLM or platform-limit audit rows are still rejected", () => {
+  const rows = verify({bounds,limits,audits:[...audits,{audit_id:"live-glm47-output-bound-unexpected-20261229"}]});
+  assert.ok(rows.some(row => row.label === "audit_rows" && row.status === "FAIL" && row.reason === "extra"));
+});
+test("matching platform limits have no failure reason", () => {
+  const rows = verify({bounds,limits,audits});
+  assert.equal(rows.find(row => row.label === "limits_day").reason, null);
+  assert.equal(rows.find(row => row.label === "limits_month").reason, null);
 });

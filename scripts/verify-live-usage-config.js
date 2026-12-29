@@ -20,6 +20,22 @@ const AUDITS = [
   "live-platform-limit-month-20261229"
 ];
 
+// One source of truth for both the D1 query and in-memory verification.
+const AUDIT_ID_FILTERS = [
+  { prefix: "live-glm47-output-bound-", suffix: "-20261229" },
+  { prefix: "live-platform-limit-", suffix: "-20261229" }
+];
+
+export function isRelevantAuditId(auditId) {
+  return typeof auditId === "string" && AUDIT_ID_FILTERS.some(({ prefix, suffix }) =>
+    auditId.startsWith(prefix) && auditId.endsWith(suffix));
+}
+
+export function buildAuditIdWhereClause() {
+  return AUDIT_ID_FILTERS.map(({ prefix, suffix }) =>
+    "(audit_id LIKE '" + prefix + "%" + suffix + "')").join(" OR ");
+}
+
 function same(actual, expected) {
   return expected.every((value, index) => String(actual?.[index]) === String(value));
 }
@@ -55,7 +71,8 @@ export function verifyUsageConfig({ bounds, limits, audits }) {
       row.worst_case_cost_micro_zar,row.currency,row.effective_from] }));
   const limitRows = limits.map(row => ({ key: row.kind,
     values: [row.kind,row.limit_cost_micro_zar,row.currency,row.effective_from] }));
-  const auditIds = new Set(audits.map(row => row.audit_id));
+  const scopedAudits = audits.filter(row => isRelevantAuditId(row.audit_id));
+  const auditIds = new Set(scopedAudits.map(row => row.audit_id));
   const results = [];
   for (const expected of expectedBounds) {
     const found = boundRows.filter(row => row.key === expected.key);
@@ -69,11 +86,11 @@ export function verifyUsageConfig({ bounds, limits, audits }) {
     const found = limitRows.filter(row => row.key === expected.key);
     const label = "limits_" + expected.values[0];
     results.push({ label, status: found.length === 1 && same(found[0].values, expected.values) ? "PASS" : "FAIL",
-      reason: found.length === 0 ? "missing" : found.length > 1 ? "extra" : "different" });
+      reason: found.length === 0 ? "missing" : found.length > 1 ? "extra" : same(found[0].values, expected.values) ? null : "different" });
   }
   for (const id of AUDITS) results.push({ label: "audit_" + id, status: auditIds.has(id) ? "PASS" : "FAIL",
     reason: auditIds.has(id) ? null : "missing" });
-  const extraAudits = audits.filter(row => !AUDITS.includes(row.audit_id));
+  const extraAudits = scopedAudits.filter(row => !AUDITS.includes(row.audit_id));
   if (extraAudits.length) results.push({ label: "audit_rows", status: "FAIL", reason: "extra" });
   const expectedBoundKeys = new Set(expectedBounds.map(row => row.key));
   const extraBounds = boundRows.filter(row => !expectedBoundKeys.has(row.key));
@@ -81,7 +98,7 @@ export function verifyUsageConfig({ bounds, limits, audits }) {
   const expectedLimitKeys = new Set(expectedLimits.map(row => row.key));
   const extraLimits = limitRows.filter(row => !expectedLimitKeys.has(row.key));
   if (extraLimits.length) results.push({ label: "limits_rows", status: "FAIL", reason: "extra" });
-  return { results, counts: { bounds: bounds.length, limits: limits.length, audits: audits.length } };
+  return { results, counts: { bounds: bounds.length, limits: limits.length, audits: scopedAudits.length } };
 }
 
 function rowsFromD1(result) {
@@ -113,7 +130,7 @@ async function main() {
   const [bounds, limits, audits] = await Promise.all([
     query("SELECT op_type,model_role,max_input_tokens,max_output_tokens,input_price_micro_zar_per_mtok,output_price_micro_zar_per_mtok,worst_case_cost_micro_zar,currency,effective_from FROM operation_cost_bounds WHERE effective_from='" + EFFECTIVE + "'"),
     query("SELECT kind,limit_cost_micro_zar,currency,effective_from FROM platform_limits WHERE effective_from='" + EFFECTIVE + "'"),
-    query("SELECT audit_id FROM config_audit WHERE audit_id LIKE '%20261229'")
+    query("SELECT audit_id FROM config_audit WHERE " + buildAuditIdWhereClause())
   ]);
   const report = verifyUsageConfig({ bounds, limits, audits });
   for (const item of report.results) process.stdout.write(item.status + " " + item.label + (item.reason ? " reason=" + item.reason : "") + "\n");
