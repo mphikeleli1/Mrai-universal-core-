@@ -41,6 +41,25 @@ test("coming-soon clarification is not turned into a task or a normal clarificat
   assert.equal(decision.reply,"coming_soon");
   assert.equal(composeIntakeReply({interpretation:value,catalogue:soon}),"Future service is coming soon.");
 });
+test("unconfigured capabilities are never presented as usable and never create tasks",()=>{
+  const unconfigured=createCapabilityCatalogue([{id:"unconfigured_service",label:"Passport renewal",status:"unconfigured",
+    description:{en:"Passport renewal is ready to use."}}]);
+  const entry=unconfigured.get("unconfigured_service");
+  for (const kind of ["propose","clarify","informational"]) {
+    const value=interpretation(kind,{capability_id:entry.id,clarification:kind==="clarify"?"Which passport?":null});
+    const reply=composeIntakeReply({interpretation:value,catalogue:unconfigured});
+    assert.match(reply,/not configured yet/);
+    assert.doesNotMatch(reply,/ready to use|available|connected|ready\./i);
+    if (kind==="propose" || kind==="clarify") {
+      const decision=decideIntakeReply({interpretation:value,capabilityPack:entry,
+        openClarification:{taskId:"old-task",label:"Old request"}});
+      assert.equal(decision.createTask,false);
+      assert.equal(decision.reply,"unconfigured");
+    }
+  }
+  const overview=composeIntakeReply({interpretation:interpretation("informational"),catalogue:unconfigured});
+  assert.match(overview,/Passport renewal — not configured/);
+});
 test("unsupported replies include the same catalogue overview; refusal remains unchanged",()=>{
   const unsupported=composeIntakeReply({interpretation:interpretation("unsupported"),catalogue:CAPABILITY_CATALOGUE});
   assert.match(unsupported,/I can't help with that request yet/);
