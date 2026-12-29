@@ -1,0 +1,53 @@
+import { REPLY_TEMPLATES_V2 } from "./reply-templates.v2.js";
+
+const MAX_WHATSAPP_LENGTH = 4096;
+const STATUS_LABELS = Object.freeze({
+  available:"available",
+  intake_only:"intake only",
+  coming_soon:"coming soon"
+});
+function entriesOf(catalogue) {
+  if (Array.isArray(catalogue)) return catalogue;
+  return typeof catalogue?.list === "function" ? catalogue.list() : [];
+}
+function descriptionFor(entry, language) {
+  const map = entry?.description;
+  if (typeof map === "string") return map;
+  if (!map || typeof map !== "object") return "";
+  const base = typeof language === "string" ? language.split("-")[0] : "en";
+  return map[language] || map[base] || map.en || "";
+}
+function fit(text) {
+  const chars = Array.from(String(text || ""));
+  return chars.length <= MAX_WHATSAPP_LENGTH ? chars.join("") : chars.slice(0,MAX_WHATSAPP_LENGTH).join("");
+}
+function overview(entries) {
+  if (!entries.length) return REPLY_TEMPLATES_V2.informational_empty;
+  const lines = entries.map(entry =>
+    "• " + entry.label + " — " + (STATUS_LABELS[entry.status] || "status unavailable"));
+  return fit(REPLY_TEMPLATES_V2.informational_intro + "\n" + lines.join("\n"));
+}
+export function composeIntakeReply({interpretation,catalogue=[]}={}) {
+  if (!interpretation || !["propose","clarify","informational","unsupported","refuse"].includes(interpretation.kind)) {
+    throw new TypeError("Validated interpretation required");
+  }
+  const entries = entriesOf(catalogue);
+  const id = interpretation.capability_id;
+  const entry = id === null || id === undefined ? null :
+    entries.find(item => (item.id || item.capability_id) === id) || null;
+  let reply;
+  if (interpretation.kind === "refuse") reply = REPLY_TEMPLATES_V2.refuse;
+  else if (interpretation.kind === "clarify") reply = interpretation.clarification || REPLY_TEMPLATES_V2.unsupported;
+  else if (interpretation.kind === "informational") {
+    reply = entry ? descriptionFor(entry,interpretation.language) : overview(entries);
+  } else if (interpretation.kind === "unsupported") {
+    reply = REPLY_TEMPLATES_V2.unsupported + (entries.length ? "\n\n" + overview(entries) : "");
+  } else if (!entry) {
+    reply = REPLY_TEMPLATES_V2.unsupported + (entries.length ? "\n\n" + overview(entries) : "");
+  } else if (entry.status === "coming_soon") {
+    reply = REPLY_TEMPLATES_V2.coming_soon.replace("{{capability_label}}",entry.label);
+  } else {
+    reply = descriptionFor(entry,interpretation.language) || ("I've recorded your request for " + entry.label + ".");
+  }
+  return fit(reply);
+}

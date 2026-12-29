@@ -18,7 +18,7 @@ import { createInterpretationSweeper } from "../interpretation/sweeper.js";
 import { selectUsageGate } from "../interpretation/usage-gates.js";
 import { createD1UsageGate } from "../interpretation/d1-usage-gate.js";
 import { createD1TaskRepository } from "../d1/task-repository.js";
-import { createCapabilityRegistry } from "../../core/capabilities/registry.js";
+import { CAPABILITY_CATALOGUE } from "../../core/capabilities/catalogue.v1.js";
 import { createD1IntakeContextProvider } from "../intake/context-provider.js";
 import { createD1IntakeHandler } from "../intake/handler.js";
 import { createIntakeSweeper } from "../intake/sweeper.js";
@@ -71,7 +71,7 @@ export function createChannelRuntime(env, { fetchImpl = fetch } = {}) {
   });
   const interpretationJobs = createD1InterpretationJobRepository(env.DB,{clock,idGenerator});
   const taskRepository = createD1TaskRepository(env.DB,{now:()=>new Date(clock.now())});
-  const capabilityRegistry = createCapabilityRegistry([]);
+  const capabilityRegistry = CAPABILITY_CATALOGUE;
   const contextProvider = createD1IntakeContextProvider({db:env.DB,payloadSealer,capabilityRegistry});
   const realInterpreterConfigured = env.APP_ENV === "production" || env.APP_ENV === "preview" ||
     env.AI_PRIMARY_MODEL !== undefined || env.AI_FALLBACK_MODEL !== undefined;

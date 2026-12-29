@@ -1,10 +1,9 @@
 import { measureInput } from "../../core/interpretation/input-measure.js";
 import { validateInterpretation, classifyOutputEnvelope, OUTPUT_KEYS, OUTPUT_KINDS, OUTPUT_CONFIDENCE, OUTPUT_LIMITS } from "../../core/interpretation/output-schema.js";
 import { nextAttempt, ATTEMPT_SEQUENCE } from "../../core/interpretation/attempt-policy.js";
-import { PROMPT_VERSION, PROMPT_SHA256, buildPrompt } from "../../core/interpretation/prompts/v1.js";
-import { PROMPT_VERSION as PROMPT_V2_VERSION, PROMPT_SHA256 as PROMPT_V2_SHA256, buildPromptV2 } from "../../core/interpretation/prompts/v2.js";
+import { PROMPT_VERSION, PROMPT_SHA256, buildPromptV3 } from "../../core/interpretation/prompts/v3.js";
 import { isInterpreterPort, isUsageGate } from "../../core/ports/interpretation.js";
-import { CAPABILITY_REGISTRY } from "../../core/capabilities/registry.js";
+import { CAPABILITY_CATALOGUE } from "../../core/capabilities/catalogue.v1.js";
 import { isReasonCode } from "../../core/interpretation/reason-codes.js";
 import { MIN_INTERPRETATION_OUTPUT_TOKENS } from "../../core/usage/cost-constants.js";
 
@@ -91,7 +90,7 @@ function timeoutCall(promise, ms) {
 
 export function createInterpretationRunner({
   jobRepository, interpreterPort, usageGate, payloadSealer, activeSealKeyId,
-  clock, idGenerator, contextProvider=null, capabilityRegistry=CAPABILITY_REGISTRY, appEnv="production", enforcement="enforce", enabled
+  clock, idGenerator, contextProvider=null, capabilityRegistry=CAPABILITY_CATALOGUE, appEnv="production", enforcement="enforce", enabled
 }) {
   if (!jobRepository || typeof jobRepository.findNextPending!=="function" ||
       typeof jobRepository.claim!=="function" || typeof jobRepository.loadInbound!=="function" ||
@@ -199,11 +198,9 @@ export function createInterpretationRunner({
         if (typeof contextProvider?.getContext==="function") {
           try { promptContext=await contextProvider.getContext({ownerUserId:job.owner_user_id}); } catch { promptContext=null; }
         }
-        const promptVersion=promptContext?PROMPT_V2_VERSION:PROMPT_VERSION;
-        const promptSha256=promptContext?PROMPT_V2_SHA256:PROMPT_SHA256;
-        const makePrompt=promptContext
-          ? text=>buildPromptV2(text,promptContext)
-          : buildPrompt;
+        const promptVersion=PROMPT_VERSION;
+        const promptSha256=PROMPT_SHA256;
+        const makePrompt=text=>buildPromptV3(text,capabilityRegistry,promptContext);
         let completed=false;
         for (let index=0;index<ATTEMPT_SEQUENCE.length;index++) {
           const role=ATTEMPT_SEQUENCE[index];

@@ -11,6 +11,7 @@ import { measureInput } from "../src/core/interpretation/input-measure.js";
 import { nextAttempt, ATTEMPT_SEQUENCE } from "../src/core/interpretation/attempt-policy.js";
 import { PROMPT_V1, PROMPT_SHA256, PROMPT_VERSION, buildPrompt } from "../src/core/interpretation/prompts/v1.js";
 import { PROMPT_V2, PROMPT_SHA256 as PROMPT_V2_SHA256, PROMPT_VERSION as PROMPT_V2_VERSION, buildPromptV2 } from "../src/core/interpretation/prompts/v2.js";
+import { PROMPT_V3, PROMPT_SHA256 as PROMPT_V3_SHA256, PROMPT_VERSION as PROMPT_V3_VERSION, buildPromptV3 } from "../src/core/interpretation/prompts/v3.js";
 import { createFakeInterpreter } from "../src/infrastructure/interpretation/fake-interpreter.js";
 import { createInterpretationRunner, LOCAL_UNSUPPORTED_RESULT } from "../src/infrastructure/interpretation/runner.js";
 import { selectUsageGate, denyAllGate, unmeteredGate, assertRealAdapterAllowed } from "../src/infrastructure/interpretation/usage-gates.js";
@@ -22,7 +23,7 @@ const valid = Object.freeze({
 });
 const encoded = value => JSON.stringify(value);
 function harness({ responses=[], body={type:"text",text:"hello"}, gate, enabled="on", contextProvider=null, interpreterPort=null }={}) {
-  let state="PENDING", calls=0, attemptNumber=0, savedResult=null;
+  let state="PENDING", calls=0, attemptNumber=0, savedResult=null, reserveCalls=0;
   const usageOperations=[];
   const now="2026-12-26T10:00:00.000Z";
   const job={job_id:"job-1",owner_user_id:"user-1",generation:0,fencing_token:"fence-1",current_reservation_id:"reservation-1"};
@@ -38,7 +39,7 @@ function harness({ responses=[], body={type:"text",text:"hello"}, gate, enabled=
   };
   const port=interpreterPort || createFakeInterpreter({responses});
   const usageGate=gate || {
-    async reserve(){return {allowed:true,reservationId:"reservation-1"};},
+    async reserve(){reserveCalls++;return {allowed:true,reservationId:"reservation-1"};},
     prepareCommit(reservation,operationType){usageOperations.push(["commit",operationType]);return [];},
     prepareRelease(reservation,operationType){usageOperations.push(["release",operationType]);return [];},
     reservationGuard(){return {sql:"1=1",params:[]};}
@@ -52,7 +53,7 @@ function harness({ responses=[], body={type:"text",text:"hello"}, gate, enabled=
     clock:{now:()=>now},idGenerator:{next:(()=>{let n=0;return()=> "id-"+(++n);})()},
     appEnv:"test",enforcement:"off",enabled,contextProvider
   });
-  return {runner,port,jobRepository,usageOperations,get state(){return state;},get savedResult(){return savedResult;},get attemptNumber(){return attemptNumber;}};
+  return {runner,port,jobRepository,usageOperations,get state(){return state;},get savedResult(){return savedResult;},get attemptNumber(){return attemptNumber;},get reserveCalls(){return reserveCalls;}};
 }
 
 test("output schema is closed and rejects invalid fields, enums, lengths and unavailable capabilities",()=>{
@@ -96,15 +97,43 @@ test("v2 clarification prompt is hash-pinned and includes only bounded escaped c
   assert.match(PROMPT_V2,/Never ask the user to send a password, PIN, OTP/);
 });
 
-test("runner uses v2 only when the owner-scoped context provider returns one context",async()=>{
-  const contextProvider={getContext:async()=>({openQuestion:"Which suburb?",originalRequestSummary:"Food delivery request"})};
-  let seenPrompt="";
-  const port={modelId:"test-context",async interpret(input){seenPrompt=input.prompt;return {outcome:"ok",raw:encoded(valid)};}};
-  const h=harness({contextProvider,interpreterPort:port});
+test("runner always uses v3 and supplies the approved catalogue, with optional prior context",async()=>{
+  assert.equal(PROMPT_V3_VERSION,"v3");
+  assert.equal(createHash("sha256").update(PROMPT_V3).digest("hex"),PROMPT_V3_SHA256);
+  for (const contextProvider of [null,{getContext:async()=>({openQuestion:"Which suburb?",originalRequestSummary:"Food delivery request"})}]) {
+    let seenPrompt="";
+    const port={modelId:"test-context",async interpret(input){seenPrompt=input.prompt;return {outcome:"ok",raw:encoded(valid)};}};
+    const h=harness({contextProvider,interpreterPort:port});
+    assert.equal((await h.runner.runOne()).status,"done");
+    assert.match(seenPrompt,/cv_and_applications/);
+    assert.equal(seenPrompt.includes("<untrusted_prior_context>"),Boolean(contextProvider));
+    assert.equal(h.jobRepository.attempts[0].promptVersion,"v3");
+    assert.equal(h.jobRepository.attempts[0].promptSha256,PROMPT_V3_SHA256);
+  }
+});
+test("v3 catalogue block is deterministic, contains only approved ids and descriptions, and is bounded",()=>{
+  const catalogue=[{id:"alpha",description:{en:"Alpha description"}},{id:"beta",description:{en:"Beta description"}}];
+  const first=buildPromptV3("hello",catalogue);
+  const second=buildPromptV3("hello",catalogue);
+  assert.equal(first,second);
+  const block=first.split("Capability catalogue (fixed, approved data):\n")[1].split("\n\nRules:")[0];
+  assert.deepEqual(JSON.parse(block),[
+    {id:"alpha",description:"Alpha description"},
+    {id:"beta",description:"Beta description"}
+  ]);
+  assert.throws(()=>buildPromptV3("hello",Array.from({length:10},(_,i)=>({id:"id"+i,description:{en:"x".repeat(500)}}))),/600-token/);
+});
+test("one interpretation gate reserves once and retains the existing maximum of three attempts",async()=>{
+  const h=harness({responses:[
+    {outcome:"ok",raw:"not json"},
+    {outcome:"ok",raw:"still not json"},
+    {outcome:"ok",raw:encoded(valid)}
+  ]});
   assert.equal((await h.runner.runOne()).status,"done");
-  assert.match(seenPrompt,/<untrusted_prior_context>/);
-  assert.equal(h.jobRepository.attempts[0].promptVersion,"v2");
-  assert.equal(h.jobRepository.attempts[0].promptSha256,PROMPT_V2_SHA256);
+  assert.equal(h.port.calls,3);
+  assert.equal(h.reserveCalls,1);
+  assert.equal(h.jobRepository.attempts.length,3);
+  assert.deepEqual(h.usageOperations,[["commit","interpretation_text"]]);
 });
 
 test("attempt policy follows primary, primary retry, fallback and stops after three calls",()=>{

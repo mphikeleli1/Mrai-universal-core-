@@ -1,4 +1,4 @@
-import { validateCapabilityPack } from "./pack-contract.js";
+import { validateCapabilityPack, validateCapabilityCatalogueEntry } from "./pack-contract.js";
 export function createCapabilityRegistry(packs = []) {
   if (!Array.isArray(packs)) throw new TypeError("Capability packs must be an array");
   const byId = new Map();
@@ -13,3 +13,17 @@ export function createCapabilityRegistry(packs = []) {
   });
 }
 export const CAPABILITY_REGISTRY = createCapabilityRegistry([]);
+
+export function createCapabilityCatalogue(entries = []) {
+  if (!Array.isArray(entries)) throw new TypeError("Capability catalogue must be an array");
+  const byId = new Map();
+  for (const candidate of entries) {
+    const checked = validateCapabilityCatalogueEntry(candidate);
+    if (!checked.valid || byId.has(checked.value.id)) throw new TypeError("Invalid or duplicate capability catalogue entry");
+    byId.set(checked.value.id, Object.freeze({...checked.value,capability_id:checked.value.id}));
+  }
+  return Object.freeze({
+    list:() => Object.freeze([...byId.values()]),
+    get:id => byId.get(id) ?? null
+  });
+}
