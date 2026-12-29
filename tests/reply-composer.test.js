@@ -18,12 +18,12 @@ const createTestCatalogue=entries=>createCapabilityCatalogue([
 
 test("greeting and mrAI overview list catalogue labels and honest statuses",()=>{
   const reply=composeIntakeReply({interpretation:interpretation("informational"),catalogue:CAPABILITY_CATALOGUE});
-  assert.equal(reply.startsWith("Hi! I'm mrAI.\\n"),true);
+  assert.equal(reply.startsWith("Hi! I'm mrAI.\n"),true);
   assert.match(reply,/What I can do now:/);
   assert.match(reply,/CV and job applications — intake only/);
   assert.doesNotMatch(reply,/I can help with:/);
-  assert.match(reply,/Government Services OS — All SA government services, including unlisted ones\\./);
-  assert.match(reply,/…and other government services\\.$/);
+  assert.match(reply,/Government Services OS — All SA government services, including unlisted ones\./);
+  assert.match(reply,/…and other government services\.$/);
   assert.equal((reply.match(/other government services/gi)||[]).length,1);
 });
 test("known informational capability returns its approved description",()=>{
