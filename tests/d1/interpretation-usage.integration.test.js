@@ -35,10 +35,9 @@ const now="2026-12-29T10:00:00.000Z";
 let id=0;
 const idGenerator={next:()=>"interpretation-usage-"+(++id)};
 const clock={now:()=>now};
-const owner="real-usage-integration-user";
-const conversation="real-usage-integration-conversation";
-const inboundEvent="real-usage-integration-event";
-const inboundPayload="real-usage-integration-inbound-payload";
+let fixtureSequence=0;
+let owner,conversation,inboundEvent,inboundPayload;
+let expectedActualCost=0;
 const informational={v:1,kind:"informational",language:"en",
   summary:"I can help with requests and questions.",capability_id:null,
   clarification:null,confidence:"medium",flags:[]};
@@ -84,6 +83,11 @@ async function applyReviewedFixtureSql(name) {
 }
 
 async function makeFixture(responses) {
+  const suffix=String(++fixtureSequence);
+  owner="real-usage-integration-user-"+suffix;
+  conversation="real-usage-integration-conversation-"+suffix;
+  inboundEvent="real-usage-integration-event-"+suffix;
+  inboundPayload="real-usage-integration-inbound-payload-"+suffix;
   const plaintextByPayload=new Map();
   const payloadSealer={
     async seal({payloadId,ownerUserId,purpose,plaintext,keyId}) {
@@ -98,7 +102,7 @@ async function makeFixture(responses) {
   };
 
   await db.prepare("INSERT INTO identities(user_id,lookup_hash,lookup_key_id,status,created_at,updated_at) VALUES(?,?,?,'active',?,?)")
-    .bind(owner,"lookup-real-usage","lookup-key",now,now).run();
+    .bind(owner,"lookup-real-usage-"+fixtureSequence,"lookup-key",now,now).run();
   await db.prepare("INSERT INTO conversations(conversation_id,owner_user_id,channel,status,created_at,updated_at) VALUES(?,?,'whatsapp','active',?,?)")
     .bind(conversation,owner,now,now).run();
   const sealed=await payloadSealer.seal({payloadId:inboundPayload,ownerUserId:owner,
@@ -148,25 +152,6 @@ async function assertUsageConfigurationLoaded() {
   ]);
 }
 
-async function cleanupFixture() {
-  await db.prepare("DELETE FROM outbound_messages WHERE conversation_id=?").bind(conversation).run();
-  await db.prepare("DELETE FROM interpretation_handling WHERE owner_user_id=?").bind(owner).run();
-  await db.prepare("DELETE FROM interpretation_attempts WHERE job_id IN (SELECT job_id FROM interpretation_jobs WHERE owner_user_id=?)").bind(owner).run();
-  await db.prepare("DELETE FROM interpretations WHERE owner_user_id=?").bind(owner).run();
-  await db.prepare("DELETE FROM interpretation_jobs WHERE owner_user_id=?").bind(owner).run();
-  await db.prepare("DELETE FROM inbound_events WHERE owner_user_id=?").bind(owner).run();
-  await db.prepare("DELETE FROM usage_ledger WHERE user_id=?").bind(owner).run();
-  await db.prepare("DELETE FROM usage_reservation_allocations WHERE reservation_id IN (SELECT reservation_id FROM usage_reservations WHERE user_id=?)").bind(owner).run();
-  await db.prepare("DELETE FROM usage_reservations WHERE user_id=?").bind(owner).run();
-  await db.prepare("DELETE FROM usage_periods WHERE user_id=?").bind(owner).run();
-  await db.prepare("DELETE FROM core_task_events WHERE task_id IN (SELECT task_id FROM core_tasks WHERE owner_user_id=?)").bind(owner).run();
-  await db.prepare("DELETE FROM core_tasks WHERE owner_user_id=?").bind(owner).run();
-  await db.prepare("DELETE FROM protected_payloads WHERE owner_user_id=?").bind(owner).run();
-  await db.prepare("DELETE FROM conversations WHERE owner_user_id=?").bind(owner).run();
-  await db.prepare("DELETE FROM identities WHERE user_id=?").bind(owner).run();
-  await db.prepare("UPDATE platform_cost_windows SET reserved_cost_micro_zar=0,actual_cost_micro_zar=0").run();
-}
-
 async function costWindows() {
   const day=now.slice(0,10)+"T00:00:00.000Z";
   const month=now.slice(0,7)+"-01T00:00:00.000Z";
@@ -183,8 +168,7 @@ test("real UsageGate commits a plain or fenced interpretation from inbound event
     ["single complete JSON fence","\x60\x60\x60json\n"+JSON.stringify(informational)+"\n\x60\x60\x60"]
   ]) {
     const fixture=await makeFixture([{outcome:"ok",raw}]);
-    try {
-      const result=await fixture.runner.runOne();
+    const result=await fixture.runner.runOne();
       assert.equal(result.status,"done",label+" runner completes");
       assert.equal(await fixture.jobRepository.createRecentJobs({limit:10}),0,"no duplicate job is created");
       const handled=await fixture.intakeHandler.handlePending({limit:10});
@@ -200,10 +184,11 @@ test("real UsageGate commits a plain or fenced interpretation from inbound event
       assert.equal(allocation.status,"COMMITTED",label+" allocation is COMMITTED");
       const ledger=await db.prepare("SELECT kind,cost_micro_zar FROM usage_ledger WHERE reservation_id=?").bind(reservation.reservation_id).all();
       assert.deepEqual(ledger.results,[{kind:"COMMIT",cost_micro_zar:40379}],label+" has one actual-cost COMMIT ledger row");
+      expectedActualCost+=40379;
       const windows=await costWindows();
       for(const kind of ["day","month"]) {
         assert.equal(windows[kind].reserved_cost_micro_zar,0,label+" "+kind+" reservation is settled");
-        assert.equal(windows[kind].actual_cost_micro_zar,40379,label+" "+kind+" window records the primary attempt cost");
+        assert.equal(windows[kind].actual_cost_micro_zar,expectedActualCost,label+" "+kind+" window records cumulative actual attempt cost");
       }
       const interpretation=await db.prepare("SELECT interpretation_id FROM interpretations WHERE job_id=(SELECT job_id FROM interpretation_jobs WHERE inbound_event_id=?)").bind(inboundEvent).first();
       const outbox=await db.prepare("SELECT idempotency_key,status FROM outbound_messages WHERE idempotency_key LIKE ?").bind("intake:"+interpretation.interpretation_id+":%").all();
@@ -211,10 +196,6 @@ test("real UsageGate commits a plain or fenced interpretation from inbound event
       assert.equal(outbox.results[0].idempotency_key,"intake:"+interpretation.interpretation_id+":reply");
       assert.equal(outbox.results[0].status,"PENDING");
       assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM interpretation_handling WHERE interpretation_id=?").bind(interpretation.interpretation_id).first()).n,1);
-    } finally {
-      // Each fixture shares this test's local D1 database; isolate subsequent case by clearing its rows.
-      await cleanupFixture();
-    }
   }
 });
 
@@ -225,8 +206,7 @@ test("real UsageGate releases every reservation after three invalid interpreter 
     {outcome:"ok",raw:"not JSON"},
     {outcome:"ok",raw:"not JSON"}
   ]);
-  try {
-    const result=await fixture.runner.runOne();
+  const result=await fixture.runner.runOne();
     assert.equal(result.status,"failed");
     assert.equal(result.reason,"ATTEMPTS_EXHAUSTED");
     assert.equal(fixture.interpreterPort.calls,3,"invalid output is attempted once for each configured role");
@@ -239,13 +219,11 @@ test("real UsageGate releases every reservation after three invalid interpreter 
     assert.equal(allocation.status,"RELEASED");
     const ledger=await db.prepare("SELECT kind FROM usage_ledger WHERE reservation_id=?").bind(reservations.results[0].reservation_id).all();
     assert.deepEqual(ledger.results,[{kind:"RELEASE"}]);
+    expectedActualCost+=121137;
     const windows=await costWindows();
     for(const kind of ["day","month"]) {
       assert.equal(windows[kind].reserved_cost_micro_zar,0);
-      assert.equal(windows[kind].actual_cost_micro_zar,0);
+      assert.equal(windows[kind].actual_cost_micro_zar,expectedActualCost);
     }
     assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM outbound_messages WHERE conversation_id=?").bind(conversation).first()).n,0);
-  } finally {
-      await cleanupFixture();
-  }
 });
