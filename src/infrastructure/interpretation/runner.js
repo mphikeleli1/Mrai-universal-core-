@@ -108,8 +108,9 @@ function logInvalidOutput(raw, finishReason, failureClass, completionTokens, req
   const subClass = code === "fenced"
     ? (safeFenceSubClasses.includes(failureSubClass) ? failureSubClass : null)
     : code === "other" ? (safeSubClasses.includes(failureSubClass) ? failureSubClass : "other_unknown") : null;
+  const detail = safeDetails.includes(diagnosticDetail) ? " detail=" + diagnosticDetail : "";
   const sub = subClass ? " sub=" + subClass : "";
-  console.warn("AI_OUTPUT_INVALID class=" + code + " reason=" + reason + sub + " finish=" + finish +
+  console.warn("AI_OUTPUT_INVALID class=" + code + " reason=" + reason + detail + sub + " finish=" + finish +
     " requested_max=" + requestedMaxBucket(requestedMaxOutputTokens) +
     " completion_tokens=" + completionTokensBucket(completionTokens) +
     " len_bucket=" + lengthBucket(text.length));
