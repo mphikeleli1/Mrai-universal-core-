@@ -173,3 +173,14 @@ test("full catalogue stays within the prompt budget and overview nests shared ca
   assert.match(overview,/Government Services OS/);
   assert.match(overview,/and other government services/i);
 });
+
+
+test("open-scope government OS is recognised but cannot create a task while coming soon",()=>{
+  const value=interpretation("propose",{capability_id:"gov_services_os"});
+  const entry=CAPABILITY_CATALOGUE.get("gov_services_os");
+  const decision=decideIntakeReply({interpretation:value,capabilityPack:entry});
+  assert.equal(decision.reply,"coming_soon");
+  assert.equal(decision.createTask,false);
+  assert.equal(composeIntakeReply({interpretation:value,decision,catalogue:CAPABILITY_CATALOGUE}),
+    "Government Services OS is coming soon.");
+});
