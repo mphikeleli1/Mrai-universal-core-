@@ -36,10 +36,13 @@ test("new Core keeps the immutable foundation and includes usage metering plus r
   assert.match(intakeSql,/CREATE TABLE intake_abort/);
   assert.match(intakeSql,/CREATE UNIQUE INDEX idx_one_open_clarifying_task_per_owner/);
   assert.match(intakeSql,/ON core_tasks\(owner_user_id\) WHERE lifecycle_status=\x27CLARIFYING\x27/);
-  assert.match(diagnosticsSql,/CREATE TABLE interpretation_runner_daily/);
-  assert.doesNotMatch(diagnosticsSql,/\b(user_id|owner_user_id|phone_number|message_body|job_id)\b/i);
+  assert.match(diagnosticsSql,/CREATE TABLE IF NOT EXISTS interpretation_runner_daily/);
+  assert.match(diagnosticsSql,/CREATE INDEX IF NOT EXISTS idx_interpretation_runner_daily_day/);
+  assert.doesNotMatch(diagnosticsSql,/CREATE TABLE interpretation_runner_daily\s*\(/);
+  assert.doesNotMatch(diagnosticsSql,/CREATE INDEX idx_interpretation_runner_daily_day\s/);
+  assert.doesNotMatch(diagnosticsSql,/\\b(user_id|owner_user_id|phone_number|message_body|job_id)\\b/i);
   assert.match(replyKindsSql,/ALTER TABLE interpretation_handling RENAME TO interpretation_handling_v1/);
-  assert.match(replyKindsSql,/INSERT INTO interpretation_handling[\s\S]*FROM interpretation_handling_v1/);
+  assert.match(replyKindsSql,/INSERT INTO interpretation_handling[\\s\\S]*FROM interpretation_handling_v1/);
   assert.match(replyKindsSql,/DROP TABLE interpretation_handling_v1/);
   assert.match(replyKindsSql,/coming_soon/);
   assert.match(replyKindsSql,/unconfigured/);
@@ -57,7 +60,7 @@ test("local Wrangler configuration cannot target a remote or disable enforcement
   assert.equal(config.d1_databases[0].database_id,"00000000-0000-0000-0000-000000000001");
   assert.equal(config.d1_databases[0].migrations_dir,"migrations");
   assert.equal(config.env,undefined);
-  assert.doesNotMatch(await readFile(new URL("../wrangler.jsonc",import.meta.url),"utf8"),/USAGE_ENFORCEMENT\s*[:=]\s*["']off["']/);
+  assert.doesNotMatch(await readFile(new URL("../wrangler.jsonc",import.meta.url),"utf8"),/USAGE_ENFORCEMENT\\s*[:=]\\s*["']off["']/);
 });
 
 
@@ -65,7 +68,7 @@ test("every reply emitted by decideIntakeReply is accepted by the interpretation
   const policy=await readFile(new URL("../src/core/intake/reply-policy.js",import.meta.url),"utf8");
   const migration=await readFile(new URL("../migrations/0007_interpretation_handling_reply_kinds.sql",import.meta.url),"utf8");
   const emitted=[...policy.matchAll(/reply:"([a-z_]+)"/g)].map(match=>match[1]);
-  const check=migration.match(/reply_kind TEXT NOT NULL CHECK\(reply_kind IN \(([\s\S]*?)\)\)/);
+  const check=migration.match(/reply_kind TEXT NOT NULL CHECK\\(reply_kind IN \\(([\\s\\S]*?)\\)\\)/);
   assert.ok(check,"reply_kind CHECK constraint must be present");
   const accepted=[...check[1].matchAll(/'([a-z_]+)'/g)].map(match=>match[1]);
   assert.ok(emitted.length>0,"reply policy must expose its reply decisions");
