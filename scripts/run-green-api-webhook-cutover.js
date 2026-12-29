@@ -5,6 +5,8 @@ import { GREEN_API_ALLOWED_HOST } from "./green-api-host.js";
 
 const WORKER_NAME = "mrai-live-test";
 const CLOUDFLARE_API = "https://api.cloudflare.com/client/v4";
+const SETTINGS_APPLY_TIMEOUT_MS = 5 * 60 * 1000 + 30 * 1000;
+const SETTINGS_POLL_INTERVAL_MS = 10 * 1000;
 
 function readConfig(env) {
   if (typeof env.CLOUDFLARE_ACCOUNT_ID !== "string" ||
@@ -39,11 +41,98 @@ function installWorkerSecret(token) {
   if (result.error || result.status !== 0) throw new Error("secret installation failed");
 }
 
+function settingsMatch(settings, expected) {
+  return settings?.webhookUrl === expected.webhookUrl &&
+    settings?.incomingWebhook === expected.incomingWebhook &&
+    settings?.outgoingWebhook === expected.outgoingWebhook;
+}
+
+async function verifySettingsApplied({ fetchImpl, settingsUrl, expected, now, sleep }) {
+  const deadline = now() + SETTINGS_APPLY_TIMEOUT_MS;
+  let lastFailure = "settings_not_applied";
+  while (true) {
+    try {
+      const response = await fetchImpl(settingsUrl, {
+        method: "GET", headers: { Accept: "application/json" },
+        redirect: "error", cache: "no-store", signal: AbortSignal.timeout(5000)
+      });
+      const settings = await readJson(response);
+      if (settingsMatch(settings, expected)) return;
+      lastFailure = "settings_not_applied";
+    } catch {
+      lastFailure = "settings_unavailable";
+    }
+    const remaining = deadline - now();
+    if (remaining <= 0) throw new Error(lastFailure);
+    await sleep(Math.min(SETTINGS_POLL_INTERVAL_MS, remaining));
+  }
+}
+
+async function applySettings({ fetchImpl, settingsUrl, settings }) {
+  const response = await fetchImpl(settingsUrl, {
+    method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json" },
+    body: JSON.stringify(settings), redirect: "error", cache: "no-store",
+    signal: AbortSignal.timeout(15000)
+  });
+  if (!response?.ok) {
+    const error = new Error("Green API setSettings failed");
+    error.httpStatus = response.status;
+    throw error;
+  }
+  const result = await readJson(response);
+  if (result.saveSettings !== true) throw new Error("Green API did not confirm settings save");
+}
+
+async function verifyWebhookAuthentication({ fetchImpl, webhookUrl, token }) {
+  const body = JSON.stringify({ typeWebhook: "mraiCutoverProbe" });
+  const common = {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Accept: "application/json" },
+    body, redirect: "error", cache: "no-store", signal: AbortSignal.timeout(10000)
+  };
+  const missing = await fetchImpl(webhookUrl, common);
+  if (missing.status !== 401) throw new Error("webhook_missing_token_probe_failed");
+  const wrong = await fetchImpl(webhookUrl, {
+    ...common, headers: { ...common.headers, Authorization: "Bearer invalid-cutover-probe-token" }
+  });
+  if (wrong.status !== 401) throw new Error("webhook_wrong_token_probe_failed");
+  const accepted = await fetchImpl(webhookUrl, {
+    ...common, headers: { ...common.headers, Authorization: "Bearer " + token }
+  });
+  if (accepted.status !== 200) throw new Error("webhook_valid_token_probe_failed");
+}
+
+function snapshotPreviousSettings(settings, targetWebhookUrl) {
+  if (typeof settings?.webhookUrl !== "string" ||
+      !["yes", "no"].includes(settings.incomingWebhook) ||
+      !["yes", "no"].includes(settings.outgoingWebhook)) {
+    throw new Error("previous_settings_incomplete");
+  }
+  const previousToken = settings.webhookUrlToken;
+  if (settings.webhookUrl && typeof previousToken !== "string") {
+    throw new Error("previous_webhook_token_unreadable");
+  }
+  if (typeof previousToken === "string" && /[*•…]/.test(previousToken)) {
+    throw new Error("previous_webhook_token_masked");
+  }
+  if (settings.webhookUrl !== "") {
+    throw new Error("existing_webhook_configured_manual_review_required");
+  }
+  return {
+    webhookUrl: settings.webhookUrl,
+    webhookUrlToken: typeof previousToken === "string" ? previousToken : "",
+    incomingWebhook: settings.incomingWebhook,
+    outgoingWebhook: settings.outgoingWebhook
+  };
+}
+
 export async function runGreenApiWebhookCutover({
   env = process.env, fetchImpl = fetch, installSecret = installWorkerSecret,
   createToken = () => randomBytes(36).toString("base64url"),
   maskSecret = value => process.stdout.write("::add-mask::" + value + "\n"),
-  onStage = () => {}
+  onStage = () => {},
+  now = () => Date.now(),
+  sleep = milliseconds => new Promise(resolve => setTimeout(resolve, milliseconds))
 } = {}) {
   onStage("config");
   const config = readConfig(env);
@@ -60,11 +149,21 @@ export async function runGreenApiWebhookCutover({
   }
 
   const origin = "https://" + WORKER_NAME + "." + subdomain + ".workers.dev";
+  const webhookUrl = origin + "/webhook/whatsapp";
   onStage("health");
   const health = await fetchImpl(origin + "/health", {
     method: "GET", redirect: "error", cache: "no-store", signal: AbortSignal.timeout(10000)
   });
   if (!health?.ok || (await health.text()).trim() !== "ok") throw new Error("worker health check failed");
+
+  const settingsUrl = method => config.apiBase + "/waInstance" + encodeURIComponent(config.instanceId) +
+    "/" + method + "/" + encodeURIComponent(config.apiToken);
+  onStage("preflight_snapshot");
+  const previousResponse = await fetchImpl(settingsUrl("getSettings"), {
+    method: "GET", headers: { Accept: "application/json" },
+    redirect: "error", cache: "no-store", signal: AbortSignal.timeout(15000)
+  });
+  const previousSettings = snapshotPreviousSettings(await readJson(previousResponse), webhookUrl);
 
   onStage("secret_install");
   const token = createToken();
@@ -72,31 +171,48 @@ export async function runGreenApiWebhookCutover({
   maskSecret(token);
   installSecret(token);
 
-  onStage("set_settings");
-  const webhookUrl = origin + "/webhook/whatsapp";
-  const settingsUrl = method => config.apiBase + "/waInstance" + encodeURIComponent(config.instanceId) +
-    "/" + method + "/" + encodeURIComponent(config.apiToken);
-  const setResponse = await fetchImpl(settingsUrl("setSettings"), {
-    method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json" },
-    body: JSON.stringify({
-      webhookUrl, webhookUrlToken: "Bearer " + token,
-      incomingWebhook: "yes", outgoingWebhook: "yes"
-    }),
-    redirect: "error", cache: "no-store", signal: AbortSignal.timeout(15000)
-  });
-  if (!setResponse?.ok) { const error = new Error("Green API setSettings failed"); error.httpStatus = setResponse.status; throw error; }
+  const desiredSettings = {
+    webhookUrl, webhookUrlToken: "Bearer " + token,
+    incomingWebhook: "yes", outgoingWebhook: "no"
+  };
+  let settingsMutationAttempted = false;
+  try {
+    onStage("set_settings");
+    settingsMutationAttempted = true;
+    await applySettings({ fetchImpl, settingsUrl: settingsUrl("setSettings"), settings: desiredSettings });
 
-  onStage("verify");
-  const getResponse = await fetchImpl(settingsUrl("getSettings"), {
-    method: "GET", headers: { Accept: "application/json" },
-    redirect: "error", cache: "no-store", signal: AbortSignal.timeout(15000)
-  });
-  const settings = await readJson(getResponse);
-  if (typeof settings.webhookUrl !== "string") throw new Error("settings missing webhook URL");
-  const actual = new URL(settings.webhookUrl);
-  const expected = new URL(webhookUrl);
-  if (actual.protocol !== "https:" || actual.hostname !== expected.hostname ||
-      actual.pathname !== expected.pathname) throw new Error("webhook host verification failed");
+    onStage("verify");
+    await verifySettingsApplied({
+      fetchImpl, settingsUrl: settingsUrl("getSettings"),
+      expected: { webhookUrl, incomingWebhook: "yes", outgoingWebhook: "no" }, now, sleep
+    });
+
+    onStage("webhook_auth_probes");
+    await verifyWebhookAuthentication({ fetchImpl, webhookUrl, token });
+  } catch (error) {
+    if (settingsMutationAttempted) {
+      try {
+        onStage("rollback");
+        await applySettings({
+          fetchImpl, settingsUrl: settingsUrl("setSettings"),
+          settings: previousSettings
+        });
+        await verifySettingsApplied({
+          fetchImpl, settingsUrl: settingsUrl("getSettings"),
+          expected: {
+            webhookUrl: previousSettings.webhookUrl,
+            incomingWebhook: previousSettings.incomingWebhook,
+            outgoingWebhook: previousSettings.outgoingWebhook
+          }, now, sleep
+        });
+      } catch {
+        const rollbackError = new Error("rollback_failed");
+        rollbackError.cause = error;
+        throw rollbackError;
+      }
+    }
+    throw error;
+  }
 }
 
 async function main() {
@@ -106,7 +222,15 @@ async function main() {
     process.stdout.write("PASS\n");
   } catch (error) {
     const status = Number.isInteger(error?.httpStatus) ? " status=" + error.httpStatus : "";
-    process.stdout.write("FAIL stage=" + stage + status + "\n");
+    const safeReasons = [
+      "webhook_missing_token_probe_failed", "webhook_wrong_token_probe_failed",
+      "webhook_valid_token_probe_failed", "previous_settings_incomplete",
+      "previous_webhook_token_unreadable", "previous_webhook_token_masked",
+      "existing_webhook_configured_manual_review_required", "rollback_failed",
+      "settings_not_applied", "settings_unavailable"
+    ];
+    const safeFailure = safeReasons.includes(error?.message) ? " reason=" + error.message : "";
+    process.stdout.write("FAIL stage=" + stage + status + safeFailure + "\n");
     process.exitCode = 1;
   }
 }
