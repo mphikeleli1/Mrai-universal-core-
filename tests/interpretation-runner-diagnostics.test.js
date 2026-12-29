@@ -163,18 +163,24 @@ test("invalid output diagnostics expose only allowlisted reasons and structural 
   assert.doesNotMatch(lines.join("\n"),/PRIVATE_PROMPT_SENTINEL|PRIVATE_MODEL_OUTPUT_SENTINEL/);
 });
 
-test("runner-level transport failures log only the fixed role and reason", async () => {
-  const responses=[new Error("PRIVATE_TRANSPORT_ERROR_SENTINEL")];
-  const lines=[];
-  const originalWarn=console.warn, originalInfo=console.info;
-  try {
-    console.warn=line=>lines.push(String(line));
-    console.info=line=>lines.push(String(line));
-    const result=await diagnosticRunnerFixture({responses}).runOne();
-    assert.equal(result.status,"done");
-  } finally { console.warn=originalWarn; console.info=originalInfo; }
-  assert.ok(lines.includes("AI_ATTEMPT_FAILED role=primary reason=TRANSPORT"));
-  assert.doesNotMatch(lines.join("\n"),/PRIVATE_PROMPT_SENTINEL|PRIVATE_TRANSPORT_ERROR_SENTINEL/);
+test("runner-level timeout and transport failures log only fixed role and reason", async () => {
+  const cases=[
+    [new Error("PRIVATE_TRANSPORT_ERROR_SENTINEL"),"TRANSPORT"],
+    [{outcome:"error",reason:"TIMEOUT"},"TIMEOUT"]
+  ];
+  for(const [response,expected] of cases){
+    const responses=[response];
+    const lines=[];
+    const originalWarn=console.warn, originalInfo=console.info;
+    try {
+      console.warn=line=>lines.push(String(line));
+      console.info=line=>lines.push(String(line));
+      const result=await diagnosticRunnerFixture({responses}).runOne();
+      assert.equal(result.status,"done");
+    } finally { console.warn=originalWarn; console.info=originalInfo; }
+    assert.ok(lines.includes("AI_ATTEMPT_FAILED role=primary reason="+expected));
+    assert.doesNotMatch(lines.join("\n"),/PRIVATE_PROMPT_SENTINEL|PRIVATE_TRANSPORT_ERROR_SENTINEL/);
+  }
 });
 
 
