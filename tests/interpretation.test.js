@@ -404,3 +404,22 @@ test("301-character clarification is classified as length_exceeded", async () =>
     console.warn = original;
   }
 });
+
+test("extra key takes precedence over an overlong clarification", async () => {
+  const original = console.warn;
+  const lines = [];
+  console.warn = value => lines.push(String(value));
+  try {
+    const invalid = { ...valid, kind: "clarify", clarification: "x".repeat(301), extra: true };
+    const h = harness({ responses: [
+      { outcome: "ok", raw: encoded(invalid) },
+      { outcome: "ok", raw: encoded(valid) }
+    ] });
+    assert.equal((await h.runner.runOne()).status, "done");
+    assert.equal(h.port.calls, 2);
+    assert.equal(lines.length, 1);
+    assert.match(lines[0], /^AI_OUTPUT_INVALID class=key_mismatch finish=other len_bucket=401\\+$/);
+  } finally {
+    console.warn = original;
+  }
+});
