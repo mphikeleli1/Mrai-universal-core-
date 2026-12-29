@@ -1,4 +1,5 @@
 import { pathToFileURL } from "node:url";
+import { GREEN_API_ALLOWED_HOST } from "./green-api-host.js";
 
 const CLOUDFLARE_API = "https://api.cloudflare.com/client/v4";
 const WORKER_NAME = "mrai-live-test";
@@ -11,18 +12,43 @@ const WEBHOOK_FLAGS = [
   "statusInstanceChangedWebhook"
 ];
 
-function readConfig(env) {
+class SnapshotConfigurationError extends Error {
+  constructor(setting) {
+    super("invalid configuration");
+    this.setting = setting;
+  }
+}
+
+export function readConfig(env) {
   if (typeof env.CLOUDFLARE_ACCOUNT_ID !== "string" ||
-      !/^[a-f0-9]{32}$/i.test(env.CLOUDFLARE_ACCOUNT_ID) ||
-      typeof env.CLOUDFLARE_API_TOKEN !== "string" || !env.CLOUDFLARE_API_TOKEN ||
-      typeof env.GREEN_API_INSTANCE_ID !== "string" || !/^\d{6,20}$/.test(env.GREEN_API_INSTANCE_ID) ||
-      typeof env.GREEN_API_API_TOKEN !== "string" || env.GREEN_API_API_TOKEN.length < 20 ||
-      env.GREEN_API_API_TOKEN.trim() !== env.GREEN_API_API_TOKEN) throw new Error("invalid credentials");
+      !/^[a-f0-9]{32}$/i.test(env.CLOUDFLARE_ACCOUNT_ID)) {
+    throw new SnapshotConfigurationError("CLOUDFLARE_ACCOUNT_ID");
+  }
+  if (typeof env.CLOUDFLARE_API_TOKEN !== "string" ||
+      !env.CLOUDFLARE_API_TOKEN || env.CLOUDFLARE_API_TOKEN.trim() !== env.CLOUDFLARE_API_TOKEN) {
+    throw new SnapshotConfigurationError("CLOUDFLARE_API_TOKEN");
+  }
+  if (typeof env.GREEN_API_INSTANCE_ID !== "string" ||
+      !/^\\d{6,20}$/.test(env.GREEN_API_INSTANCE_ID)) {
+    throw new SnapshotConfigurationError("GREEN_API_INSTANCE_ID");
+  }
+  if (typeof env.GREEN_API_API_TOKEN !== "string" || env.GREEN_API_API_TOKEN.length < 20 ||
+      env.GREEN_API_API_TOKEN.trim() !== env.GREEN_API_API_TOKEN) {
+    throw new SnapshotConfigurationError("GREEN_API_API_TOKEN");
+  }
+  if (typeof env.GREEN_API_BASE_URL !== "string" ||
+      env.GREEN_API_BASE_URL.trim() !== env.GREEN_API_BASE_URL) {
+    throw new SnapshotConfigurationError("GREEN_API_BASE_URL");
+  }
   let base;
-  try { base = new URL(env.GREEN_API_BASE_URL); } catch { throw new Error("invalid provider URL"); }
+  try { base = new URL(env.GREEN_API_BASE_URL); } catch {
+    throw new SnapshotConfigurationError("GREEN_API_BASE_URL");
+  }
   if (base.protocol !== "https:" || base.username || base.password || base.port ||
       base.pathname !== "/" || base.search || base.hash ||
-      !/^([a-z0-9-]+\.)*green-api\.com$/i.test(base.hostname)) throw new Error("invalid provider URL");
+      !GREEN_API_ALLOWED_HOST.test(base.hostname)) {
+    throw new SnapshotConfigurationError("GREEN_API_BASE_URL");
+  }
   return {
     accountId: env.CLOUDFLARE_ACCOUNT_ID, cloudflareToken: env.CLOUDFLARE_API_TOKEN,
     instanceId: env.GREEN_API_INSTANCE_ID, apiToken: env.GREEN_API_API_TOKEN, apiBase: base.origin
@@ -123,8 +149,10 @@ async function main() {
   } catch (error) {
     const stage = ["whatsapp_settings", "cloudflare_worker_secrets"].includes(error?.stage)
       ? error.stage : "configuration";
+    const setting = ["CLOUDFLARE_ACCOUNT_ID", "CLOUDFLARE_API_TOKEN", "GREEN_API_INSTANCE_ID",
+      "GREEN_API_API_TOKEN", "GREEN_API_BASE_URL"].includes(error?.setting) ? " setting=" + error.setting : "";
     const status = Number.isInteger(error?.httpStatus) ? " status=" + error.httpStatus : "";
-    process.stdout.write("FAIL stage=" + stage + status + "\n");
+    process.stdout.write("FAIL stage=" + stage + setting + status + "\n");
     process.exitCode = 1;
   }
 }
