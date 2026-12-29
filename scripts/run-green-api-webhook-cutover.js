@@ -43,7 +43,7 @@ function installWorkerSecret(token) {
 
 function settingsMatch(settings, webhookUrl) {
   if (typeof settings?.webhookUrl !== "string" ||
-      settings.incomingWebhook !== "yes" || settings.outgoingWebhook !== "yes") return false;
+      settings.incomingWebhook !== "yes" || settings.outgoingWebhook !== "no") return false;
   try {
     const actual = new URL(settings.webhookUrl);
     const expected = new URL(webhookUrl);
@@ -75,6 +75,25 @@ async function verifySettingsApplied({ fetchImpl, settingsUrl, webhookUrl, now, 
     if (remaining <= 0) throw new Error(lastFailure);
     await sleep(Math.min(SETTINGS_POLL_INTERVAL_MS, remaining));
   }
+}
+
+async function verifyWebhookAuthentication({ fetchImpl, webhookUrl, token }) {
+  const body = JSON.stringify({ typeWebhook: "mraiCutoverProbe" });
+  const common = {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Accept: "application/json" },
+    body, redirect: "error", cache: "no-store", signal: AbortSignal.timeout(10000)
+  };
+  const missing = await fetchImpl(webhookUrl, common);
+  if (missing.status !== 401) throw new Error("webhook_missing_token_probe_failed");
+  const wrong = await fetchImpl(webhookUrl, {
+    ...common, headers: { ...common.headers, Authorization: "Bearer invalid-cutover-probe-token" }
+  });
+  if (wrong.status !== 401) throw new Error("webhook_wrong_token_probe_failed");
+  const accepted = await fetchImpl(webhookUrl, {
+    ...common, headers: { ...common.headers, Authorization: "Bearer " + token }
+  });
+  if (accepted.status !== 200) throw new Error("webhook_valid_token_probe_failed");
 }
 
 export async function runGreenApiWebhookCutover({
@@ -120,7 +139,7 @@ export async function runGreenApiWebhookCutover({
     method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json" },
     body: JSON.stringify({
       webhookUrl, webhookUrlToken: "Bearer " + token,
-      incomingWebhook: "yes", outgoingWebhook: "yes"
+      incomingWebhook: "yes", outgoingWebhook: "no"
     }),
     redirect: "error", cache: "no-store", signal: AbortSignal.timeout(15000)
   });
@@ -136,6 +155,9 @@ export async function runGreenApiWebhookCutover({
   await verifySettingsApplied({
     fetchImpl, settingsUrl: settingsUrl("getSettings"), webhookUrl, now, sleep
   });
+
+  onStage("webhook_auth_probes");
+  await verifyWebhookAuthentication({ fetchImpl, webhookUrl, token });
 }
 
 async function main() {
@@ -145,7 +167,10 @@ async function main() {
     process.stdout.write("PASS\n");
   } catch (error) {
     const status = Number.isInteger(error?.httpStatus) ? " status=" + error.httpStatus : "";
-    process.stdout.write("FAIL stage=" + stage + status + "\n");
+    const safeFailure = typeof error?.message === "string" &&
+      /^webhook_(missing|wrong|valid)_token_probe_failed$/.test(error.message)
+      ? " reason=" + error.message : "";
+    process.stdout.write("FAIL stage=" + stage + status + safeFailure + "\n");
     process.exitCode = 1;
   }
 }
