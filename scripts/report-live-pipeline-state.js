@@ -102,6 +102,14 @@ export const LIVE_HANDLING_COUNTS_QUERY = `
   ORDER BY reply_kind
 `;
 
+export const LIVE_UNHANDLED_DONE_COUNT_QUERY = `
+  SELECT COUNT(*) AS count
+  FROM interpretations AS i
+  JOIN interpretation_jobs AS j ON j.job_id = i.job_id
+  LEFT JOIN interpretation_handling AS h ON h.interpretation_id = i.interpretation_id
+  WHERE j.status = 'DONE' AND h.interpretation_id IS NULL
+`;
+
 export const LIVE_UNHANDLED_DONE_QUERY = `
   SELECT i.interpretation_id, j.job_id, j.status, j.created_at,
     COALESCE(h.reply_kind, 'NONE') AS handling_status,
@@ -421,6 +429,7 @@ async function main() {
       ["schema_objects", LIVE_SCHEMA_OBJECTS_QUERY, formatSchemaObjectRow],
       ["migration_ledger", LIVE_MIGRATION_LEDGER_QUERY, formatMigrationLedgerRow],
       ["handling_counts", LIVE_HANDLING_COUNTS_QUERY, formatHandlingCountRow],
+      ["unhandled_done_count", LIVE_UNHANDLED_DONE_COUNT_QUERY, row => { if (!Number.isSafeInteger(Number(row.count)) || Number(row.count) < 0) { const error = new Error("Invalid unhandled count row"); error.code = "D1_ROW_INVALID"; throw error; } return "UNHANDLED_DONE_COUNT count=" + Number(row.count); }],
       ["unhandled_done", LIVE_UNHANDLED_DONE_QUERY, formatUnhandledDoneRow]
     ];
     for (const [name, sql, format] of diagnosticQueries) {
