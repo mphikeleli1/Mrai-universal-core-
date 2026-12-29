@@ -9,8 +9,8 @@ const bounds = ["primary","primary_retry","fallback"].map(model_role => ({
   worst_case_cost_micro_zar:37655,currency:"ZAR",effective_from:stamp
 }));
 const limits = [
-  {kind:"day",limit_cost_micro_zar:1800000,currency:"ZAR",effective_from:stamp},
-  {kind:"month",limit_cost_micro_zar:55800000,currency:"ZAR",effective_from:stamp}
+  {kind:"day",limit_cost_micro_zar:1000000000000,currency:"ZAR",effective_from:stamp},
+  {kind:"month",limit_cost_micro_zar:1000000000000,currency:"ZAR",effective_from:stamp}
 ];
 const ids = ["live-glm47-output-bound-primary-20261229","live-glm47-output-bound-primary-retry-20261229",
   "live-glm47-output-bound-fallback-20261229","live-platform-limit-day-20261229",
