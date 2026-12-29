@@ -29,11 +29,33 @@ function readConfig(env) {
   };
 }
 
-async function readJson(response) {
-  if (!response?.ok) throw new Error("request failed");
-  const value = await response.json();
-  if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("invalid response");
-  return value;
+class SnapshotReadError extends Error {
+  constructor(stage, status = null) {
+    super("snapshot read failed");
+    this.stage = stage;
+    this.httpStatus = Number.isInteger(status) ? status : null;
+  }
+}
+
+async function readEndpoint(fetchImpl, url, options, stage) {
+  let response;
+  try {
+    response = await fetchImpl(url, options);
+  } catch {
+    throw new SnapshotReadError(stage);
+  }
+  const status = Number.isInteger(response?.status) ? response.status : null;
+  if (!response?.ok) throw new SnapshotReadError(stage, status);
+  let value;
+  try {
+    value = await response.json();
+  } catch {
+    throw new SnapshotReadError(stage, status);
+  }
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    throw new SnapshotReadError(stage, status);
+  }
+  return { value, status };
 }
 
 function safeWebhookUrl(value) {
@@ -75,14 +97,22 @@ export async function runReadOnlyWebhookSnapshot({ env = process.env, fetchImpl 
   const headers = { Authorization: "Bearer " + config.cloudflareToken, Accept: "application/json" };
   const settingsUrl = config.apiBase + "/waInstance" + encodeURIComponent(config.instanceId) +
     "/getSettings/" + encodeURIComponent(config.apiToken);
-  const [settingsResponse, secretsResponse] = await Promise.all([
-    fetchImpl(settingsUrl, { method: "GET", headers: { Accept: "application/json" }, redirect: "error", cache: "no-store", signal: AbortSignal.timeout(15000) }),
-    fetchImpl(CLOUDFLARE_API + "/accounts/" + encodeURIComponent(config.accountId) +
+  const settingsRead = await readEndpoint(fetchImpl, settingsUrl, {
+    method: "GET", headers: { Accept: "application/json" }, redirect: "error",
+    cache: "no-store", signal: AbortSignal.timeout(15000)
+  }, "whatsapp_settings");
+  const secretsRead = await readEndpoint(fetchImpl,
+    CLOUDFLARE_API + "/accounts/" + encodeURIComponent(config.accountId) +
       "/workers/scripts/" + encodeURIComponent(WORKER_NAME) + "/secrets",
-      { method: "GET", headers, redirect: "error", cache: "no-store", signal: AbortSignal.timeout(15000) })
-  ]);
-  const [settings, secrets] = await Promise.all([readJson(settingsResponse), readJson(secretsResponse)]);
-  if (secrets.success !== true || !Array.isArray(secrets.result)) throw new Error("secret inventory unavailable");
+    { method: "GET", headers, redirect: "error", cache: "no-store",
+      signal: AbortSignal.timeout(15000) },
+    "cloudflare_worker_secrets"
+  );
+  const settings = settingsRead.value;
+  const secrets = secretsRead.value;
+  if (secrets.success !== true || !Array.isArray(secrets.result)) {
+    throw new SnapshotReadError("cloudflare_worker_secrets", secretsRead.status);
+  }
   const names = secrets.result.map(item => item?.name).filter(name => typeof name === "string");
   write(formatSafeSnapshot(settings, names));
 }
@@ -90,8 +120,11 @@ export async function runReadOnlyWebhookSnapshot({ env = process.env, fetchImpl 
 async function main() {
   try {
     await runReadOnlyWebhookSnapshot();
-  } catch {
-    process.stdout.write("FAIL stage=read_only_snapshot\n");
+  } catch (error) {
+    const stage = ["whatsapp_settings", "cloudflare_worker_secrets"].includes(error?.stage)
+      ? error.stage : "configuration";
+    const status = Number.isInteger(error?.httpStatus) ? " status=" + error.httpStatus : "";
+    process.stdout.write("FAIL stage=" + stage + status + "\n");
     process.exitCode = 1;
   }
 }
