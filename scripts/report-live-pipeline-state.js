@@ -113,6 +113,7 @@ export const LIVE_UNHANDLED_DONE_COUNT_QUERY = `
 export const LIVE_UNHANDLED_DONE_QUERY = `
   SELECT i.interpretation_id, j.job_id, j.status, j.created_at,
     COALESCE(h.reply_kind, 'NONE') AS handling_status,
+    CASE WHEN h.task_id IS NULL THEN 'NONE' ELSE 'PRESENT' END AS task_status,
     COALESCE((
       SELECT GROUP_CONCAT(DISTINCT o.status)
       FROM outbound_messages AS o
@@ -121,7 +122,7 @@ export const LIVE_UNHANDLED_DONE_QUERY = `
   FROM interpretations AS i
   JOIN interpretation_jobs AS j ON j.job_id = i.job_id
   LEFT JOIN interpretation_handling AS h ON h.interpretation_id = i.interpretation_id
-  WHERE j.status = 'DONE' AND h.interpretation_id IS NULL
+  WHERE j.status = 'DONE'
   ORDER BY j.created_at DESC, i.interpretation_id DESC
   LIMIT 10
 `;
@@ -158,7 +159,8 @@ export function formatUnhandledDoneRow(row) {
     ? row.outbox_status.split(",") : ["NONE"];
   if (!row || typeof row.interpretation_id !== "string" || !row.interpretation_id ||
       typeof row.job_id !== "string" || !row.job_id || row.status !== "DONE" ||
-      row.handling_status !== "NONE" || typeof row.created_at !== "string" ||
+      typeof row.handling_status !== "string" || !/^(NONE|[a-z_]{1,64})$/.test(row.handling_status) ||
+      !["NONE","PRESENT"].includes(row.task_status) || typeof row.created_at !== "string" ||
       !Number.isFinite(Date.parse(row.created_at)) ||
       statuses.some(status => status !== "NONE" && !SAFE_OUTBOX_STATUSES.has(status))) {
     const error = new Error("Invalid unhandled interpretation diagnostic row"); error.code = "D1_ROW_INVALID"; throw error;
@@ -166,7 +168,7 @@ export function formatUnhandledDoneRow(row) {
   const opaqueInterpretation = createHash("sha256").update(row.interpretation_id).digest("hex").slice(0,16);
   const opaqueJob = createHash("sha256").update(row.job_id).digest("hex").slice(0,16);
   return "UNHANDLED_DONE interpretation=" + opaqueInterpretation + " job_id=" + opaqueJob +
-    " job=" + row.status + " handling=NONE outbox=" + [...new Set(statuses)].sort().join(",") +
+    " job=" + row.status + " handling=" + row.handling_status + " task=" + row.task_status + " outbox=" + [...new Set(statuses)].sort().join(",") +
     " created_at=" + new Date(row.created_at).toISOString();
 }
 
