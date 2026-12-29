@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { formatSafeSnapshot, readConfig, runReadOnlyWebhookSnapshot } from "../scripts/report-green-api-webhook-snapshot.js";
 
 const env = {
@@ -140,4 +141,24 @@ test("snapshot identifies other invalid stored configuration by setting name onl
     error => error.setting === "GREEN_API_API_TOKEN" &&
       !error.message.includes("short")
   );
+});
+
+test("configuration failure output names the rejected setting without printing its value", () => {
+  const script = new URL("../scripts/report-green-api-webhook-snapshot.js", import.meta.url);
+  const rejectedValue = "https://api.greenapi.com.evil.example";
+  const result = spawnSync(process.execPath, [script.pathname], {
+    encoding: "utf8",
+    env: {
+      PATH: process.env.PATH,
+      CLOUDFLARE_ACCOUNT_ID: env.CLOUDFLARE_ACCOUNT_ID,
+      CLOUDFLARE_API_TOKEN: env.CLOUDFLARE_API_TOKEN,
+      GREEN_API_INSTANCE_ID: env.GREEN_API_INSTANCE_ID,
+      GREEN_API_API_TOKEN: env.GREEN_API_API_TOKEN,
+      GREEN_API_BASE_URL: rejectedValue
+    }
+  });
+  assert.equal(result.status, 1);
+  assert.equal(result.stdout, "FAIL stage=configuration setting=GREEN_API_BASE_URL\\n");
+  assert.ok(!result.stdout.includes(rejectedValue));
+  assert.ok(!result.stderr.includes(rejectedValue));
 });
