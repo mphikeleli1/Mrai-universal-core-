@@ -53,15 +53,19 @@ export function completionTokensBucket(value) {
   if (value <= 1999) return "401-1999";
   return "2000+";
 }
-function logInvalidOutput(raw, finishReason, failureClass, completionTokens) {
+function requestedMaxBucket(value) {
+  return value === MIN_INTERPRETATION_OUTPUT_TOKENS ? String(value) : "other";
+}
+function logInvalidOutput(raw, finishReason, failureClass, completionTokens, requestedMaxOutputTokens) {
   const text = typeof raw === "string" ? raw : "";
   const finish = safeFinishReason(finishReason);
   const classification = finish === "length" ? "finish_length" : failureClass;
   const allowed = ["empty","finish_length","fenced","not_json","key_mismatch","enum_invalid","length_exceeded","other"];
   const code = allowed.includes(classification) ? classification : "other";
   console.warn("AI_OUTPUT_INVALID class=" + code + " finish=" + finish +
-    " len_bucket=" + lengthBucket(text.length) +
-    " completion_tokens=" + completionTokensBucket(completionTokens));
+    " requested_max=" + requestedMaxBucket(requestedMaxOutputTokens) +
+    " completion_tokens=" + completionTokensBucket(completionTokens) +
+    " len_bucket=" + lengthBucket(text.length));
 }
 function timeoutCall(promise, ms) {
   return new Promise(resolve=>{
@@ -200,15 +204,16 @@ export function createInterpretationRunner({
             if (validation.valid) {
               attemptOutcome="valid"; result=validation.value;
               console.info("AI_OUTPUT_VALID finish=" + safeFinishReason(response.finishReason) +
+                " requested_max=" + requestedMaxBucket(response.requestedMaxOutputTokens) +
                 " completion_tokens=" + completionTokensBucket(response.completionTokens));
             } else {
               attemptOutcome="invalid"; reasonCode=validation.reason;
-              logInvalidOutput(response.raw,response.finishReason,validation.failureClass,response.completionTokens);
+              logInvalidOutput(response.raw,response.finishReason,validation.failureClass,response.completionTokens,response.requestedMaxOutputTokens);
             }
           } else {
             const reason=response?.reason;
-            if (reason === "EMPTY") logInvalidOutput("",response?.finishReason,"empty",response?.completionTokens);
-            else if (response?.finishReason === "length") logInvalidOutput("",response.finishReason,"other",response?.completionTokens);
+            if (reason === "EMPTY") logInvalidOutput("",response?.finishReason,"empty",response?.completionTokens,response?.requestedMaxOutputTokens);
+            else if (response?.finishReason === "length") logInvalidOutput("",response.finishReason,"other",response?.completionTokens,response?.requestedMaxOutputTokens);
             attemptOutcome=({TIMEOUT:"timeout",TRANSPORT:"transport",PROVIDER_5XX:"provider_5xx",PROVIDER_4XX:"provider_4xx",EMPTY:"empty"})[reason] || "transport";
             reasonCode=isReasonCode(response?.reasonCode) ? response.reasonCode : (reason==="TIMEOUT" ? "PROVIDER_TIMEOUT" : reason==="PROVIDER_4XX" ? "PROVIDER_ERROR" : reason==="EMPTY" ? "SCHEMA_INVALID" : "PROVIDER_ERROR");
           }
