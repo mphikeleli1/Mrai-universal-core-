@@ -118,6 +118,22 @@ test("empty model response is classified as EMPTY",async()=>{
   assert.equal(result.reason,"EMPTY");
 });
 
+test("reasoning-only response envelope is EMPTY and never becomes model answer",async()=>{
+  const reasoning="private chain of thought must never become the answer";
+  const h=make({aiRun:async()=>({
+    choices:[{message:{content:null,reasoning},finish_reason:"length"}],
+    usage:{prompt_tokens:20,completion_tokens:16,total_tokens:36}
+  })});
+  const result=await h.interpreter.interpret({prompt:"p",modelRole:"primary",reservation:held});
+  assert.equal(result.outcome,"error");
+  assert.equal(result.reason,"EMPTY");
+  assert.equal(result.finishReason,"length");
+  assert.equal(result.promptTokens,20);
+  assert.equal(result.completionTokens,16);
+  assert.equal(result.totalTokens,36);
+  assert.equal(JSON.stringify(result).includes(reasoning),false);
+});
+
 test("provider 4xx, quota 429, 5xx and transport failures map to retry outcomes",async()=>{
   for(const [error,reason,statusCode] of [
     [{status:400},"PROVIDER_4XX",400],[{status:429},"PROVIDER_4XX",429],
