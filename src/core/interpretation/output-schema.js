@@ -10,14 +10,16 @@ const CAPABILITY_ID = /^[a-z0-9][a-z0-9._-]{0,79}$/u;
 import { CAPABILITY_CATALOGUE } from "../capabilities/catalogue.v1.js";
 
 export function validateInterpretation(value, { registry = CAPABILITY_CATALOGUE } = {}) {
-  const fail = reason => Object.freeze({ valid: false, reason });
-  if (!value || typeof value !== "object" || Array.isArray(value)) return fail("SCHEMA_INVALID");
-  if (Object.keys(value).length !== OUTPUT_KEYS.length || OUTPUT_KEYS.some(key => !Object.hasOwn(value,key))) return fail("SCHEMA_INVALID");
-  if (value.v !== 1 || !KINDS.has(value.kind) || !CONFIDENCE.has(value.confidence)) return fail("SCHEMA_INVALID");
-  if (typeof value.language !== "string" || Array.from(value.language).length > OUTPUT_LIMITS.language || CONTROL.test(value.language)) return fail("SCHEMA_INVALID");
-  if (typeof value.summary !== "string" || Array.from(value.summary).length > OUTPUT_LIMITS.summary || CONTROL.test(value.summary)) return fail("SCHEMA_INVALID");
+  const fail = (reason, detail = null) => Object.freeze({ valid: false, reason, ...(detail ? { detail } : {}) });
+  if (!value || typeof value !== "object" || Array.isArray(value)) return fail("SCHEMA_INVALID", "V_OBJECT");
+  if (Object.keys(value).length !== OUTPUT_KEYS.length || OUTPUT_KEYS.some(key => !Object.hasOwn(value,key))) return fail("SCHEMA_INVALID", "V_KEYS");
+  if (value.v !== 1) return fail("SCHEMA_INVALID", "V_VERSION");
+  if (!KINDS.has(value.kind)) return fail("SCHEMA_INVALID", "V_KIND");
+  if (!CONFIDENCE.has(value.confidence)) return fail("SCHEMA_INVALID", "V_CONFIDENCE");
+  if (typeof value.language !== "string" || Array.from(value.language).length > OUTPUT_LIMITS.language || CONTROL.test(value.language)) return fail("SCHEMA_INVALID", "V_LANGUAGE");
+  if (typeof value.summary !== "string" || Array.from(value.summary).length > OUTPUT_LIMITS.summary || CONTROL.test(value.summary)) return fail("SCHEMA_INVALID", "V_SUMMARY");
   if (value.capability_id !== null &&
-      (typeof value.capability_id !== "string" || !CAPABILITY_ID.test(value.capability_id))) return fail("SCHEMA_INVALID");
+      (typeof value.capability_id !== "string" || !CAPABILITY_ID.test(value.capability_id))) return fail("SCHEMA_INVALID", "V_CAPABILITY_TYPE");
   if (value.capability_id !== null &&
       (typeof registry?.get !== "function" || !registry.get(value.capability_id))) return fail("UNKNOWN_CAPABILITY");
   if (value.kind === "propose" && value.capability_id === null) return fail("PROPOSE_WITHOUT_CAPABILITY");
@@ -25,10 +27,10 @@ export function validateInterpretation(value, { registry = CAPABILITY_CATALOGUE 
   if (value.kind === "clarify") {
     if (typeof value.clarification !== "string" || value.clarification.trim() !== value.clarification ||
         Array.from(value.clarification).length < OUTPUT_LIMITS.clarificationMin || Array.from(value.clarification).length > OUTPUT_LIMITS.clarificationMax ||
-        CONTROL.test(value.clarification) || /[\r\n]/u.test(value.clarification)) return fail("CLARIFY_WITHOUT_QUESTION");
-  } else if (value.clarification !== null) return fail("SCHEMA_INVALID");
+        CONTROL.test(value.clarification) || /[\r\n]/u.test(value.clarification)) return fail("CLARIFY_WITHOUT_QUESTION", "V_CLARIFICATION");
+  } else if (value.clarification !== null) return fail("SCHEMA_INVALID", "V_CLARIFICATION");
   if (!Array.isArray(value.flags) || value.flags.length > OUTPUT_LIMITS.flags ||
-      value.flags.some(flag => !FLAGS.has(flag)) || new Set(value.flags).size !== value.flags.length) return fail("SCHEMA_INVALID");
+      value.flags.some(flag => !FLAGS.has(flag)) || new Set(value.flags).size !== value.flags.length) return fail("SCHEMA_INVALID", "V_FLAGS");
   return Object.freeze({ valid: true, value: Object.freeze({
     v: 1, kind: value.kind, language: value.language, summary: value.summary,
     capability_id: value.capability_id, clarification: value.clarification,

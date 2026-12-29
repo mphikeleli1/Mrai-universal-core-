@@ -20,25 +20,55 @@ function extractJson(raw) {
   const match = trimmed.match(/^\x60\x60\x60(?:json)?[ \t]*\r?\n([\s\S]*?)\r?\n\x60\x60\x60$/u);
   return match ? { text:match[1].trim(), fenced:true } : { text:trimmed, fenced:false };
 }
+function classifyFencedOutput(raw) {
+  if (typeof raw !== "string" || !raw.includes("```")) return null;
+  const markers = [...raw.matchAll(/```/gu)].map(match => match.index);
+  if (markers.length >= 4) return "multiple_fences";
+  if (markers.length === 1) return "unclosed";
+  if (markers.length !== 2) return "multiple_fences";
+  const [open, close] = markers;
+  if (raw.slice(0,open).trim() || raw.slice(close+3).trim()) return "text_outside";
+  const lineEnd = raw.indexOf("\n",open+3);
+  if (lineEnd < 0 || lineEnd > close) return "empty_inside";
+  const language = raw.slice(open+3,lineEnd).trim();
+  if (language && language !== "json") return "non_json_inside";
+  const inside = raw.slice(lineEnd+1,close).trim();
+  if (!inside) return "empty_inside";
+  try { JSON.parse(inside); return null; } catch { return "non_json_inside"; }
+}
 function parseRaw(raw, registry) {
   const extracted = extractJson(raw);
-  if (!extracted.text) return { valid:false, reason:"SCHEMA_INVALID", failureClass:"empty" };
+  if (!extracted.text) {
+    const fenceSubClass=classifyFencedOutput(raw);
+    return { valid:false, reason:"SCHEMA_INVALID", diagnosticReason:"SCHEMA_INVALID",
+      failureClass:fenceSubClass ? "fenced" : "empty", failureSubClass:fenceSubClass };
+  }
   let parsed;
   try { parsed=JSON.parse(extracted.text); }
-  catch { return { valid:false, reason:"SCHEMA_INVALID", failureClass:extracted.fenced ? "fenced" : "other", failureSubClass:extracted.fenced ? null : classifyOutputEnvelope(raw) }; }
-  if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) return { valid:false, reason:"SCHEMA_INVALID", failureClass:"other", failureSubClass:"not_object" };
+  catch {
+    const fenceSubClass=classifyFencedOutput(raw);
+    return { valid:false, reason:"SCHEMA_INVALID", diagnosticReason:"SCHEMA_INVALID",
+      failureClass:fenceSubClass ? "fenced" : "other",
+      failureSubClass:fenceSubClass || classifyOutputEnvelope(raw) };
+  }
   const checked=validateInterpretation(parsed,{registry});
   if (checked.valid) return checked;
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {
+    valid:false, reason:reasonForValidation(checked.reason), diagnosticReason:checked.reason, detail:checked.detail,
+    failureClass:"other", failureSubClass:"not_object"
+  };
   const keys = parsed && typeof parsed === "object" && !Array.isArray(parsed) ? Object.keys(parsed).sort() : [];
   const expected = [...OUTPUT_KEYS].sort();
-  let failureClass = extracted.fenced ? "fenced" : "other";
+  let failureClass = "other";
   if (keys.length !== expected.length || keys.some((key,index)=>key !== expected[index])) failureClass="key_mismatch";
   else if (parsed && ((typeof parsed.summary==="string" && Array.from(parsed.summary).length>OUTPUT_LIMITS.summary) ||
     (typeof parsed.language==="string" && Array.from(parsed.language).length>OUTPUT_LIMITS.language) ||
     (typeof parsed.clarification==="string" && Array.from(parsed.clarification).length>OUTPUT_LIMITS.clarificationMax))) failureClass="length_exceeded";
   else if (["UNKNOWN_CAPABILITY","PROPOSE_WITHOUT_CAPABILITY","CLARIFY_WITHOUT_QUESTION"].includes(checked.reason) ||
     (parsed && !OUTPUT_KINDS.includes(parsed.kind)) || (parsed && !OUTPUT_CONFIDENCE.includes(parsed.confidence))) failureClass="enum_invalid";
-  return { valid:false, reason:reasonForValidation(checked.reason), failureClass, failureSubClass:failureClass === "other" ? classifyOutputEnvelope(raw) : null };
+  return { valid:false, reason:reasonForValidation(checked.reason), diagnosticReason:checked.reason, detail:checked.detail,
+    failureClass, failureSubClass:failureClass === "fenced" ? classifyFencedOutput(raw)
+      : failureClass === "other" ? (extracted.fenced ? "other_unknown" : classifyOutputEnvelope(raw)) : null };
 }
 function safeFinishReason(value) {
   return value === "stop" ? "stop" : value === "length" ? "length" : "other";
@@ -68,15 +98,23 @@ export function completionTokensBucket(value) {
 function requestedMaxBucket(value) {
   return value === MIN_INTERPRETATION_OUTPUT_TOKENS ? String(value) : "other";
 }
-function logInvalidOutput(raw, finishReason, failureClass, completionTokens, requestedMaxOutputTokens, failureSubClass=null) {
+function logInvalidOutput(raw, finishReason, failureClass, completionTokens, requestedMaxOutputTokens, failureSubClass=null, diagnosticReason="SCHEMA_INVALID", diagnosticDetail=null) {
   const text = typeof raw === "string" ? raw : "";
   const finish = safeFinishReason(finishReason);
   const classification = finish === "length" ? "finish_length" : failureClass;
   const allowed = ["empty","finish_length","fenced","not_json","key_mismatch","enum_invalid","length_exceeded","other"];
   const code = allowed.includes(classification) ? classification : "other";
+  const safeReasons = ["SCHEMA_INVALID","UNKNOWN_CAPABILITY","PROPOSE_WITHOUT_CAPABILITY","CAPABILITY_NOT_ALLOWED","CLARIFY_WITHOUT_QUESTION"];
+  const safeDetails = ["V_OBJECT","V_KEYS","V_VERSION","V_KIND","V_LANGUAGE","V_SUMMARY","V_CAPABILITY_TYPE","V_CLARIFICATION","V_CONFIDENCE","V_FLAGS"];
+  const reason = safeReasons.includes(diagnosticReason) ? diagnosticReason : "SCHEMA_INVALID";
   const safeSubClasses = ["empty","no_brace","parse_error","text_before_json","text_after_json","multiple_objects","not_object","reasoning_only","other_unknown"];
-  const sub = code === "other" ? " sub=" + (safeSubClasses.includes(failureSubClass) ? failureSubClass : "other_unknown") : "";
-  console.warn("AI_OUTPUT_INVALID class=" + code + sub + " finish=" + finish +
+  const safeFenceSubClasses = ["unclosed","text_outside","multiple_fences","non_json_inside","empty_inside"];
+  const subClass = code === "fenced"
+    ? (safeFenceSubClasses.includes(failureSubClass) ? failureSubClass : null)
+    : code === "other" ? (safeSubClasses.includes(failureSubClass) ? failureSubClass : "other_unknown") : null;
+  const detail = safeDetails.includes(diagnosticDetail) ? " detail=" + diagnosticDetail : "";
+  const sub = subClass ? " sub=" + subClass : "";
+  console.warn("AI_OUTPUT_INVALID class=" + code + " reason=" + reason + detail + sub + " finish=" + finish +
     " requested_max=" + requestedMaxBucket(requestedMaxOutputTokens) +
     " completion_tokens=" + completionTokensBucket(completionTokens) +
     " len_bucket=" + lengthBucket(text.length));
@@ -221,10 +259,14 @@ export function createInterpretationRunner({
                 " completion_tokens=" + completionTokensBucket(response.completionTokens));
             } else {
               attemptOutcome="invalid"; reasonCode=validation.reason;
-              logInvalidOutput(response.raw,response.finishReason,validation.failureClass,response.completionTokens,response.requestedMaxOutputTokens,validation.failureSubClass);
+              logInvalidOutput(response.raw,response.finishReason,validation.failureClass,response.completionTokens,response.requestedMaxOutputTokens,validation.failureSubClass,validation.diagnosticReason,validation.detail);
             }
           } else {
             const reason=response?.reason;
+            if (reason === "TIMEOUT" || reason === "TRANSPORT") {
+              const safeRole = ["primary","primary_retry","fallback"].includes(role) ? role : "unknown";
+              console.warn("AI_ATTEMPT_FAILED role=" + safeRole + " reason=" + reason);
+            }
             if (reason === "EMPTY") logInvalidOutput("",response?.finishReason,"empty",response?.completionTokens,response?.requestedMaxOutputTokens);
             else if (response?.finishReason === "length") logInvalidOutput("",response.finishReason,"other",response?.completionTokens,response?.requestedMaxOutputTokens);
             attemptOutcome=({TIMEOUT:"timeout",TRANSPORT:"transport",PROVIDER_5XX:"provider_5xx",PROVIDER_4XX:"provider_4xx",EMPTY:"empty"})[reason] || "transport";
