@@ -575,7 +575,7 @@ async function main() {
     try {
       const firstRows = await runD1Query(LIVE_FIRST_ATTEMPTS_QUERY);
       const attemptRows = await runD1Query(LIVE_RECENT_ATTEMPTS_QUERY);
-      for (const line of formatAiReliabilityReport(firstRows, attemptRows)) process.stdout.write(line + "\\n");
+      for (const line of formatAiReliabilityReport(firstRows, attemptRows)) process.stdout.write(line + "\n");
       pass("d1_query=ai_reliability");
     } catch (error) {
       const category = safeD1FailureCategory(error);
