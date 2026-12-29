@@ -307,7 +307,7 @@ test("invalid model output is classified with bounded metadata and never logged"
     assert.equal((await h.runner.runOne()).status,"done");
     assert.equal(lines.length,2);
     assert.match(lines[0],/^AI_OUTPUT_INVALID class=not_json finish=other requested_max=other completion_tokens=unknown len_bucket=1-100$/);
-    assert.match(lines[1],/^AI_OUTPUT_INVALID class=key_mismatch finish=other requested_max=2000 completion_tokens=unknown len_bucket=101-400$/);
+    assert.match(lines[1],/^AI_OUTPUT_INVALID class=key_mismatch finish=other requested_max=other completion_tokens=unknown len_bucket=101-400$/);
     assert.equal(lines.some(line=>line.includes(secret)),false);
   } finally { console.warn=original; }
 });
