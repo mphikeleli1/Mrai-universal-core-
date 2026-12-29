@@ -115,8 +115,8 @@ function snapshotPreviousSettings(settings, targetWebhookUrl) {
   if (typeof previousToken === "string" && /[*•…]/.test(previousToken)) {
     throw new Error("previous_webhook_token_masked");
   }
-  if (settings.webhookUrl === targetWebhookUrl) {
-    throw new Error("target_webhook_already_configured_do_not_rotate");
+  if (settings.webhookUrl !== "") {
+    throw new Error("existing_webhook_configured_manual_review_required");
   }
   return {
     webhookUrl: settings.webhookUrl,
@@ -226,7 +226,7 @@ async function main() {
       "webhook_missing_token_probe_failed", "webhook_wrong_token_probe_failed",
       "webhook_valid_token_probe_failed", "previous_settings_incomplete",
       "previous_webhook_token_unreadable", "previous_webhook_token_masked",
-      "target_webhook_already_configured_do_not_rotate", "rollback_failed",
+      "existing_webhook_configured_manual_review_required", "rollback_failed",
       "settings_not_applied", "settings_unavailable"
     ];
     const safeFailure = safeReasons.includes(error?.message) ? " reason=" + error.message : "";
