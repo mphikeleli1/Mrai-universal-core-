@@ -53,6 +53,10 @@ function parseRaw(raw, registry) {
   }
   const checked=validateInterpretation(parsed,{registry});
   if (checked.valid) return checked;
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {
+    valid:false, reason:reasonForValidation(checked.reason), diagnosticReason:checked.reason, detail:checked.detail,
+    failureClass:"other", failureSubClass:"not_object"
+  };
   const keys = parsed && typeof parsed === "object" && !Array.isArray(parsed) ? Object.keys(parsed).sort() : [];
   const expected = [...OUTPUT_KEYS].sort();
   let failureClass = "other";
