@@ -147,8 +147,10 @@ export function createCloudflareAiInterpreter({
         return Object.freeze({ ...failure.response, modelId });
       }
       const raw = responseText(result);
-      if (!raw.trim()) return Object.freeze({ outcome: "error", reason: "EMPTY", modelId });
-      return Object.freeze({ outcome: "ok", raw, modelId });
+      const finishReason = result?.choices?.[0]?.finish_reason === "stop" ? "stop"
+        : result?.choices?.[0]?.finish_reason === "length" ? "length" : "other";
+      if (!raw.trim()) return Object.freeze({ outcome: "error", reason: "EMPTY", modelId, finishReason });
+      return Object.freeze({ outcome: "ok", raw, modelId, finishReason });
     }
   });
 }

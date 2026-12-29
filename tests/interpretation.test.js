@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { validateInterpretation } from "../src/core/interpretation/output-schema.js";
+import { decideIntakeReply } from "../src/core/intake/reply-policy.js";
 import { createCapabilityRegistry } from "../src/core/capabilities/registry.js";
 import { measureInput } from "../src/core/interpretation/input-measure.js";
 import { nextAttempt, ATTEMPT_SEQUENCE } from "../src/core/interpretation/attempt-policy.js";
@@ -286,4 +287,139 @@ test("Core persists an unlisted numeric provider code on each failed attempt", a
     "PROVIDER_ERROR_5006",
     "PROVIDER_ERROR_5006"
   ]);
+});
+
+
+test("runner accepts one complete surrounding JSON markdown fence without relaxing schema",async()=>{
+  const h=harness({responses:[{outcome:"ok",raw:"\x60\x60\x60json\n"+encoded(valid)+"\n\x60\x60\x60"}]});
+  assert.equal((await h.runner.runOne()).status,"done");
+  assert.deepEqual(h.savedResult,valid);
+});
+
+test("invalid model output is classified with bounded metadata and never logged",async()=>{
+  const original=console.warn; const lines=[]; console.warn=value=>lines.push(String(value));
+  const secret="PRIVATE MODEL OUTPUT NOT FOR LOGGING";
+  try {
+    const h=harness({responses:[{outcome:"ok",raw:secret},{outcome:"ok",raw:encoded({...valid,extra:"reject"})},{outcome:"ok",raw:encoded(valid)}]});
+    assert.equal((await h.runner.runOne()).status,"done");
+    assert.equal(lines.length,2);
+    assert.match(lines[0],/^AI_OUTPUT_INVALID class=not_json finish=other len_bucket=1-100$/);
+    assert.match(lines[1],/^AI_OUTPUT_INVALID class=key_mismatch finish=other len_bucket=101-400$/);
+    assert.equal(lines.some(line=>line.includes(secret)),false);
+  } finally { console.warn=original; }
+});
+
+
+test("valid refuse output with an extra key is classified as key mismatch", async () => {
+  const original = console.warn;
+  const lines = [];
+  console.warn = value => lines.push(String(value));
+  try {
+    const refusal = { ...valid, kind: "refuse", extra: "not allowed" };
+    const h = harness({ responses: [{ outcome: "ok", raw: encoded(refusal) }, { outcome: "ok", raw: encoded(valid) }] });
+    assert.equal((await h.runner.runOne()).status, "done");
+    assert.match(lines[0], /^AI_OUTPUT_INVALID class=key_mismatch finish=other len_bucket=101-400$/);
+    assert.equal(h.port.calls, 2);
+    assert.deepEqual(h.usageOperations, [["commit", "interpretation_text"]]);
+  } finally { console.warn = original; }
+});
+
+test("invalid kind and confidence are classified without throwing", async () => {
+  const original = console.warn;
+  const lines = [];
+  console.warn = value => lines.push(String(value));
+  try {
+    const invalidKind = { ...valid, kind: "not-a-kind" };
+    const invalidConfidence = { ...valid, confidence: "not-a-confidence" };
+    const h = harness({ responses: [
+      { outcome: "ok", raw: encoded(invalidKind) },
+      { outcome: "ok", raw: encoded(invalidConfidence) },
+      { outcome: "ok", raw: encoded(valid) }
+    ] });
+    assert.equal((await h.runner.runOne()).status, "done");
+    assert.equal(lines.length, 2);
+    assert.ok(lines.every(line => line.startsWith("AI_OUTPUT_INVALID class=enum_invalid ")));
+    assert.equal(h.port.calls, 3);
+  } finally { console.warn = original; }
+});
+
+test("persisted inbound job reaches Core informational decision and queues one reply for plain and fenced output", async () => {
+  for (const fenced of [false, true]) {
+    const raw = encoded(valid);
+    const modelOutput = fenced ? "\x60\x60\x60json\n" + raw + "\n\x60\x60\x60" : raw;
+    const inboundEvent = Object.freeze({ eventId: "event-1", ownerUserId: "user-1", text: "What can you do?" });
+    const h = harness({ body: { type: "text", text: inboundEvent.text }, responses: [{ outcome: "ok", raw: modelOutput }] });
+    const queued = [];
+    const outboxRepository = { async enqueue(message) { queued.push(message); return { queued: true }; } };
+    const result = await h.runner.runOne();
+    assert.equal(result.status, "done");
+    const decision = decideIntakeReply({ interpretation: h.savedResult });
+    assert.deepEqual(decision, { reply: "informational", createTask: false, initialState: null, taskId: null });
+    if (decision.reply === "informational") {
+      await outboxRepository.enqueue({ eventId: inboundEvent.eventId, text: h.savedResult.summary, idempotencyKey: "core-reply:" + inboundEvent.eventId });
+    }
+    assert.equal(queued.length, 1);
+    assert.equal(queued[0].eventId, inboundEvent.eventId);
+    assert.equal(queued[0].idempotencyKey, "core-reply:event-1");
+    assert.equal(h.port.calls, 1);
+    assert.deepEqual(h.usageOperations, [["commit", "interpretation_text"]]);
+  }
+});
+
+
+test("failure classifier prioritizes extra keys for the schema-supported refuse kind",async()=>{
+  const refuse={...valid,kind:"refuse"};
+  const raw=JSON.stringify({...refuse,extra:"private"});
+  const original=console.warn; const lines=[]; console.warn=value=>lines.push(String(value));
+  try {
+    const h=harness({responses:[{outcome:"ok",raw},{outcome:"ok",raw:encoded(valid)}]});
+    assert.equal((await h.runner.runOne()).status,"done");
+    assert.equal(lines.length,1);
+    assert.match(lines[0],/^AI_OUTPUT_INVALID class=key_mismatch finish=other len_bucket=101-400$/);
+    assert.equal(lines[0].includes("private"),false);
+  } finally { console.warn=original; }
+});
+
+test("schema-supported refuse kind is accepted and language limit is twelve code points",()=>{
+  assert.equal(validateInterpretation({...valid,kind:"refuse"}).valid,true);
+  assert.equal(validateInterpretation({...valid,language:"abcdefghijkl"}).valid,true);
+  assert.equal(validateInterpretation({...valid,language:"abcdefghijklm"}).valid,false);
+});
+
+test("301-character clarification is classified as length_exceeded", async () => {
+  const original = console.warn;
+  const lines = [];
+  console.warn = value => lines.push(String(value));
+  try {
+    const tooLong = { ...valid, kind: "clarify", clarification: "x".repeat(301) };
+    const h = harness({ responses: [
+      { outcome: "ok", raw: encoded(tooLong) },
+      { outcome: "ok", raw: encoded(valid) }
+    ] });
+    assert.equal((await h.runner.runOne()).status, "done");
+    assert.equal(h.port.calls, 2);
+    assert.equal(lines.length, 1);
+    assert.match(lines[0], /^AI_OUTPUT_INVALID class=length_exceeded finish=other len_bucket=401\+$/);
+  } finally {
+    console.warn = original;
+  }
+});
+
+test("extra key takes precedence over an overlong clarification", async () => {
+  const original = console.warn;
+  const lines = [];
+  console.warn = value => lines.push(String(value));
+  try {
+    const invalid = { ...valid, kind: "clarify", clarification: "x".repeat(301), extra: true };
+    const h = harness({ responses: [
+      { outcome: "ok", raw: encoded(invalid) },
+      { outcome: "ok", raw: encoded(valid) }
+    ] });
+    assert.equal((await h.runner.runOne()).status, "done");
+    assert.equal(h.port.calls, 2);
+    assert.equal(lines.length, 1);
+    assert.match(lines[0], /^AI_OUTPUT_INVALID class=key_mismatch finish=other len_bucket=401\+$/);
+  } finally {
+    console.warn = original;
+  }
 });

@@ -1,5 +1,5 @@
 import { measureInput } from "../../core/interpretation/input-measure.js";
-import { validateInterpretation } from "../../core/interpretation/output-schema.js";
+import { validateInterpretation, OUTPUT_KEYS, OUTPUT_KINDS, OUTPUT_CONFIDENCE, OUTPUT_LIMITS } from "../../core/interpretation/output-schema.js";
 import { nextAttempt, ATTEMPT_SEQUENCE } from "../../core/interpretation/attempt-policy.js";
 import { PROMPT_VERSION, PROMPT_SHA256, buildPrompt } from "../../core/interpretation/prompts/v1.js";
 import { PROMPT_VERSION as PROMPT_V2_VERSION, PROMPT_SHA256 as PROMPT_V2_SHA256, buildPromptV2 } from "../../core/interpretation/prompts/v2.js";
@@ -14,12 +14,44 @@ export const LOCAL_UNSUPPORTED_RESULT = Object.freeze({
 function reasonForValidation(reason) {
   return ["UNKNOWN_CAPABILITY","PROPOSE_WITHOUT_CAPABILITY","CLARIFY_WITHOUT_QUESTION"].includes(reason) ? reason : "SCHEMA_INVALID";
 }
+function extractJson(raw) {
+  if (typeof raw !== "string") return { text:"", fenced:false };
+  const trimmed = raw.trim();
+  const match = trimmed.match(/^\x60\x60\x60(?:json)?[ \t]*\r?\n([\s\S]*?)\r?\n\x60\x60\x60$/u);
+  return match ? { text:match[1].trim(), fenced:true } : { text:trimmed, fenced:false };
+}
 function parseRaw(raw, registry) {
-  if (typeof raw !== "string" || !raw.trim()) return { valid:false, reason:"SCHEMA_INVALID" };
+  const extracted = extractJson(raw);
+  if (!extracted.text) return { valid:false, reason:"SCHEMA_INVALID", failureClass:"empty" };
   let parsed;
-  try { parsed=JSON.parse(raw); } catch { return { valid:false, reason:"SCHEMA_INVALID" }; }
+  try { parsed=JSON.parse(extracted.text); }
+  catch { return { valid:false, reason:"SCHEMA_INVALID", failureClass:extracted.fenced ? "fenced" : "not_json" }; }
   const checked=validateInterpretation(parsed,{registry});
-  return checked.valid ? checked : { valid:false, reason:reasonForValidation(checked.reason) };
+  if (checked.valid) return checked;
+  const keys = parsed && typeof parsed === "object" && !Array.isArray(parsed) ? Object.keys(parsed).sort() : [];
+  const expected = [...OUTPUT_KEYS].sort();
+  let failureClass = extracted.fenced ? "fenced" : "other";
+  if (keys.length !== expected.length || keys.some((key,index)=>key !== expected[index])) failureClass="key_mismatch";
+  else if (parsed && ((typeof parsed.summary==="string" && Array.from(parsed.summary).length>OUTPUT_LIMITS.summary) ||
+    (typeof parsed.language==="string" && Array.from(parsed.language).length>OUTPUT_LIMITS.language) ||
+    (typeof parsed.clarification==="string" && Array.from(parsed.clarification).length>OUTPUT_LIMITS.clarificationMax))) failureClass="length_exceeded";
+  else if (["UNKNOWN_CAPABILITY","PROPOSE_WITHOUT_CAPABILITY","CLARIFY_WITHOUT_QUESTION"].includes(checked.reason) ||
+    (parsed && !OUTPUT_KINDS.includes(parsed.kind)) || (parsed && !OUTPUT_CONFIDENCE.includes(parsed.confidence))) failureClass="enum_invalid";
+  return { valid:false, reason:reasonForValidation(checked.reason), failureClass };
+}
+function safeFinishReason(value) {
+  return value === "stop" ? "stop" : value === "length" ? "length" : "other";
+}
+function lengthBucket(value) {
+  return value === 0 ? "0" : value <= 100 ? "1-100" : value <= 400 ? "101-400" : "401+";
+}
+function logInvalidOutput(raw, finishReason, failureClass) {
+  const text = typeof raw === "string" ? raw : "";
+  const finish = safeFinishReason(finishReason);
+  const classification = finish === "length" ? "finish_length" : failureClass;
+  const allowed = ["empty","finish_length","fenced","not_json","key_mismatch","enum_invalid","length_exceeded","other"];
+  const code = allowed.includes(classification) ? classification : "other";
+  console.warn("AI_OUTPUT_INVALID class=" + code + " finish=" + finish + " len_bucket=" + lengthBucket(text.length));
 }
 function timeoutCall(promise, ms) {
   return new Promise(resolve=>{
@@ -156,9 +188,11 @@ export function createInterpretationRunner({
           if (response?.outcome==="ok") {
             validation=parseRaw(response.raw,capabilityRegistry);
             if (validation.valid) { attemptOutcome="valid"; result=validation.value; }
-            else { attemptOutcome="invalid"; reasonCode=validation.reason; }
+            else { attemptOutcome="invalid"; reasonCode=validation.reason; logInvalidOutput(response.raw,response.finishReason,validation.failureClass); }
           } else {
             const reason=response?.reason;
+            if (reason === "EMPTY") logInvalidOutput("",response?.finishReason,"empty");
+            else if (response?.finishReason === "length") logInvalidOutput("",response.finishReason,"other");
             attemptOutcome=({TIMEOUT:"timeout",TRANSPORT:"transport",PROVIDER_5XX:"provider_5xx",PROVIDER_4XX:"provider_4xx",EMPTY:"empty"})[reason] || "transport";
             reasonCode=isReasonCode(response?.reasonCode) ? response.reasonCode : (reason==="TIMEOUT" ? "PROVIDER_TIMEOUT" : reason==="PROVIDER_4XX" ? "PROVIDER_ERROR" : reason==="EMPTY" ? "SCHEMA_INVALID" : "PROVIDER_ERROR");
           }
