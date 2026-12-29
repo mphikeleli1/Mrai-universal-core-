@@ -58,6 +58,8 @@ test("typed catalogue rejects invalid taxonomy, jurisdiction and hint fields",()
   assert.equal(validateCapabilityCatalogueEntry({...destination,serves:[]}).valid,false);
   assert.equal(validateCapabilityCatalogueEntry({...destination,jurisdictions:["za"]}).valid,false);
   assert.equal(validateCapabilityCatalogueEntry({...destination,hint:"x".repeat(61)}).valid,false);
+  assert.equal(validateCapabilityCatalogueEntry({...destination,hint:undefined}).valid,false);
+  assert.equal(validateCapabilityCatalogueEntry({...destination,open_scope:false}).valid,false);
   assert.throws(()=>createCapabilityCatalogue([os,{...destination,serves:["sample_destination"]}]),/Invalid/);
 });
 test("all catalogue entries are jurisdiction-scoped and government OS is open-scope",()=>{
