@@ -261,3 +261,25 @@ test("real UsageGate releases every reservation after three invalid interpreter 
     }
     assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM outbound_messages WHERE conversation_id=?").bind(conversation).first()).n,0);
 });
+
+
+test("GLM reviewed SQL preserves active daily and monthly platform limits",async()=>{
+  await applyReviewedFixtureSql("20261229-glm47-output-budget.sql");
+  const active=await db.prepare(`SELECT p.kind,p.limit_cost_micro_zar
+    FROM platform_limits p
+    WHERE p.effective_from=(
+      SELECT MAX(p2.effective_from) FROM platform_limits p2
+      WHERE p2.kind=p.kind AND p2.effective_from<=?
+    )
+    ORDER BY p.kind`).bind(now).all();
+  assert.deepEqual(active.results,[
+    {kind:"day",limit_cost_micro_zar:1000000000000},
+    {kind:"month",limit_cost_micro_zar:1000000000000}
+  ],"the active GLM configuration retains the existing 1,000,000,000,000 micro-ZAR day and month ceilings");
+  const audit=await db.prepare("SELECT audit_id,after_hash FROM config_audit WHERE audit_id IN (?,?) ORDER BY audit_id").bind(
+    "live-platform-limit-day-20261229","live-platform-limit-month-20261229").all();
+  assert.deepEqual(audit.results,[
+    {audit_id:"live-platform-limit-day-20261229",after_hash:"7af49f13ee31dd31fad48948227ebcf3994158cd73968125b10d5dc5d3a271c1"},
+    {audit_id:"live-platform-limit-month-20261229",after_hash:"ccdfc70560726b17504f68ff18562d0552aa71e4913d490fc7bbc54225e6b1a6"}
+  ],"the reviewed platform-limit audit hashes match the inserted rows");
+});

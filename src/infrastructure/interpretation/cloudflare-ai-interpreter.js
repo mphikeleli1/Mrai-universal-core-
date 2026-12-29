@@ -130,14 +130,12 @@ export function createCloudflareAiInterpreter({
       let result;
       const startedAt = Date.now();
       try {
-        // EXPERIMENT, remove after the winner is known.
-        // Provider-side schema enforcement is intentionally omitted for compatibility.
-        // The deterministic Core runner remains the sole authority for JSON/schema validation.
-        const request = modelRole === "primary_retry"
-          ? { prompt, max_tokens: maxOutputTokens }
-          : modelRole === "fallback"
-            ? { prompt, max_completion_tokens: maxOutputTokens, chat_template_kwargs: { enable_thinking: false } }
-            : { prompt, max_completion_tokens: maxOutputTokens };
+        // GLM-4.7-Flash experiment: preserve the old repository's chat-messages
+        // request shape. The Core runner remains the sole JSON/schema authority.
+        const request = {
+          messages: [{ role: "user", content: prompt }],
+          max_tokens: maxOutputTokens
+        };
         result = await env.AI.run(modelId, request);
       } catch (error) {
         const failure = providerFailure(error);
@@ -151,8 +149,9 @@ export function createCloudflareAiInterpreter({
         return Object.freeze({ ...failure.response, modelId });
       }
       const raw = responseText(result);
-      const finishReason = result?.choices?.[0]?.finish_reason === "stop" ? "stop"
-        : result?.choices?.[0]?.finish_reason === "length" ? "length" : "other";
+      const providerFinishReason = result?.choices?.[0]?.finish_reason ?? result?.result?.choices?.[0]?.finish_reason;
+      const finishReason = providerFinishReason === "stop" ? "stop"
+        : providerFinishReason === "length" ? "length" : "other";
       const safeCount = value => Number.isSafeInteger(value) && value >= 0 ? value : null;
       const usage = result?.usage ?? result?.result?.usage;
       const promptTokens = safeCount(usage?.prompt_tokens);

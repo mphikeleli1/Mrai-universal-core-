@@ -48,6 +48,8 @@ test("live Wrangler config is fixed to isolated names and defaults every executi
     assert.equal(config.vars.INTERPRETER_ENABLED, "off");
     assert.equal(config.vars.CORE_REPLIES, "off");
     assert.equal(config.vars.CHANNEL_TEST_ACK, "off");
+    assert.equal(config.vars.AI_PRIMARY_MODEL, "@cf/zai-org/glm-4.7-flash");
+    assert.equal(config.vars.AI_FALLBACK_MODEL, "@cf/zai-org/glm-4.7-flash");
     assert.equal(config.workers_dev, false);
     assert.equal(config.preview_urls, false);
     assert.ok(config.main.endsWith("/src/worker.js"));
