@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { createCloudflareAiInterpreter } from "../src/infrastructure/interpretation/cloudflare-ai-interpreter.js";
+import { createInterpretationRunner } from "../src/infrastructure/interpretation/runner.js";
 import { MIN_INTERPRETATION_OUTPUT_TOKENS } from "../src/core/usage/cost-constants.js";
 import { nextAttempt } from "../src/core/interpretation/attempt-policy.js";
 import { validateInterpretation } from "../src/core/interpretation/output-schema.js";
@@ -61,6 +62,7 @@ test("three roles use exact distinct request parameters and the same reserved ou
   for(const [modelRole,expected] of [["primary",PRIMARY],["primary_retry",PRIMARY],["fallback","@cf/meta/example-fallback"]]){
     const result=await h.interpreter.interpret({prompt:"p",modelRole,maxOutputTokens:MIN_INTERPRETATION_OUTPUT_TOKENS,reservation:held});
     assert.equal(result.modelId,expected);
+    assert.equal(result.requestedMaxOutputTokens,2000);
   }
   assert.deepEqual(h.calls.map(call=>call.model),[PRIMARY,PRIMARY,"@cf/meta/example-fallback"]);
   assert.deepEqual(h.calls.map(call=>call.input),[
@@ -289,5 +291,72 @@ test("malformed provider code formats map to UNKNOWN and fixed allowlisted log n
 test("preserves the provider finish-length signal without exposing model output",async()=>{
   const h=make({aiRun:async()=>({choices:[{finish_reason:"length",message:{content:""}}],usage:{completion_tokens:2000}})});
   const result=await h.interpreter.interpret({prompt:"p",modelRole:"primary",reservation:held});
-  assert.deepEqual(result,{outcome:"error",reason:"EMPTY",modelId:PRIMARY,finishReason:"length",requestedMaxOutputTokens:MIN_INTERPRETATION_OUTPUT_TOKENS,completionTokens:2000});
+  assert.deepEqual(result,{outcome:"error",reason:"EMPTY",modelId:PRIMARY,finishReason:"length",requestedMaxOutputTokens:MIN_INTERPRETATION_OUTPUT_TOKENS,reasoningPresent:"no",completionTokens:2000});
+});
+
+
+// EXPERIMENT, remove after the winner is known.
+test("runner diagnostic logs never contain prompt or model output and retries share one identical reservation bound",async()=>{
+  const promptSentinel="PROMPT_SENTINEL_DO_NOT_LOG";
+  const outputSentinel="MODEL_OUTPUT_SENTINEL_DO_NOT_LOG";
+  const reservation={allowed:true,status:"HELD",reservationId:"held-log-test"};
+  const reserveCalls=[];
+  const interpreterCalls=[];
+  const info=[];
+  const warn=[];
+  const originalInfo=console.info;
+  const originalWarn=console.warn;
+  const usageGate={
+    async reserve(input){reserveCalls.push(input);return reservation;},
+    prepareCommit(){return [];},
+    prepareRelease(){return [];},
+    reservationGuard(){return {sql:"SELECT 1 FROM usage_reservations WHERE status='HELD' AND reservation_id=?",params:[reservation.reservationId]};}
+  };
+  const jobRepository={
+    async findNextPending(){return {job_id:"job-log-test",generation:1,owner_user_id:"owner-log-test"};},
+    async claim(){return {job_id:"job-log-test",owner_user_id:"owner-log-test",attempt_count:0,fencing_token:"fence-log-test"};},
+    async loadInbound(){return {payload_id:"payload-log-test",payload_owner:"owner-log-test",purpose:"whatsapp-inbound",key_id:"key",algorithm:"AES-GCM",nonce_b64:"n",ciphertext_b64:"c",auth_tag_b64:"t"};},
+    async appendAttempt(){},
+    async failFinal({reason}){return {status:"failed",reason};},
+    async recordRunnerEvent(){}
+  };
+  const runner=createInterpretationRunner({
+    jobRepository,
+    interpreterPort:{
+      modelId:"diagnostic-test-model",
+      async interpret(args){
+        interpreterCalls.push(args);
+        return {outcome:"ok",raw:outputSentinel,modelId:"diagnostic-test-model",finishReason:"stop",
+          requestedMaxOutputTokens:2000,promptTokens:11,totalTokens:22,reasoningTokens:0,reasoningPresent:"no"};
+      }
+    },
+    usageGate,
+    payloadSealer:{async open(){return JSON.stringify({type:"text",text:promptSentinel});},async seal(){throw new Error("not expected");}},
+    activeSealKeyId:"key",
+    clock:{now(){return 1;}},
+    idGenerator:{next(){return "generated-id";}},
+    enabled:"on",
+    appEnv:"test",
+    enforcement:"enforce"
+  });
+  try {
+    console.info=(line)=>info.push(String(line));
+    console.warn=(line)=>warn.push(String(line));
+    const result=await runner.runOne();
+    assert.equal(result.status,"failed");
+  } finally {
+    console.info=originalInfo;
+    console.warn=originalWarn;
+  }
+  assert.equal(reserveCalls.length,1,"one atomic reservation is shared across all model attempts");
+  assert.equal(interpreterCalls.length,3);
+  assert.deepEqual(interpreterCalls.map(call=>call.modelRole),["primary","primary_retry","fallback"]);
+  assert.ok(interpreterCalls.every(call=>call.maxOutputTokens===2000));
+  assert.ok(interpreterCalls.every(call=>call.reservation===reservation));
+  const diagnosticLines=[...info,...warn].filter(line=>line.startsWith("AI_MODEL_DIAGNOSTIC")||line.startsWith("AI_OUTPUT_"));
+  assert.equal(diagnosticLines.filter(line=>line.startsWith("AI_MODEL_DIAGNOSTIC")).length,3);
+  assert.equal(diagnosticLines.filter(line=>line.startsWith("AI_OUTPUT_INVALID")).length,3);
+  assert.ok(diagnosticLines.every(line=>!line.includes(promptSentinel)&&!line.includes(outputSentinel)));
+  assert.ok(diagnosticLines.every(line=>/^AI_MODEL_DIAGNOSTIC role=(primary|primary_retry|fallback) prompt_tokens=\\d+ total_tokens=\\d+ reasoning_tokens=\\d+ reasoning_present=(yes|no|unknown)$/.test(line) ||
+    /^AI_OUTPUT_INVALID class=[a-z_]+ finish=(stop|length|other) requested_max=2000 completion_tokens=unknown len_bucket=\\d+-\\d+\\+?$/.test(line)));
 });
