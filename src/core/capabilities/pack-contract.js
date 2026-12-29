@@ -56,6 +56,7 @@ export function validateCapabilityCatalogueEntry(entry, {osIds=null}={}) {
   // entries use the complete typed shape; whenever kind is present, enforce it.
   if (entry.kind !== undefined) {
     if (!CATALOGUE_KINDS.has(entry.kind)) return fail("CATALOGUE_KIND_INVALID");
+    if (entry.hint === undefined) return fail("CATALOGUE_HINT_INVALID");
     if (entry.kind === "os") {
       if (Object.hasOwn(entry,"serves")) return fail("CATALOGUE_OS_SERVES_INVALID");
     } else {
@@ -69,7 +70,7 @@ export function validateCapabilityCatalogueEntry(entry, {osIds=null}={}) {
   }
 
   if (entry.open_scope !== undefined &&
-      (typeof entry.open_scope !== "boolean" || (entry.open_scope && entry.kind !== "os"))) {
+      (typeof entry.open_scope !== "boolean" || entry.kind !== "os")) {
     return fail("CATALOGUE_OPEN_SCOPE_INVALID");
   }
   if (entry.jurisdictions !== undefined &&
