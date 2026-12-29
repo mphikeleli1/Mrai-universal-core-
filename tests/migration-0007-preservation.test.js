@@ -30,13 +30,13 @@ test("migration 0007 preserves valid existing handling rows, relationships, inde
     const kinds = ["recorded","clarification","informational","unsupported_capability","refuse","unsupported","waiting","model_clarification"];
     for (let index=0; index<kinds.length; index++) {
       const suffix = String(index+1);
-      const conversation = "preserve-conversation-"+suffix;
+      const conversation = "preserve-conversation";
       const inboundPayload = "preserve-inbound-payload-"+suffix;
       const resultPayload = "preserve-result-payload-"+suffix;
       const event = "preserve-event-"+suffix;
       const job = "preserve-job-"+suffix;
       const interpretation = "preserve-interpretation-"+suffix;
-      db.prepare("INSERT INTO conversations(conversation_id,owner_user_id,channel,status,created_at,updated_at) VALUES(?,?,'whatsapp','active',?,?)")
+      db.prepare("INSERT OR IGNORE INTO conversations(conversation_id,owner_user_id,channel,status,created_at,updated_at) VALUES(?,?,'whatsapp','active',?,?)")
         .run(conversation,"preserve-owner",now,now);
       for (const payload of [inboundPayload,resultPayload]) {
         db.prepare("INSERT INTO protected_payloads(payload_id,owner_user_id,purpose,key_id,algorithm,nonce_b64,ciphertext_b64,auth_tag_b64,created_at) VALUES(?,?,'test','key-1','AES-256-GCM','nonce','ciphertext','tag',?)")
@@ -71,12 +71,12 @@ test("migration 0007 preserves valid existing handling rows, relationships, inde
     for (const replyKind of ["coming_soon","unconfigured"]) {
       const interpretationId = "preserve-interpretation-"+(replyKind==="coming_soon"?"9":"10");
       const suffix = replyKind==="coming_soon"?"9":"10";
-      const conversation = "preserve-conversation-"+suffix;
+      const conversation = "preserve-conversation";
       const inboundPayload = "preserve-inbound-payload-"+suffix;
       const resultPayload = "preserve-result-payload-"+suffix;
       const event = "preserve-event-"+suffix;
       const job = "preserve-job-"+suffix;
-      db.prepare("INSERT INTO conversations(conversation_id,owner_user_id,channel,status,created_at,updated_at) VALUES(?,?,'whatsapp','active',?,?)")
+      db.prepare("INSERT OR IGNORE INTO conversations(conversation_id,owner_user_id,channel,status,created_at,updated_at) VALUES(?,?,'whatsapp','active',?,?)")
         .run(conversation,"preserve-owner",now,now);
       for (const payload of [inboundPayload,resultPayload]) {
         db.prepare("INSERT INTO protected_payloads(payload_id,owner_user_id,purpose,key_id,algorithm,nonce_b64,ciphertext_b64,auth_tag_b64,created_at) VALUES(?,?,'test','key-1','AES-256-GCM','nonce','ciphertext','tag',?)")
@@ -93,12 +93,12 @@ test("migration 0007 preserves valid existing handling rows, relationships, inde
     }
 
     const suffix = "11";
-    const conversation = "preserve-conversation-"+suffix;
+    const conversation = "preserve-conversation";
     const inboundPayload = "preserve-inbound-payload-"+suffix;
     const resultPayload = "preserve-result-payload-"+suffix;
     const event = "preserve-event-"+suffix;
     const job = "preserve-job-"+suffix;
-    db.prepare("INSERT INTO conversations(conversation_id,owner_user_id,channel,status,created_at,updated_at) VALUES(?,?,'whatsapp','active',?,?)")
+    db.prepare("INSERT OR IGNORE INTO conversations(conversation_id,owner_user_id,channel,status,created_at,updated_at) VALUES(?,?,'whatsapp','active',?,?)")
       .run(conversation,"preserve-owner",now,now);
     for (const payload of [inboundPayload,resultPayload]) {
       db.prepare("INSERT INTO protected_payloads(payload_id,owner_user_id,purpose,key_id,algorithm,nonce_b64,ciphertext_b64,auth_tag_b64,created_at) VALUES(?,?,'test','key-1','AES-256-GCM','nonce','ciphertext','tag',?)")
