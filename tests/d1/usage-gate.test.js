@@ -715,7 +715,7 @@ test("reviewed live cost SQL and 2,000-token output budget apply on migrated D1 
 
 
 test("20261228 testing limits keep platform ceilings out of the way of Cloudflare Free",async()=>{
-  await seedCostConfig();
+  await seedCostConfig({effectiveFrom:"2026-12-28T00:00:00.000Z"});
   clockValue="2026-12-28T21:00:00.000Z";
   const limitsSql=readFileSync(join(root,"sql/live-reviewed/20261228-testing-limits.sql"),"utf8")
     .replace(/^--.*$/gm,"");
