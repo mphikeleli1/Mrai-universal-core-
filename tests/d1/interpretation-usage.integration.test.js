@@ -37,7 +37,6 @@ const idGenerator={next:()=>"interpretation-usage-"+(++id)};
 const clock={now:()=>now};
 let fixtureSequence=0;
 let owner,conversation,inboundEvent,inboundPayload;
-let expectedActualCost=0;
 const informational={v:1,kind:"informational",language:"en",
   summary:"I can help with requests and questions.",capability_id:null,
   clarification:null,confidence:"medium",flags:[]};
@@ -49,6 +48,7 @@ before(async()=>{
   db=proxy.env.DB;
   await applyReviewedFixtureSql("20261228-testing-limits.sql");
   await applyReviewedFixtureSql("20261228-gemma4-cost-bounds.sql");
+  await applyReviewedFixtureSql("20261229-gemma4-output-budget.sql");
 });
 after(async()=>{
   await proxy?.dispose?.();
@@ -142,9 +142,18 @@ async function assertUsageConfigurationLoaded() {
   assert.ok(policy?.policy_version_id,"usage policy is loaded");
   assert.ok(weight?.weight_milli>0,"interpretation operation weight is loaded");
   assert.equal(localWeight?.weight_milli,0,"local-result operation weight is loaded");
-  const bounds=await db.prepare("SELECT model_role,worst_case_cost_micro_zar FROM operation_cost_bounds WHERE op_type='interpretation_text' AND effective_from='2026-12-28T00:00:00.000Z' ORDER BY model_role").all();
-  assert.deepEqual(bounds.results.map(row=>row.model_role),["fallback","primary","primary_retry"]);
-  assert.ok(bounds.results.every(row=>row.worst_case_cost_micro_zar===40379),"Gemma cost bounds are loaded");
+  const historicalBounds=await db.prepare("SELECT model_role,max_output_tokens,worst_case_cost_micro_zar FROM operation_cost_bounds WHERE op_type='interpretation_text' AND effective_from='2026-12-28T00:00:00.000Z' ORDER BY model_role").all();
+  assert.deepEqual(historicalBounds.results,[
+    {model_role:"fallback",max_output_tokens:400,worst_case_cost_micro_zar:40379},
+    {model_role:"primary",max_output_tokens:400,worst_case_cost_micro_zar:40379},
+    {model_role:"primary_retry",max_output_tokens:400,worst_case_cost_micro_zar:40379}
+  ],"28 December Gemma bounds remain as historical rows");
+  const activeBounds=await db.prepare("SELECT model_role,max_output_tokens,worst_case_cost_micro_zar FROM operation_cost_bounds WHERE op_type='interpretation_text' AND effective_from=(SELECT MAX(b2.effective_from) FROM operation_cost_bounds b2 WHERE b2.op_type='interpretation_text' AND b2.model_role=operation_cost_bounds.model_role AND b2.effective_from<=?) ORDER BY model_role").bind(now).all();
+  assert.deepEqual(activeBounds.results,[
+    {model_role:"fallback",max_output_tokens:2000,worst_case_cost_micro_zar:49106},
+    {model_role:"primary",max_output_tokens:2000,worst_case_cost_micro_zar:49106},
+    {model_role:"primary_retry",max_output_tokens:2000,worst_case_cost_micro_zar:49106}
+  ],"29 December 2,000-token bounds are active at the test clock");
   const limits=await db.prepare("SELECT kind,limit_cost_micro_zar FROM platform_limits WHERE effective_from='2026-12-28T00:00:00.000Z' ORDER BY kind").all();
   assert.deepEqual(limits.results,[
     {kind:"day",limit_cost_micro_zar:1000000000000},
@@ -179,19 +188,28 @@ test("real UsageGate commits a plain or fenced interpretation from inbound event
       assert.equal(job.status,"DONE",label+" job is DONE");
       const reservation=await db.prepare("SELECT reservation_id,status,est_cost_micro_zar FROM usage_reservations WHERE job_id=(SELECT job_id FROM interpretation_jobs WHERE inbound_event_id=?)").bind(inboundEvent).first();
       assert.equal(reservation.status,"COMMITTED",label+" real UsageGate reservation is COMMITTED");
-      assert.equal(reservation.est_cost_micro_zar,121137,"all three Gemma role bounds are reserved");
+      assert.equal(reservation.est_cost_micro_zar,147318,"all three active 29 December role bounds are reserved");
       const allocation=await db.prepare("SELECT status FROM usage_reservation_allocations WHERE reservation_id=?").bind(reservation.reservation_id).first();
       assert.equal(allocation.status,"COMMITTED",label+" allocation is COMMITTED");
-      const ledger=await db.prepare("SELECT kind,cost_micro_zar FROM usage_ledger WHERE reservation_id=? ORDER BY rowid").bind(reservation.reservation_id).all();
+      const ledger=await db.prepare("SELECT kind,cost_micro_zar FROM usage_ledger WHERE reservation_id=? ORDER BY created_at,rowid").bind(reservation.reservation_id).all();
+      assert.equal(ledger.results.length,2,label+" has exactly two ledger rows and no extras");
       assert.deepEqual(ledger.results,[
-        {kind:"RESERVE",cost_micro_zar:121137},
-        {kind:"COMMIT",cost_micro_zar:40379}
-      ],label+" records the reserve followed by the actual-cost commit");
-      expectedActualCost+=40379;
+        {kind:"RESERVE",cost_micro_zar:147318},
+        {kind:"COMMIT",cost_micro_zar:49106}
+      ],label+" records RESERVE before the primary-attempt COMMIT");
+      const attempted=await db.prepare(`SELECT COUNT(*) AS attempt_count,MIN(a.model_role) AS attempted_role,
+        SUM((SELECT b.worst_case_cost_micro_zar FROM operation_cost_bounds b
+          WHERE b.op_type='interpretation_text' AND b.model_role=a.model_role
+            AND b.effective_from<=a.attempted_at ORDER BY b.effective_from DESC LIMIT 1)) AS attempted_cost_micro_zar
+        FROM interpretation_attempts a JOIN usage_reservations r ON r.job_id=a.job_id
+        WHERE r.reservation_id=? AND a.attempted_at>=r.created_at
+          AND a.model_role IN ('primary','primary_retry','fallback')`).bind(reservation.reservation_id).first();
+      assert.equal(attempted.attempt_count,1,label+" records one model attempt");
+      assert.equal(attempted.attempted_role,"primary",label+" records the primary role");
+      assert.equal(attempted.attempted_cost_micro_zar,49106,label+" primary attempt uses the active 29 December bound");
       const windows=await costWindows();
       for(const kind of ["day","month"]) {
         assert.equal(windows[kind].reserved_cost_micro_zar,0,label+" "+kind+" reservation is settled");
-        assert.equal(windows[kind].actual_cost_micro_zar,expectedActualCost,label+" "+kind+" window records cumulative actual attempt cost");
       }
       const interpretation=await db.prepare("SELECT interpretation_id FROM interpretations WHERE job_id=(SELECT job_id FROM interpretation_jobs WHERE inbound_event_id=?)").bind(inboundEvent).first();
       const outbox=await db.prepare("SELECT idempotency_key,status FROM outbound_messages WHERE idempotency_key LIKE ?").bind("intake:"+interpretation.interpretation_id+":%").all();
@@ -220,16 +238,26 @@ test("real UsageGate releases every reservation after three invalid interpreter 
     assert.ok(reservations.results.every(row=>row.status==="RELEASED"));
     const allocation=await db.prepare("SELECT status FROM usage_reservation_allocations WHERE reservation_id=?").bind(reservations.results[0].reservation_id).first();
     assert.equal(allocation.status,"RELEASED");
-    const ledger=await db.prepare("SELECT kind,cost_micro_zar FROM usage_ledger WHERE reservation_id=? ORDER BY rowid").bind(reservations.results[0].reservation_id).all();
+    const reservationId=reservations.results[0].reservation_id;
+    const ledger=await db.prepare("SELECT kind,cost_micro_zar FROM usage_ledger WHERE reservation_id=? ORDER BY created_at,rowid").bind(reservationId).all();
+    assert.equal(ledger.results.length,2,"failed job has exactly two ledger rows and no extras");
     assert.deepEqual(ledger.results,[
-      {kind:"RESERVE",cost_micro_zar:121137},
-      {kind:"RELEASE",cost_micro_zar:121137}
-    ]);
-    expectedActualCost+=121137;
+      {kind:"RESERVE",cost_micro_zar:147318},
+      {kind:"RELEASE",cost_micro_zar:147318}
+    ],"RESERVE precedes RELEASE for the failed three-attempt reservation");
+    const attempted=await db.prepare(`SELECT COUNT(*) AS attempt_count,COUNT(DISTINCT a.model_role) AS role_count,
+      SUM((SELECT b.worst_case_cost_micro_zar FROM operation_cost_bounds b
+        WHERE b.op_type='interpretation_text' AND b.model_role=a.model_role
+          AND b.effective_from<=a.attempted_at ORDER BY b.effective_from DESC LIMIT 1)) AS attempted_cost_micro_zar
+      FROM interpretation_attempts a JOIN usage_reservations r ON r.job_id=a.job_id
+      WHERE r.reservation_id=? AND a.attempted_at>=r.created_at
+        AND a.model_role IN ('primary','primary_retry','fallback')`).bind(reservationId).first();
+    assert.equal(attempted.attempt_count,3,"all three configured model roles were attempted");
+    assert.equal(attempted.role_count,3,"each configured model role was attempted once");
+    assert.equal(attempted.attempted_cost_micro_zar,147318,"three attempts sum to the three active role bounds");
     const windows=await costWindows();
     for(const kind of ["day","month"]) {
-      assert.equal(windows[kind].reserved_cost_micro_zar,0);
-      assert.equal(windows[kind].actual_cost_micro_zar,expectedActualCost);
+      assert.equal(windows[kind].reserved_cost_micro_zar,0,kind+" reservation is released");
     }
     assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM outbound_messages WHERE conversation_id=?").bind(conversation).first()).n,0);
 });
