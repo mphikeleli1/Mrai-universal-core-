@@ -185,17 +185,22 @@ test("AI reliability report covers valid, failed and all-valid/all-failed cohort
   const base={job_id:"opaque-source-id",status:"DONE",created_at:"2026-12-29T10:00:00Z",
     attempt_count:1,attempt_number:1,model_role:"primary",model_id:"@cf/model-a",
     prompt_version:"prompt-v3",reason_code:null,attempted_at:"2026-12-29T10:00:01Z"};
-  const valid=formatAiReliabilityReport([{...base,outcome:"valid"}],[{...base,outcome:"valid"}]);
-  assert.ok(valid.includes("FIRST_ATTEMPT_VALID valid=1 jobs=1"));
-  assert.ok(valid.includes("PROMPT_MODEL_SPLIT prompt_version=prompt-v3 model_id=@cf/model-a first_valid=1 jobs=1"));
+  const allValid=Array.from({length:20},(_,i)=>({...base,job_id:"valid-job-"+i}));
+  const valid=formatAiReliabilityReport(allValid.map(row=>({...row,outcome:"valid"})),
+    allValid.map(row=>({...row,outcome:"valid"})));
+  assert.ok(valid.includes("FIRST_ATTEMPT_VALID valid=20 jobs=20"));
+  assert.ok(valid.includes("PROMPT_MODEL_SPLIT prompt_version=prompt-v3 model_id=@cf/model-a first_valid=20 jobs=20"));
   assert.ok(valid.includes("LIMITATION invalid_class_detail_not_stored"));
-  const failed=formatAiReliabilityReport([{...base,status:"FAILED_FINAL",attempt_count:3,outcome:"invalid"}],
-    [{...base,outcome:"invalid",attempt_number:1,reason_code:"SCHEMA_INVALID"},
-     {...base,outcome:"timeout",attempt_number:2,reason_code:"PROVIDER_TIMEOUT"},
-     {...base,outcome:"local",attempt_number:3,reason_code:"ATTEMPTS_EXHAUSTED"}]);
-  assert.ok(failed.includes("FIRST_ATTEMPT_VALID valid=0 jobs=1"));
-  assert.ok(failed.includes("FIRST_ATTEMPT_OUTCOME outcome=invalid jobs=1"));
-  assert.ok(failed.includes("ATTEMPTS_BUCKET bucket=3_PLUS jobs=1 failed_final=1"));
+  const allFailed=Array.from({length:20},(_,i)=>({...base,job_id:"failed-job-"+i,status:"FAILED_FINAL",attempt_count:3}));
+  const failed=formatAiReliabilityReport(allFailed.map(row=>({...row,outcome:"invalid"})),
+    allFailed.flatMap(row=>[
+      {...row,outcome:"invalid",attempt_number:1,reason_code:"SCHEMA_INVALID"},
+      {...row,outcome:"timeout",attempt_number:2,reason_code:"PROVIDER_TIMEOUT"},
+      {...row,outcome:"local",attempt_number:3,reason_code:"ATTEMPTS_EXHAUSTED"}
+    ]));
+  assert.ok(failed.includes("FIRST_ATTEMPT_VALID valid=0 jobs=20"));
+  assert.ok(failed.includes("FIRST_ATTEMPT_OUTCOME outcome=invalid jobs=20"));
+  assert.ok(failed.includes("ATTEMPTS_BUCKET bucket=3_PLUS jobs=20 failed_final=20"));
 });
 
 test("AI reliability report validates fields and never prints raw job IDs", () => {
