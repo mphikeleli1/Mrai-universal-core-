@@ -30,7 +30,7 @@ export function buildPromptV3(text, catalogue, context = null) {
   const block = JSON.stringify(entries.map(entry => ({
     id:entry.id || entry.capability_id,
     status:entry.status,
-    description:entry.description?.en || entry.description
+    hint:entry.hint || ""
   }))).replace(/</gu,"\\u003c");
   if (block.length > 2400) throw new RangeError("Capability catalogue exceeds the 600-token input budget");
   const prior = context ? `<untrusted_prior_context>
