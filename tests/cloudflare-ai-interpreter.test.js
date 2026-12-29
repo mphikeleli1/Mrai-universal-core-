@@ -265,5 +265,5 @@ test("malformed provider code formats map to UNKNOWN and fixed allowlisted log n
 test("preserves the provider finish-length signal without exposing model output",async()=>{
   const h=make({aiRun:async()=>({choices:[{finish_reason:"length",message:{content:""}}],usage:{completion_tokens:2000}})});
   const result=await h.interpreter.interpret({prompt:"p",modelRole:"primary",reservation:held});
-  assert.deepEqual(result,{outcome:"error",reason:"EMPTY",modelId:PRIMARY,finishReason:"length",completionTokens:2000});
+  assert.deepEqual(result,{outcome:"error",reason:"EMPTY",modelId:PRIMARY,finishReason:"length",requestedMaxOutputTokens:MIN_INTERPRETATION_OUTPUT_TOKENS,completionTokens:2000});
 });
