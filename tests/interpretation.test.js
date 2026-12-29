@@ -418,7 +418,7 @@ test("extra key takes precedence over an overlong clarification", async () => {
     assert.equal((await h.runner.runOne()).status, "done");
     assert.equal(h.port.calls, 2);
     assert.equal(lines.length, 1);
-    assert.match(lines[0], /^AI_OUTPUT_INVALID class=key_mismatch finish=other len_bucket=401\\+$/);
+    assert.match(lines[0], /^AI_OUTPUT_INVALID class=key_mismatch finish=other len_bucket=401\+$/);
   } finally {
     console.warn = original;
   }
