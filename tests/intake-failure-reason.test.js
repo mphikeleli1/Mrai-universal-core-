@@ -15,6 +15,6 @@ test("intake failures map only to the fixed safe reason whitelist",()=>{
 
 test("intake failure logging emits only the fixed reason code, never error details",async()=>{
   const source=await readFile(new URL("../src/infrastructure/intake/handler.js",import.meta.url),"utf8");
-  assert.match(source,/console\\.warn\\("INTAKE_HANDLE_FAILED reason="\\+classifyIntakeFailure\\(error\\)\\)/);
-  assert.doesNotMatch(source,/console\\.warn\\([^\\n]*(?:error\\.message|error\\.stack|interpretationId|ownerUserId)/);
+  assert.match(source,/console\.warn\("INTAKE_HANDLE_FAILED reason="\+classifyIntakeFailure\(error\)\)/);
+  assert.doesNotMatch(source,/console\.warn\([^\n]*(?:error\.message|error\.stack|interpretationId|ownerUserId)/);
 });
