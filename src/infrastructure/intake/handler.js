@@ -12,7 +12,7 @@ function intakeFailureReason(error) {
   const message=String(error?.message||"");
   if (/SQLITE_CONSTRAINT|CONSTRAINT FAILED|FOREIGN KEY CONSTRAINT|CHECK CONSTRAINT/i.test(code+" "+message)) return "D1_CONSTRAINT";
   if (/^(SEAL_FAILED|PAYLOAD_SEAL_FAILED)$/.test(code) || /seal|encrypt|encryption/i.test(name+" "+message)) return "SEAL_FAILED";
-  if (/^(SQLITE_BUSY|SQLITE_IOERR|SQLITE_CORRUPT|D1_ERROR)$/.test(code) || /D1Error|SQLiteError/i.test(name)) return "D1_OTHER";
+  if (/SQLITE_(?!CONSTRAINT)|D1_ERROR|DATABASE IS LOCKED|DATABASE ERROR/i.test(code+" "+message) || /D1Error|SQLiteError/i.test(name)) return "D1_OTHER";
   return "UNKNOWN";
 }
 function unsafeClarification(text) {
