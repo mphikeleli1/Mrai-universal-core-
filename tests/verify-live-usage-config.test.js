@@ -13,8 +13,8 @@ const limits = [
   {kind:"month",limit_cost_micro_zar:55800000,currency:"ZAR",effective_from:stamp}
 ];
 const ids = ["live-glm47-output-bound-primary-20261229","live-glm47-output-bound-primary-retry-20261229",
-  "live-glm47-output-bound-fallback-20261229","live-platform-limit-day-20261227",
-  "live-platform-limit-month-20261227"];
+  "live-glm47-output-bound-fallback-20261229","live-platform-limit-day-20261229",
+  "live-platform-limit-month-20261229"];
 const audits = ids.map(audit_id => ({audit_id}));
 const verify = input => verifyUsageConfig(input).results;
 
