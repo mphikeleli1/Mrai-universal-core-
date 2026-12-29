@@ -100,9 +100,9 @@ test("AI configuration diagnostics expose presence and equality without model id
 
 
 test("recent-job report is a bounded read-only join and selects no payload content", () => {
-  assert.match(LIVE_PIPELINE_RECENT_JOBS_QUERY,/^\\s*SELECT /i);
-  assert.match(LIVE_PIPELINE_RECENT_JOBS_QUERY,/LIMIT 10\\s*$/i);
-  assert.doesNotMatch(LIVE_PIPELINE_RECENT_JOBS_QUERY,/\\b(INSERT|UPDATE|DELETE|REPLACE|DROP|ALTER|CREATE)\\b/i);
+  assert.match(LIVE_PIPELINE_RECENT_JOBS_QUERY,/^\s*SELECT /i);
+  assert.match(LIVE_PIPELINE_RECENT_JOBS_QUERY,/LIMIT 10\s*$/i);
+  assert.doesNotMatch(LIVE_PIPELINE_RECENT_JOBS_QUERY,/\b(INSERT|UPDATE|DELETE|REPLACE|DROP|ALTER|CREATE)\b/i);
   assert.doesNotMatch(LIVE_PIPELINE_RECENT_JOBS_QUERY,/payload|ciphertext|message_text|body_text/i);
   assert.match(LIVE_PIPELINE_RECENT_JOBS_QUERY,/usage_reservations/);
   assert.match(LIVE_PIPELINE_RECENT_JOBS_QUERY,/outbound_messages/);

@@ -390,5 +390,5 @@ test("runner diagnostic logs never contain prompt or model output and retries sh
   assert.equal(diagnosticLines.filter(line=>line.startsWith("AI_OUTPUT_INVALID")).length,3);
   assert.ok(diagnosticLines.every(line=>!line.includes(promptSentinel)&&!line.includes(outputSentinel)));
   assert.ok(diagnosticLines.every(line=>/^AI_MODEL_DIAGNOSTIC role=(primary|primary_retry|fallback) prompt_tokens=\d+ total_tokens=\d+ reasoning_tokens=\d+ reasoning_present=(yes|no|unknown)$/.test(line) ||
-    /^AI_OUTPUT_INVALID class=[a-z_]+ finish=(stop|length|other) requested_max=2000 completion_tokens=unknown len_bucket=\d+-\d+\+?$/.test(line)));
+    /^AI_OUTPUT_INVALID class=[a-z_]+(?: sub=[a-z_]+)? finish=(stop|length|other) requested_max=2000 completion_tokens=unknown len_bucket=\d+-\d+\+?$/.test(line)));
 });

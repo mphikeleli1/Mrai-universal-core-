@@ -439,7 +439,7 @@ test("catch-all schema failure logs a structural subclass and never model conten
   const original=console.warn, lines=[]; console.warn=value=>lines.push(String(value));
   const privateText="PRIVATE MODEL FIELD VALUE";
   try {
-    const h=harness({responses:[{outcome:"ok",raw:encoded({...valid,summary:privateText}),requestedMaxOutputTokens:MIN_INTERPRETATION_OUTPUT_TOKENS},{outcome:"ok",raw:encoded(valid)}]});
+    const h=harness({responses:[{outcome:"ok",raw:encoded({...valid,summary:{private:privateText}}),requestedMaxOutputTokens:MIN_INTERPRETATION_OUTPUT_TOKENS},{outcome:"ok",raw:encoded(valid)}]});
     assert.equal((await h.runner.runOne()).status,"done");
     assert.equal(lines.length,1);
     assert.match(lines[0],/^AI_OUTPUT_INVALID class=other sub=other_unknown finish=other requested_max=2000 completion_tokens=unknown len_bucket=101-400$/);
