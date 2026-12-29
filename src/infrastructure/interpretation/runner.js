@@ -62,7 +62,7 @@ function parseRaw(raw, registry) {
     (typeof parsed.clarification==="string" && Array.from(parsed.clarification).length>OUTPUT_LIMITS.clarificationMax))) failureClass="length_exceeded";
   else if (["UNKNOWN_CAPABILITY","PROPOSE_WITHOUT_CAPABILITY","CLARIFY_WITHOUT_QUESTION"].includes(checked.reason) ||
     (parsed && !OUTPUT_KINDS.includes(parsed.kind)) || (parsed && !OUTPUT_CONFIDENCE.includes(parsed.confidence))) failureClass="enum_invalid";
-  return { valid:false, reason:reasonForValidation(checked.reason), diagnosticReason:checked.reason,
+  return { valid:false, reason:reasonForValidation(checked.reason), diagnosticReason:checked.reason, detail:checked.detail,
     failureClass, failureSubClass:failureClass === "fenced" ? classifyFencedOutput(raw)
       : failureClass === "other" ? (extracted.fenced ? "other_unknown" : classifyOutputEnvelope(raw)) : null };
 }
