@@ -6,7 +6,7 @@ import { sha256Hex } from "../../core/security/canonical-json.js";
 
 const FALLBACK_CLARIFICATION = REPLY_TEMPLATES_V1.clarification_fallback;
 function uniqueConflict(error) { return /unique constraint|constraint failed/i.test(String(error?.message||error)); }
-function intakeFailureReason(error) {
+export function classifyIntakeFailure(error) {
   const code=String(error?.code||error?.cause?.code||"").toUpperCase();
   const name=String(error?.name||"");
   const message=String(error?.message||"");
@@ -253,7 +253,7 @@ export function createD1IntakeHandler({
         try {
           const result=await this.handleOne(row.interpretation_id);
           if (result.status==="handled"||result.status==="already_handled") handled++;
-        } catch(error) { console.warn("INTAKE_HANDLE_FAILED reason="+intakeFailureReason(error)); }
+        } catch(error) { console.warn("INTAKE_HANDLE_FAILED reason="+classifyIntakeFailure(error)); }
       }
       return Object.freeze({examined:(rows.results||[]).length,handled,disabled:false});
     }
