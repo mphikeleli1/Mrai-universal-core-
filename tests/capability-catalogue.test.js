@@ -11,7 +11,7 @@ const cv={id:"cv_and_applications",label:"CV and job applications",status:"intak
 test("approved capability catalogue entry passes the data-only contract",()=>{
   assert.equal(validateCapabilityCatalogueEntry(cv).valid,true);
   assert.equal(CAPABILITY_CATALOGUE.get("cv_and_applications").status,"intake_only");
-  assert.equal(CAPABILITY_CATALOGUE.list().length,1);
+  assert.equal(CAPABILITY_CATALOGUE.list().length,18);
 });
 test("catalogue rejects duplicate ids and invalid statuses",()=>{
   assert.throws(()=>createCapabilityCatalogue([cv,{...cv,label:"Duplicate"}]),/duplicate/);
@@ -32,4 +32,38 @@ test("informational interpretation may reference a known catalogue entry only",(
     clarification:null,confidence:"high",flags:[]};
   assert.equal(validateInterpretation(base,{registry:CAPABILITY_CATALOGUE}).valid,true);
   assert.equal(validateInterpretation({...base,capability_id:"unknown"},{registry:CAPABILITY_CATALOGUE}).valid,false);
+});
+
+test("typed catalogue validates OS membership, jurisdictions and open scope",()=>{
+  const os={id:"mining_os",kind:"os",label:"Mining OS",status:"coming_soon",
+    jurisdictions:["ZA"],hint:"Mining operations and services.",
+    description:{en:"Support for mining operations."}};
+  const destination={id:"mining_permits",kind:"destination",serves:["mining_os"],label:"Mining permits",
+    status:"intake_only",jurisdictions:["ZA"],hint:"Mining permit preparation.",
+    description:{en:"Prepare mining permit information."}};
+  const catalogue=createCapabilityCatalogue([os,destination]);
+  assert.equal(catalogue.get("mining_os").kind,"os");
+  assert.deepEqual(catalogue.get("mining_permits").serves,["mining_os"]);
+  assert.equal(validateCapabilityCatalogueEntry({...os,serves:["mining_os"]}).reason,"CATALOGUE_OS_SERVES_INVALID");
+  assert.equal(createCapabilityCatalogue([os,{...destination,serves:["unknown_os"]}]).get("mining_permits"),null);
+});
+test("typed catalogue rejects invalid taxonomy, jurisdiction and hint fields",()=>{
+  const os={id:"sample_os",kind:"os",label:"Sample OS",status:"coming_soon",
+    jurisdictions:["ZA"],hint:"Sample operations.",
+    description:{en:"Sample operations."}};
+  const destination={id:"sample_destination",kind:"destination",serves:["sample_os"],label:"Sample destination",
+    status:"coming_soon",jurisdictions:["ZA"],hint:"Sample destination services.",
+    description:{en:"Sample destination."}};
+  assert.equal(validateCapabilityCatalogueEntry({...os,kind:"sector"}).valid,false);
+  assert.equal(validateCapabilityCatalogueEntry({...destination,serves:[]}).valid,false);
+  assert.equal(validateCapabilityCatalogueEntry({...destination,jurisdictions:["za"]}).valid,false);
+  assert.equal(validateCapabilityCatalogueEntry({...destination,hint:"x".repeat(61)}).valid,false);
+  assert.throws(()=>createCapabilityCatalogue([os,{...destination,serves:["sample_destination"]}]),/Invalid/);
+});
+test("all catalogue entries are jurisdiction-scoped and government OS is open-scope",()=>{
+  assert.ok(CAPABILITY_CATALOGUE.list().every(entry=>entry.jurisdictions?.length===1 && entry.jurisdictions[0]==="ZA"));
+  assert.equal(CAPABILITY_CATALOGUE.get("gov_services_os").open_scope,true);
+  assert.equal(CAPABILITY_CATALOGUE.get("gov_services_os").kind,"os");
+  assert.equal(CAPABILITY_CATALOGUE.get("chief_of_staff").serves.includes("professional_os"),true);
+  assert.equal(CAPABILITY_CATALOGUE.get("chief_of_staff").serves.includes("trades_os"),true);
 });
