@@ -1,5 +1,5 @@
 import { measureInput } from "../../core/interpretation/input-measure.js";
-import { validateInterpretation, OUTPUT_KEYS, OUTPUT_KINDS, OUTPUT_CONFIDENCE, OUTPUT_LIMITS } from "../../core/interpretation/output-schema.js";
+import { validateInterpretation, classifyOutputEnvelope, OUTPUT_KEYS, OUTPUT_KINDS, OUTPUT_CONFIDENCE, OUTPUT_LIMITS } from "../../core/interpretation/output-schema.js";
 import { nextAttempt, ATTEMPT_SEQUENCE } from "../../core/interpretation/attempt-policy.js";
 import { PROMPT_VERSION, PROMPT_SHA256, buildPrompt } from "../../core/interpretation/prompts/v1.js";
 import { PROMPT_VERSION as PROMPT_V2_VERSION, PROMPT_SHA256 as PROMPT_V2_SHA256, buildPromptV2 } from "../../core/interpretation/prompts/v2.js";
@@ -26,7 +26,8 @@ function parseRaw(raw, registry) {
   if (!extracted.text) return { valid:false, reason:"SCHEMA_INVALID", failureClass:"empty" };
   let parsed;
   try { parsed=JSON.parse(extracted.text); }
-  catch { return { valid:false, reason:"SCHEMA_INVALID", failureClass:extracted.fenced ? "fenced" : "not_json" }; }
+  catch { return { valid:false, reason:"SCHEMA_INVALID", failureClass:extracted.fenced ? "fenced" : "other", failureSubClass:extracted.fenced ? null : classifyOutputEnvelope(raw) }; }
+  if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) return { valid:false, reason:"SCHEMA_INVALID", failureClass:"other", failureSubClass:"not_object" };
   const checked=validateInterpretation(parsed,{registry});
   if (checked.valid) return checked;
   const keys = parsed && typeof parsed === "object" && !Array.isArray(parsed) ? Object.keys(parsed).sort() : [];
@@ -38,7 +39,7 @@ function parseRaw(raw, registry) {
     (typeof parsed.clarification==="string" && Array.from(parsed.clarification).length>OUTPUT_LIMITS.clarificationMax))) failureClass="length_exceeded";
   else if (["UNKNOWN_CAPABILITY","PROPOSE_WITHOUT_CAPABILITY","CLARIFY_WITHOUT_QUESTION"].includes(checked.reason) ||
     (parsed && !OUTPUT_KINDS.includes(parsed.kind)) || (parsed && !OUTPUT_CONFIDENCE.includes(parsed.confidence))) failureClass="enum_invalid";
-  return { valid:false, reason:reasonForValidation(checked.reason), failureClass };
+  return { valid:false, reason:reasonForValidation(checked.reason), failureClass, failureSubClass:failureClass === "other" ? classifyOutputEnvelope(raw) : null };
 }
 function safeFinishReason(value) {
   return value === "stop" ? "stop" : value === "length" ? "length" : "other";
@@ -68,13 +69,15 @@ export function completionTokensBucket(value) {
 function requestedMaxBucket(value) {
   return value === MIN_INTERPRETATION_OUTPUT_TOKENS ? String(value) : "other";
 }
-function logInvalidOutput(raw, finishReason, failureClass, completionTokens, requestedMaxOutputTokens) {
+function logInvalidOutput(raw, finishReason, failureClass, completionTokens, requestedMaxOutputTokens, failureSubClass=null) {
   const text = typeof raw === "string" ? raw : "";
   const finish = safeFinishReason(finishReason);
   const classification = finish === "length" ? "finish_length" : failureClass;
   const allowed = ["empty","finish_length","fenced","not_json","key_mismatch","enum_invalid","length_exceeded","other"];
   const code = allowed.includes(classification) ? classification : "other";
-  console.warn("AI_OUTPUT_INVALID class=" + code + " finish=" + finish +
+  const safeSubClasses = ["empty","no_brace","parse_error","text_before_json","text_after_json","multiple_objects","not_object","reasoning_only","other_unknown"];
+  const sub = code === "other" ? " sub=" + (safeSubClasses.includes(failureSubClass) ? failureSubClass : "other_unknown") : "";
+  console.warn("AI_OUTPUT_INVALID class=" + code + sub + " finish=" + finish +
     " requested_max=" + requestedMaxBucket(requestedMaxOutputTokens) +
     " completion_tokens=" + completionTokensBucket(completionTokens) +
     " len_bucket=" + lengthBucket(text.length));
@@ -221,7 +224,7 @@ export function createInterpretationRunner({
                 " completion_tokens=" + completionTokensBucket(response.completionTokens));
             } else {
               attemptOutcome="invalid"; reasonCode=validation.reason;
-              logInvalidOutput(response.raw,response.finishReason,validation.failureClass,response.completionTokens,response.requestedMaxOutputTokens);
+              logInvalidOutput(response.raw,response.finishReason,validation.failureClass,response.completionTokens,response.requestedMaxOutputTokens,validation.failureSubClass);
             }
           } else {
             const reason=response?.reason;

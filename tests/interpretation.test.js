@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { validateInterpretation } from "../src/core/interpretation/output-schema.js";
+import { validateInterpretation, classifyOutputEnvelope } from "../src/core/interpretation/output-schema.js";
 import { MIN_INTERPRETATION_OUTPUT_TOKENS } from "../src/core/usage/cost-constants.js";
 import { decideIntakeReply } from "../src/core/intake/reply-policy.js";
 import { createCapabilityRegistry } from "../src/core/capabilities/registry.js";
@@ -306,7 +306,7 @@ test("invalid model output is classified with bounded metadata and never logged"
     const h=harness({responses:[{outcome:"ok",raw:secret},{outcome:"ok",raw:encoded({...valid,extra:"reject"})},{outcome:"ok",raw:encoded(valid)}]});
     assert.equal((await h.runner.runOne()).status,"done");
     assert.equal(lines.length,2);
-    assert.match(lines[0],/^AI_OUTPUT_INVALID class=not_json finish=other requested_max=other completion_tokens=unknown len_bucket=1-100$/);
+    assert.match(lines[0],/^AI_OUTPUT_INVALID class=other sub=no_brace finish=other requested_max=other completion_tokens=unknown len_bucket=1-100$/);
     assert.match(lines[1],/^AI_OUTPUT_INVALID class=key_mismatch finish=other requested_max=other completion_tokens=unknown len_bucket=101-400$/);
     assert.equal(lines.some(line=>line.includes(secret)),false);
   } finally { console.warn=original; }
@@ -425,4 +425,40 @@ test("extra key takes precedence over an overlong clarification", async () => {
   } finally {
     console.warn = original;
   }
+});
+
+
+test("output envelope diagnostics classify structure without returning content", () => {
+  const cases = [["","empty"],["Plain provider prose only","no_brace"],['{"broken":',"parse_error"],
+    ['preface {"v":1}',"text_before_json"],['{"v":1} trailing text',"text_after_json"],
+    ['{"v":1} {"v":2}',"multiple_objects"],["[]","not_object"],['{"v":1}',"other_unknown"]];
+  for (const [raw, expected] of cases) assert.equal(classifyOutputEnvelope(raw), expected);
+});
+
+test("catch-all schema failure logs a structural subclass and never model content", async () => {
+  const original=console.warn, lines=[]; console.warn=value=>lines.push(String(value));
+  const privateText="PRIVATE MODEL FIELD VALUE";
+  try {
+    const h=harness({responses:[{outcome:"ok",raw:encoded({...valid,summary:{private:privateText}}),requestedMaxOutputTokens:MIN_INTERPRETATION_OUTPUT_TOKENS},{outcome:"ok",raw:encoded(valid)}]});
+    assert.equal((await h.runner.runOne()).status,"done");
+    assert.equal(lines.length,1);
+    assert.match(lines[0],/^AI_OUTPUT_INVALID class=other sub=other_unknown finish=other requested_max=2000 completion_tokens=unknown len_bucket=101-400$/);
+    assert.equal(lines[0].includes(privateText),false);
+  } finally { console.warn=original; }
+});
+
+test("wrapped and multiple JSON objects are classified without logging their contents", async () => {
+  const original=console.warn, lines=[]; console.warn=value=>lines.push(String(value));
+  try {
+    const h=harness({responses:[
+      {outcome:"ok",raw:"model note "+encoded(valid)},
+      {outcome:"ok",raw:encoded(valid)+" "+encoded(valid)},
+      {outcome:"ok",raw:encoded(valid)}
+    ]});
+    assert.equal((await h.runner.runOne()).status,"done");
+    assert.equal(lines.length,2);
+    assert.match(lines[0],/^AI_OUTPUT_INVALID class=other sub=text_before_json /);
+    assert.match(lines[1],/^AI_OUTPUT_INVALID class=other sub=multiple_objects /);
+    assert.ok(lines.every(line=>!line.includes("model note")&&!line.includes(valid.summary)));
+  } finally { console.warn=original; }
 });

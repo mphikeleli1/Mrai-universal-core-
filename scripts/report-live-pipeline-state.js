@@ -1,4 +1,5 @@
 import { pathToFileURL } from "node:url";
+import { createHash } from "node:crypto";
 const ACCOUNT_API = "https://api.cloudflare.com/client/v4";
 const WORKER_NAME = "mrai-live-test";
 const DATABASE_NAME = "mrai-live-test-db";
@@ -16,6 +17,45 @@ export const LIVE_PIPELINE_D1_QUERIES = [
   { name: "usage_cost_reconciliations", sql: "SELECT 'usage_cost_reconciliations' AS metric, 'reservation_' || reservations.status AS status, COUNT(*) AS count FROM usage_cost_reconciliations AS reconciliations JOIN usage_reservations AS reservations ON reservations.reservation_id=reconciliations.reservation_id GROUP BY reservations.status" },
   { name: "usage_ledger", sql: "SELECT 'usage_ledger' AS metric, kind AS status, COUNT(*) AS count FROM usage_ledger GROUP BY kind" }
 ];
+
+export const LIVE_PIPELINE_RECENT_JOBS_QUERY = `
+  SELECT j.job_id, j.status, COUNT(a.attempt_id) AS attempt_count,
+    r.status AS reservation_status,
+    COALESCE((
+      SELECT GROUP_CONCAT(DISTINCT o.status)
+      FROM interpretations AS i
+      JOIN outbound_messages AS o
+        ON o.idempotency_key = 'intake:' || i.interpretation_id || ':reply'
+      WHERE i.job_id = j.job_id
+    ), 'NONE') AS outbox_status,
+    j.created_at
+  FROM interpretation_jobs AS j
+  LEFT JOIN interpretation_attempts AS a ON a.job_id = j.job_id
+  LEFT JOIN usage_reservations AS r ON r.reservation_id = j.current_reservation_id
+  GROUP BY j.job_id, j.status, r.status, j.created_at
+  ORDER BY j.created_at DESC, j.job_id DESC
+  LIMIT 10
+`;
+
+const RECENT_JOB_STATUSES = new Set(["PENDING","RUNNING","DONE","FAILED_FINAL"]);
+const RESERVATION_STATUSES = new Set(["HELD","COMMITTED","RELEASED","EXPIRED","UNCERTAIN","UNCERTAIN_SETTLED"]);
+const OUTBOX_STATUSES = new Set(["PENDING","SENDING","SENT_ACCEPTED","FAILED_FINAL","UNKNOWN"]);
+
+export function formatRecentJobRow(row) {
+  if (!row || typeof row.job_id !== "string" || !row.job_id || !RECENT_JOB_STATUSES.has(row.status) ||
+      !Number.isSafeInteger(Number(row.attempt_count)) || Number(row.attempt_count) < 0 ||
+      (row.reservation_status != null && !RESERVATION_STATUSES.has(row.reservation_status)) ||
+      typeof row.created_at !== "string" || !Number.isFinite(Date.parse(row.created_at))) {
+    const error = new Error("Invalid recent job diagnostic row"); error.code = "D1_ROW_INVALID"; throw error;
+  }
+  const statuses = row.outbox_status == null || row.outbox_status === "NONE"
+    ? ["NONE"] : String(row.outbox_status).split(",").filter(value => OUTBOX_STATUSES.has(value));
+  if (!statuses.length) { const error = new Error("Invalid recent job outbox status"); error.code = "D1_ROW_INVALID"; throw error; }
+  const opaqueId = createHash("sha256").update(row.job_id).digest("hex").slice(0,16);
+  return "RECENT_JOB id=" + opaqueId + " job=" + row.status + " attempts=" + Number(row.attempt_count) +
+    " reservation=" + (row.reservation_status || "NONE") + " outbox=" + [...new Set(statuses)].sort().join(",") +
+    " created_at=" + new Date(row.created_at).toISOString();
+}
 
 export function formatUsageDiagnosticRow(queryName, row) {
   if (queryName === "platform_cost_windows") {
@@ -276,6 +316,18 @@ async function main() {
           (providerCode === null ? "" : " provider_code=" + providerCode));
         throw error;
       }
+    }
+    try {
+      const recentJobs = await runD1Query(LIVE_PIPELINE_RECENT_JOBS_QUERY);
+      if (!Array.isArray(recentJobs) || recentJobs.length > 10) { const error = new Error("Invalid recent job report shape"); error.code = "D1_ROW_INVALID"; throw error; }
+      process.stdout.write("RECENT_JOBS count=" + recentJobs.length + "\\n");
+      for (const row of recentJobs) process.stdout.write(formatRecentJobRow(row) + "\\n");
+      pass("d1_query=recent_jobs");
+    } catch (error) {
+      const category = safeD1FailureCategory(error);
+      const providerCode = safeD1ProviderCode(error);
+      fail("d1_query=recent_jobs reason=" + category + (providerCode === null ? "" : " provider_code=" + providerCode));
+      throw error;
     }
     pass("d1_read=complete");
   } catch (error) {
