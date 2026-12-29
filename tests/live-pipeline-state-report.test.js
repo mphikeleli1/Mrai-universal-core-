@@ -217,5 +217,5 @@ test("AI reliability report handles jobs with no first attempt without guessing"
     outcome:null,reason_code:null,attempted_at:null};
   const lines=formatAiReliabilityReport([row],[]);
   assert.ok(lines.includes("FIRST_ATTEMPT_OUTCOME outcome=no_attempt jobs=1"));
-  assert.ok(lines.includes("ATTEMPTS_BUCKET bucket=1 jobs=1 failed_final=1"));
+  assert.ok(lines.includes("ATTEMPTS_BUCKET bucket=0 jobs=1 failed_final=1"));
 });
