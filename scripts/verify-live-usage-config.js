@@ -16,8 +16,8 @@ const AUDITS = [
   "live-glm47-output-bound-primary-20261229",
   "live-glm47-output-bound-primary-retry-20261229",
   "live-glm47-output-bound-fallback-20261229",
-  "live-platform-limit-day-20261227",
-  "live-platform-limit-month-20261227"
+  "live-platform-limit-day-20261229",
+  "live-platform-limit-month-20261229"
 ];
 
 function same(actual, expected) {
@@ -123,8 +123,8 @@ async function main() {
   const perRole = bounds.length === 3 && bounds.every(row => Number(row.worst_case_cost_micro_zar) === 37655)
     ? 37655 : null;
   const combined = perRole === null ? null : bounds.reduce((sum, row) => sum + Number(row.worst_case_cost_micro_zar), 0);
-  process.stdout.write("PER_ROLE_RESERVATION_MICRO_ZAR=" + (perRole ?? "FAIL") + "\\n");
-  process.stdout.write("THREE_ROLE_RESERVATION_MICRO_ZAR=" + (combined ?? "FAIL") + "\\n");
+  process.stdout.write("PER_ROLE_RESERVATION_MICRO_ZAR=" + (perRole ?? "FAIL") + "\n");
+  process.stdout.write("THREE_ROLE_RESERVATION_MICRO_ZAR=" + (combined ?? "FAIL") + "\n");
   if (report.results.some(item => item.status === "FAIL") || combined !== 112965) process.exitCode = 1;
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
