@@ -154,10 +154,12 @@ export function createCloudflareAiInterpreter({
         result.usage.completion_tokens >= 0 ? result.usage.completion_tokens : null;
       if (!raw.trim()) return Object.freeze({
         outcome: "error", reason: "EMPTY", modelId, finishReason,
+        requestedMaxOutputTokens: maxOutputTokens,
         ...(completionTokens === null ? {} : { completionTokens })
       });
       return Object.freeze({
         outcome: "ok", raw, modelId, finishReason,
+        requestedMaxOutputTokens: maxOutputTokens,
         ...(completionTokens === null ? {} : { completionTokens })
       });
     }
