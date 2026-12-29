@@ -33,7 +33,7 @@ test("calls configured Cloudflare model with prompt and token limit only",async(
   assert.equal(h.interpreter.modelId, PRIMARY);
   const result=await h.interpreter.interpret({prompt:"interpret this",modelRole:"primary",maxOutputTokens:MIN_INTERPRETATION_OUTPUT_TOKENS,reservation:held});
   assert.deepEqual(result,{outcome:"ok",raw:JSON.stringify(valid),modelId:PRIMARY,finishReason:"other",
-    requestedMaxOutputTokens:MIN_INTERPRETATION_OUTPUT_TOKENS,reasoningPresent:"no",
+    requestedMaxOutputTokens:MIN_INTERPRETATION_OUTPUT_TOKENS,reasoningPresent:"unknown",
     completionTokens:1234});
   assert.equal(h.calls.length,1);
   assert.equal(h.calls[0].model,PRIMARY);
