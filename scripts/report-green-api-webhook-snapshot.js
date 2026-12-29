@@ -120,8 +120,11 @@ export async function runReadOnlyWebhookSnapshot({ env = process.env, fetchImpl 
 async function main() {
   try {
     await runReadOnlyWebhookSnapshot();
-  } catch {
-    process.stdout.write("FAIL stage=read_only_snapshot\n");
+  } catch (error) {
+    const stage = ["whatsapp_settings", "cloudflare_worker_secrets"].includes(error?.stage)
+      ? error.stage : "configuration";
+    const status = Number.isInteger(error?.httpStatus) ? " status=" + error.httpStatus : "";
+    process.stdout.write("FAIL stage=" + stage + status + "\\n");
     process.exitCode = 1;
   }
 }
