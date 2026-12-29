@@ -224,3 +224,40 @@ test("AI reliability report handles jobs with no first attempt without guessing"
   assert.ok(lines.includes("FIRST_ATTEMPT_OUTCOME outcome=no_attempt jobs=1"));
   assert.ok(lines.includes("ATTEMPTS_BUCKET bucket=0 jobs=1 failed_final=1"));
 });
+
+
+test("AI reliability report accepts a complete matching attempt snapshot", () => {
+  const first={job_id:"snapshot-job",status:"DONE",created_at:"2026-12-29T10:00:00Z",
+    attempt_count:2,attempt_number:1,model_role:"primary",model_id:"@cf/model-a",
+    prompt_version:"prompt-v3",outcome:"invalid",reason_code:"SCHEMA_INVALID",attempted_at:"2026-12-29T10:00:01Z"};
+  const attempts=[
+    {...first},
+    {...first,attempt_number:2,model_role:"primary_retry",outcome:"valid",reason_code:null,
+      attempted_at:"2026-12-29T10:00:02Z"}
+  ];
+  assert.ok(formatAiReliabilityReport([first],attempts).some(line=>line.startsWith("LIMITATION ")));
+});
+
+test("AI reliability report fails closed when attempt rows are fewer than job attempt counts", () => {
+  const first={job_id:"short-snapshot-job",status:"FAILED_FINAL",created_at:"2026-12-29T10:00:00Z",
+    attempt_count:2,attempt_number:1,model_role:"primary",model_id:"@cf/model-a",
+    prompt_version:"prompt-v3",outcome:"invalid",reason_code:"SCHEMA_INVALID",attempted_at:"2026-12-29T10:00:01Z"};
+  assert.throws(()=>formatAiReliabilityReport([first],[first]),error=>error.code==="D1_ROW_INVALID");
+});
+
+test("AI reliability report fails closed when attempt rows exceed job attempt counts", () => {
+  const first={job_id:"long-snapshot-job",status:"DONE",created_at:"2026-12-29T10:00:00Z",
+    attempt_count:1,attempt_number:1,model_role:"primary",model_id:"@cf/model-a",
+    prompt_version:"prompt-v3",outcome:"valid",reason_code:null,attempted_at:"2026-12-29T10:00:01Z"};
+  const extra={...first,attempt_number:2,model_role:"primary_retry",outcome:"valid",
+    attempted_at:"2026-12-29T10:00:02Z"};
+  assert.throws(()=>formatAiReliabilityReport([first],[first,extra]),error=>error.code==="D1_ROW_INVALID");
+});
+
+test("AI reliability report fails closed when query snapshots contain different job cohorts", () => {
+  const first={job_id:"cohort-a",status:"DONE",created_at:"2026-12-29T10:00:00Z",
+    attempt_count:1,attempt_number:1,model_role:"primary",model_id:"@cf/model-a",
+    prompt_version:"prompt-v3",outcome:"valid",reason_code:null,attempted_at:"2026-12-29T10:00:01Z"};
+  const different={...first,job_id:"cohort-b"};
+  assert.throws(()=>formatAiReliabilityReport([first],[different]),error=>error.code==="D1_ROW_INVALID");
+});
