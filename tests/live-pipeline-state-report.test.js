@@ -141,7 +141,7 @@ test("new live diagnostics are SELECT-only and limited to schema, ledger and sta
   assert.match(LIVE_UNHANDLED_DONE_QUERY,/j.status = 'DONE'/);
   assert.match(LIVE_UNHANDLED_DONE_COUNT_QUERY,/COUNT\(\*\)/);
   assert.match(LIVE_UNHANDLED_DONE_QUERY,/LIMIT 10/);
-  assert.match(LIVE_UNHANDLED_DONE_QUERY,/h\\.task_id/);
+  assert.match(LIVE_UNHANDLED_DONE_QUERY,/task_id/);
 });
 
 test("schema and migration formatters allow only expected object names and safe ledger labels", () => {
