@@ -792,3 +792,80 @@ test("model-authored clarifications containing links, contact details, digit run
   }
 });
 
+
+
+test("real D1 intake persists all ten reply kinds and creates no tasks for coming_soon or unconfigured",async()=>{
+  const available=fixturePack("fixture.available","available service");
+  const comingSoon={...fixturePack("fixture.coming","coming soon service"),status:"coming_soon"};
+  const unconfigured={...fixturePack("fixture.unconfigured","unconfigured service"),status:"unconfigured"};
+  const mismatch=fixturePack("fixture.other","other service");
+  const packs=new Map([[available.capability_id,available],[comingSoon.capability_id,comingSoon],
+    [unconfigured.capability_id,unconfigured],[mismatch.capability_id,mismatch]]);
+  const registry={
+    get(id){return id==="fixture.mismatch"?mismatch:(packs.get(id)||null);},
+    list(){return [...packs.values()];}
+  };
+  async function handle(owner,suffix,result){
+    const fixture=await seedIntakeInterpretation({owner,suffix,result:{
+      v:1,language:"en",summary:"A valid test interpretation.",confidence:"high",flags:[],
+      capability_id:null,clarification:null,...result
+    }});
+    const handler=createD1IntakeHandler({
+      db,taskRepository:repository,payloadSealer:fixture.sealer,activeSealKeyId:"seal-1",
+      clock:{now:()=>now},idGenerator:{next:(()=>{let n=0;return()=>suffix+"-id-"+(++n);})()},
+      capabilityRegistry:registry,enabled:"on"
+    });
+    const resultFromHandler=await handler.handleOne(fixture.interpretationId);
+    const handling=await db.prepare("SELECT task_id,reply_kind FROM interpretation_handling WHERE interpretation_id=?")
+      .bind(fixture.interpretationId).first();
+    const outbound=await db.prepare("SELECT COUNT(*) AS n FROM outbound_messages WHERE owner_user_id=? AND idempotency_key=?")
+      .bind(owner,"intake:"+fixture.interpretationId+":reply").first();
+    assert.equal(outbound.n,1,suffix+" must create exactly one outbound row");
+    assert.equal(handling.reply_kind,result.expectedReply,suffix+" persisted reply kind");
+    assert.equal(resultFromHandler.replyKind,result.expectedReply,suffix+" returned reply kind");
+    return {fixture,handling};
+  }
+
+  const recorded=await handle("reply-kind-recorded","reply-kind-recorded",{
+    kind:"propose",capability_id:"fixture.available",expectedReply:"recorded"
+  });
+  const clarification=await handle("reply-kind-clarification","reply-kind-clarification",{
+    kind:"clarify",capability_id:"fixture.available",clarification:"Which suburb?",expectedReply:"clarification"
+  });
+  const waiting=await handle("reply-kind-clarification","reply-kind-waiting",{
+    kind:"clarify",capability_id:"fixture.available",clarification:"What delivery address?",expectedReply:"waiting"
+  });
+  assert.equal(waiting.handling.task_id,clarification.handling.task_id,"waiting must reference the existing clarification task");
+
+  const modelClarification=await handle("reply-kind-model-clarification","reply-kind-model-clarification",{
+    kind:"clarify",capability_id:null,clarification:"Could you explain?",expectedReply:"model_clarification"
+  });
+  const informational=await handle("reply-kind-informational","reply-kind-informational",{
+    kind:"informational",expectedReply:"informational"
+  });
+  const unsupported=await handle("reply-kind-unsupported","reply-kind-unsupported",{
+    kind:"unsupported",expectedReply:"unsupported"
+  });
+  const unsupportedCapability=await handle("reply-kind-unsupported-capability","reply-kind-unsupported-capability",{
+    kind:"propose",capability_id:"fixture.mismatch",expectedReply:"unsupported_capability"
+  });
+  const refuse=await handle("reply-kind-refuse","reply-kind-refuse",{
+    kind:"refuse",expectedReply:"refuse"
+  });
+  const comingSoon=await handle("reply-kind-coming-soon","reply-kind-coming-soon",{
+    kind:"propose",capability_id:"fixture.coming",expectedReply:"coming_soon"
+  });
+  const unconfiguredResult=await handle("reply-kind-unconfigured","reply-kind-unconfigured",{
+    kind:"propose",capability_id:"fixture.unconfigured",expectedReply:"unconfigured"
+  });
+
+  assert.equal((await db.prepare("SELECT lifecycle_status FROM core_tasks WHERE owner_user_id=?").bind("reply-kind-recorded").first()).lifecycle_status,"RECEIVED");
+  assert.equal((await db.prepare("SELECT lifecycle_status FROM core_tasks WHERE owner_user_id=?").bind("reply-kind-clarification").first()).lifecycle_status,"CLARIFYING");
+  for(const owner of ["reply-kind-model-clarification","reply-kind-informational","reply-kind-unsupported",
+    "reply-kind-unsupported-capability","reply-kind-refuse","reply-kind-coming-soon","reply-kind-unconfigured"]){
+    assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM core_tasks WHERE owner_user_id=?").bind(owner).first()).n,0,
+      owner+" must not create a task");
+  }
+  for(const row of [recorded,clarification,waiting,modelClarification,informational,unsupported,
+    unsupportedCapability,refuse,comingSoon,unconfiguredResult]) assert.ok(row.handling.reply_kind);
+});
