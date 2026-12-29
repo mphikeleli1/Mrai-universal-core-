@@ -572,6 +572,18 @@ async function main() {
         throw error;
       }
     }
+    try {
+      const firstRows = await runD1Query(LIVE_FIRST_ATTEMPTS_QUERY);
+      const attemptRows = await runD1Query(LIVE_RECENT_ATTEMPTS_QUERY);
+      for (const line of formatAiReliabilityReport(firstRows, attemptRows)) process.stdout.write(line + "\\n");
+      pass("d1_query=ai_reliability");
+    } catch (error) {
+      const category = safeD1FailureCategory(error);
+      const providerCode = safeD1ProviderCode(error);
+      fail("d1_query=ai_reliability reason=" + category +
+        (providerCode === null ? "" : " provider_code=" + providerCode));
+      throw error;
+    }
     pass("d1_read=complete");
   } catch (error) {
     const category = safeD1FailureCategory(error);
