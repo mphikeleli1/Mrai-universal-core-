@@ -209,3 +209,63 @@ test("fenced-output structural subcodes are limited to the five approved values"
     assert.match(line,/^AI_OUTPUT_INVALID class=fenced reason=SCHEMA_INVALID sub=(unclosed|text_outside|multiple_fences|non_json_inside|empty_inside) /);
   }
 });
+
+
+test("schema validation diagnostics identify each fixed validation check without exposing content", async () => {
+  const valid = {v:1,kind:"unsupported",language:"en",summary:"Safe result",capability_id:null,clarification:null,confidence:"high",flags:[]};
+  const cases = [
+    ["V_OBJECT", "[]"],
+    ["V_KEYS", JSON.stringify({...valid, extra:"PRIVATE_FIELD"})],
+    ["V_VERSION", JSON.stringify({...valid, v:2})],
+    ["V_KIND", JSON.stringify({...valid, kind:"not-a-kind"})],
+    ["V_LANGUAGE", JSON.stringify({...valid, language:"x".repeat(13)})],
+    ["V_SUMMARY", JSON.stringify({...valid, summary:"x".repeat(301)})],
+    ["V_CAPABILITY_TYPE", JSON.stringify({...valid, capability_id:"bad id"})],
+    ["V_CLARIFICATION", JSON.stringify({...valid, clarification:"not allowed"})],
+    ["V_CONFIDENCE", JSON.stringify({...valid, confidence:"not-a-confidence"})],
+    ["V_FLAGS", JSON.stringify({...valid, flags:["emergency","emergency"]})]
+  ];
+  for (const [detail, raw] of cases) {
+    const lines=[];
+    const originalWarn=console.warn, originalInfo=console.info;
+    try {
+      console.warn=line=>lines.push(String(line));
+      console.info=line=>lines.push(String(line));
+      const result=await diagnosticRunnerFixture({responses:[
+        {outcome:"ok",raw,modelId:"diagnostic-model",finishReason:"stop",requestedMaxOutputTokens:2000},
+        {outcome:"ok",raw:JSON.stringify(valid),modelId:"diagnostic-model",finishReason:"stop",requestedMaxOutputTokens:2000}
+      ]}).runOne();
+      assert.equal(result.status,"done");
+    } finally { console.warn=originalWarn; console.info=originalInfo; }
+    const line=lines.find(value=>value.startsWith("AI_OUTPUT_INVALID"));
+    assert.ok(line, "invalid schema output must be diagnosed for "+detail);
+    assert.ok(line.includes(" reason=") && line.includes(" detail="+detail+" "), line);
+    assert.doesNotMatch(lines.join("\\n"),/PRIVATE_FIELD|Safe result/);
+    assert.match(line,/^AI_OUTPUT_INVALID class=(key_mismatch|enum_invalid|length_exceeded|other) reason=(SCHEMA_INVALID|CLARIFY_WITHOUT_QUESTION) detail=(V_OBJECT|V_KEYS|V_VERSION|V_KIND|V_LANGUAGE|V_SUMMARY|V_CAPABILITY_TYPE|V_CLARIFICATION|V_CONFIDENCE|V_FLAGS) /);
+  }
+});
+
+test("clean JSON, fenced prose and unclosed fences retain bounded structural diagnostics", async () => {
+  const valid={v:1,kind:"unsupported",language:"en",summary:"Safe result",capability_id:null,clarification:null,confidence:"high",flags:[]};
+  const cases=[
+    ["V_VERSION", JSON.stringify({...valid,v:2}), "detail=V_VERSION"],
+    ["fenced prose", "intro\\n\\x60\\x60\\x60json\\nnot-json\\n\\x60\\x60\\x60\\noutro", "sub=text_outside"],
+    ["unclosed fence", "\\x60\\x60\\x60json\\nnot-json", "sub=unclosed"]
+  ];
+  for (const [name,raw,expected] of cases) {
+    const lines=[];
+    const originalWarn=console.warn, originalInfo=console.info;
+    try {
+      console.warn=line=>lines.push(String(line));
+      console.info=line=>lines.push(String(line));
+      await diagnosticRunnerFixture({responses:[
+        {outcome:"ok",raw,modelId:"diagnostic-model",finishReason:"stop",requestedMaxOutputTokens:2000},
+        {outcome:"ok",raw:JSON.stringify(valid),modelId:"diagnostic-model",finishReason:"stop",requestedMaxOutputTokens:2000}
+      ]}).runOne();
+    } finally { console.warn=originalWarn; console.info=originalInfo; }
+    const line=lines.find(value=>value.startsWith("AI_OUTPUT_INVALID"));
+    assert.ok(line, name+" must be diagnosed");
+    assert.ok(line.includes(expected), line);
+    assert.doesNotMatch(lines.join("\\n"),/PRIVATE_PROMPT_SENTINEL|PRIVATE_MODEL_OUTPUT_SENTINEL/);
+  }
+});
