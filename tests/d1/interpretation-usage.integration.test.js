@@ -161,7 +161,6 @@ test("real UsageGate commits a plain or fenced interpretation from inbound event
     ["plain JSON",JSON.stringify(informational)],
     ["single complete JSON fence","\x60\x60\x60json\n"+JSON.stringify(informational)+"\n\x60\x60\x60"]
   ]) {
-    const suffix=label==="plain JSON"?"plain":"fenced";
     const fixture=await makeFixture([{outcome:"ok",raw}]);
     try {
       const result=await fixture.runner.runOne();
@@ -190,7 +189,7 @@ test("real UsageGate commits a plain or fenced interpretation from inbound event
       assert.equal(outbox.results.length,1,label+" queues exactly one Core reply");
       assert.equal(outbox.results[0].idempotency_key,"intake:"+interpretation.interpretation_id+":reply");
       assert.equal(outbox.results[0].status,"PENDING");
-      assert.equal(await db.prepare("SELECT COUNT(*) AS n FROM interpretation_handling WHERE interpretation_id=?").bind(interpretation.interpretation_id).then(row=>row.n),1);
+      assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM interpretation_handling WHERE interpretation_id=?").bind(interpretation.interpretation_id).first()).n,1);
     } finally {
       // Each fixture shares this test's local D1 database; isolate subsequent case by clearing its rows.
       await cleanupFixture();
