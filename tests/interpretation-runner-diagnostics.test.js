@@ -211,7 +211,8 @@ test("fenced-output structural subcodes are limited to the five approved values"
 });
 
 
-// Regression coverage for each allowlisted schema-detail code.\ntest("schema validation diagnostics identify each fixed validation check without exposing content", async () => {
+// Regression coverage for each allowlisted schema-detail code.
+test("schema validation diagnostics identify each fixed validation check without exposing content", async () => {
   const valid = {v:1,kind:"unsupported",language:"en",summary:"Safe result",capability_id:null,clarification:null,confidence:"high",flags:[]};
   const cases = [
     ["V_OBJECT", "[]"],
