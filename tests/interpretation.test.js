@@ -338,7 +338,7 @@ test("invalid model output is classified with bounded metadata and never logged"
     assert.equal((await h.runner.runOne()).status,"done");
     assert.equal(lines.length,2);
     assert.match(lines[0],/^AI_OUTPUT_INVALID class=other reason=SCHEMA_INVALID sub=no_brace finish=other requested_max=other completion_tokens=unknown len_bucket=1-100$/);
-    assert.match(lines[1],/^AI_OUTPUT_INVALID class=key_mismatch reason=SCHEMA_INVALID finish=other requested_max=other completion_tokens=unknown len_bucket=101-400$/);
+    assert.match(lines[1],/^AI_OUTPUT_INVALID class=key_mismatch reason=SCHEMA_INVALID detail=(?:V_OBJECT|V_KEYS|V_VERSION|V_KIND|V_LANGUAGE|V_SUMMARY|V_CAPABILITY_TYPE|V_CLARIFICATION|V_CONFIDENCE|V_FLAGS) finish=other requested_max=other completion_tokens=unknown len_bucket=101-400$/);
     assert.equal(lines.some(line=>line.includes(secret)),false);
   } finally { console.warn=original; }
 });
@@ -352,7 +352,7 @@ test("valid refuse output with an extra key is classified as key mismatch", asyn
     const refusal = { ...valid, kind: "refuse", extra: "not allowed" };
     const h = harness({ responses: [{ outcome: "ok", raw: encoded(refusal), requestedMaxOutputTokens: MIN_INTERPRETATION_OUTPUT_TOKENS }, { outcome: "ok", raw: encoded(valid) }] });
     assert.equal((await h.runner.runOne()).status, "done");
-    assert.match(lines[0], /^AI_OUTPUT_INVALID class=key_mismatch reason=SCHEMA_INVALID finish=other requested_max=2000 completion_tokens=unknown len_bucket=101-400$/);
+    assert.match(lines[0], /^AI_OUTPUT_INVALID class=key_mismatch reason=SCHEMA_INVALID detail=(?:V_OBJECT|V_KEYS|V_VERSION|V_KIND|V_LANGUAGE|V_SUMMARY|V_CAPABILITY_TYPE|V_CLARIFICATION|V_CONFIDENCE|V_FLAGS) finish=other requested_max=2000 completion_tokens=unknown len_bucket=101-400$/);
     assert.equal(h.port.calls, 2);
     assert.deepEqual(h.usageOperations, [["commit", "interpretation_text"]]);
   } finally { console.warn = original; }
@@ -409,7 +409,7 @@ test("failure classifier prioritizes extra keys for the schema-supported refuse 
     const h=harness({responses:[{outcome:"ok",raw,requestedMaxOutputTokens:MIN_INTERPRETATION_OUTPUT_TOKENS},{outcome:"ok",raw:encoded(valid)}]});
     assert.equal((await h.runner.runOne()).status,"done");
     assert.equal(lines.length,1);
-    assert.match(lines[0],/^AI_OUTPUT_INVALID class=key_mismatch reason=SCHEMA_INVALID finish=other requested_max=2000 completion_tokens=unknown len_bucket=101-400$/);
+    assert.match(lines[0],/^AI_OUTPUT_INVALID class=key_mismatch reason=SCHEMA_INVALID detail=(?:V_OBJECT|V_KEYS|V_VERSION|V_KIND|V_LANGUAGE|V_SUMMARY|V_CAPABILITY_TYPE|V_CLARIFICATION|V_CONFIDENCE|V_FLAGS) finish=other requested_max=2000 completion_tokens=unknown len_bucket=101-400$/);
     assert.equal(lines[0].includes("private"),false);
   } finally { console.warn=original; }
 });
@@ -433,7 +433,7 @@ test("301-character clarification is classified as length_exceeded", async () =>
     assert.equal((await h.runner.runOne()).status, "done");
     assert.equal(h.port.calls, 2);
     assert.equal(lines.length, 1);
-    assert.match(lines[0], /^AI_OUTPUT_INVALID class=length_exceeded reason=CLARIFY_WITHOUT_QUESTION finish=other requested_max=2000 completion_tokens=unknown len_bucket=401\+$/);
+    assert.match(lines[0], /^AI_OUTPUT_INVALID class=length_exceeded reason=CLARIFY_WITHOUT_QUESTION detail=V_CLARIFICATION finish=other requested_max=2000 completion_tokens=unknown len_bucket=401\+$/);
   } finally {
     console.warn = original;
   }
@@ -452,7 +452,7 @@ test("extra key takes precedence over an overlong clarification", async () => {
     assert.equal((await h.runner.runOne()).status, "done");
     assert.equal(h.port.calls, 2);
     assert.equal(lines.length, 1);
-    assert.match(lines[0], /^AI_OUTPUT_INVALID class=key_mismatch reason=SCHEMA_INVALID finish=other requested_max=2000 completion_tokens=unknown len_bucket=401\+$/);
+    assert.match(lines[0], /^AI_OUTPUT_INVALID class=key_mismatch reason=SCHEMA_INVALID detail=(?:V_OBJECT|V_KEYS|V_VERSION|V_KIND|V_LANGUAGE|V_SUMMARY|V_CAPABILITY_TYPE|V_CLARIFICATION|V_CONFIDENCE|V_FLAGS) finish=other requested_max=2000 completion_tokens=unknown len_bucket=401\+$/);
   } finally {
     console.warn = original;
   }
