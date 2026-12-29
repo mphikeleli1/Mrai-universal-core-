@@ -2,20 +2,20 @@ import { pathToFileURL } from "node:url";
 
 const API = "https://api.cloudflare.com/client/v4";
 const DB_NAME = "mrai-live-test-db";
-const EFFECTIVE = "2026-12-27T00:00:00.000Z";
+const EFFECTIVE = "2026-12-29T06:00:00.000Z";
 const BOUNDS = [
-  ["interpretation_text","primary",21008,400,5333600,40961000,128433,"ZAR",EFFECTIVE],
-  ["interpretation_text","primary_retry",21008,400,5333600,40961000,128433,"ZAR",EFFECTIVE],
-  ["interpretation_text","fallback",21008,400,5333600,40961000,128433,"ZAR",EFFECTIVE]
+  ["interpretation_text","primary",21008,2000,1100000,7272728,37655,"ZAR",EFFECTIVE],
+  ["interpretation_text","primary_retry",21008,2000,1100000,7272728,37655,"ZAR",EFFECTIVE],
+  ["interpretation_text","fallback",21008,2000,1100000,7272728,37655,"ZAR",EFFECTIVE]
 ];
 const LIMITS = [
   ["day",1800000,"ZAR",EFFECTIVE],
   ["month",55800000,"ZAR",EFFECTIVE]
 ];
 const AUDITS = [
-  "live-cost-bound-primary-20261227",
-  "live-cost-bound-primary-retry-20261227",
-  "live-cost-bound-fallback-20261227",
+  "live-glm47-output-bound-primary-20261229",
+  "live-glm47-output-bound-primary-retry-20261229",
+  "live-glm47-output-bound-fallback-20261229",
   "live-platform-limit-day-20261227",
   "live-platform-limit-month-20261227"
 ];
@@ -113,14 +113,19 @@ async function main() {
   const [bounds, limits, audits] = await Promise.all([
     query("SELECT op_type,model_role,max_input_tokens,max_output_tokens,input_price_micro_zar_per_mtok,output_price_micro_zar_per_mtok,worst_case_cost_micro_zar,currency,effective_from FROM operation_cost_bounds WHERE effective_from='" + EFFECTIVE + "'"),
     query("SELECT kind,limit_cost_micro_zar,currency,effective_from FROM platform_limits WHERE effective_from='" + EFFECTIVE + "'"),
-    query("SELECT audit_id FROM config_audit WHERE audit_id LIKE '%20261227'")
+    query("SELECT audit_id FROM config_audit WHERE audit_id LIKE '%20261229'")
   ]);
   const report = verifyUsageConfig({ bounds, limits, audits });
   for (const item of report.results) process.stdout.write(item.status + " " + item.label + (item.reason ? " reason=" + item.reason : "") + "\n");
   process.stdout.write("COUNT bounds=" + report.counts.bounds + "\n");
   process.stdout.write("COUNT limits=" + report.counts.limits + "\n");
   process.stdout.write("COUNT audit_rows=" + report.counts.audits + "\n");
-  if (report.results.some(item => item.status === "FAIL")) process.exitCode = 1;
+  const perRole = bounds.length === 3 && bounds.every(row => Number(row.worst_case_cost_micro_zar) === 37655)
+    ? 37655 : null;
+  const combined = perRole === null ? null : bounds.reduce((sum, row) => sum + Number(row.worst_case_cost_micro_zar), 0);
+  process.stdout.write("PER_ROLE_RESERVATION_MICRO_ZAR=" + (perRole ?? "FAIL") + "\\n");
+  process.stdout.write("THREE_ROLE_RESERVATION_MICRO_ZAR=" + (combined ?? "FAIL") + "\\n");
+  if (report.results.some(item => item.status === "FAIL") || combined !== 112965) process.exitCode = 1;
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   main().catch(() => { process.stdout.write("FAIL verification reason=read_error\n"); process.exitCode = 1; });
