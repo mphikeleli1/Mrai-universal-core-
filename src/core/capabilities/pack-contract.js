@@ -2,7 +2,7 @@ const KEYS = ["capability_id","label","risk_class","required_information","conse
 const ID = /^[a-z0-9][a-z0-9._-]{0,79}$/u;
 const CODE = /^[a-z][a-z0-9._:-]{0,63}$/u;
 const RISK = new Set(["low","medium","high","regulated"]);
-const TEXT = value => typeof value === "string" && value.length > 0 && value.length <= 120 && !/[\\u0000-\\u001f\\u007f-\\u009f]/u.test(value);
+const TEXT = value => typeof value === "string" && value.length > 0 && value.length <= 120 && !/[\u0000-\u001f\u007f-\u009f]/u.test(value);
 function codeList(value) {
   return Array.isArray(value) && value.length <= 20 &&
     value.every(item => typeof item === "string" && CODE.test(item)) &&
@@ -28,7 +28,7 @@ const CATALOGUE_KINDS = new Set(["os","capability","destination"]);
 const LOCALE = /^[a-z]{2,3}(?:-[A-Z]{2})?$/u;
 const COUNTRY = /^[A-Z]{2}$/u;
 const CATALOGUE_TEXT = value => typeof value === "string" && value.length > 0 &&
-  value.length <= 500 && !/[\\u0000-\\u001f\\u007f-\\u009f]/u.test(value);
+  value.length <= 500 && !/[\u0000-\u001f\u007f-\u009f]/u.test(value);
 
 export function validateCapabilityCatalogueEntry(entry, {osIds=null}={}) {
   const fail = reason => Object.freeze({valid:false,reason});
@@ -80,7 +80,7 @@ export function validateCapabilityCatalogueEntry(entry, {osIds=null}={}) {
   }
   if (entry.hint !== undefined &&
       (typeof entry.hint !== "string" || entry.hint.length === 0 || entry.hint.length > 60 ||
-       /[\\u0000-\\u001f\\u007f-\\u009f]/u.test(entry.hint))) {
+       /[\u0000-\u001f\u007f-\u009f]/u.test(entry.hint))) {
     return fail("CATALOGUE_HINT_INVALID");
   }
 
