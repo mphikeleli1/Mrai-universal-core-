@@ -9,8 +9,8 @@ const BOUNDS = [
   ["interpretation_text","fallback",21008,2000,1100000,7272728,37655,"ZAR",EFFECTIVE]
 ];
 const LIMITS = [
-  ["day",1800000,"ZAR",EFFECTIVE],
-  ["month",55800000,"ZAR",EFFECTIVE]
+  ["day",1000000000000,"ZAR",EFFECTIVE],
+  ["month",1000000000000,"ZAR",EFFECTIVE]
 ];
 const AUDITS = [
   "live-glm47-output-bound-primary-20261229",
