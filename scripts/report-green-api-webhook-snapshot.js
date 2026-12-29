@@ -3,21 +3,11 @@ import { pathToFileURL } from "node:url";
 const CLOUDFLARE_API = "https://api.cloudflare.com/client/v4";
 const WORKER_NAME = "mrai-live-test";
 const WEBHOOK_FLAGS = [
-  "incomingWebhook",
-  "outgoingWebhook",
-  "outgoingMessageWebhook",
-  "outgoingAPIMessageWebhook",
-  "deviceWebhook",
-  "statusInstanceWebhook",
-  "stateWebhook",
-  "pollMessageWebhook",
-  "incomingBlockWebhook",
-  "incomingCallWebhook",
-  "outgoingCallWebhook",
-  "editedMessageWebhook",
-  "deletedMessageWebhook",
-  "catalogWebhook",
-  "incomingMessageStatusWebhook",
+  "incomingWebhook", "outgoingWebhook", "outgoingMessageWebhook",
+  "outgoingAPIMessageWebhook", "deviceWebhook", "statusInstanceWebhook",
+  "stateWebhook", "pollMessageWebhook", "incomingBlockWebhook",
+  "incomingCallWebhook", "outgoingCallWebhook", "editedMessageWebhook",
+  "deletedMessageWebhook", "catalogWebhook", "incomingMessageStatusWebhook",
   "statusInstanceChangedWebhook"
 ];
 
@@ -25,20 +15,17 @@ function readConfig(env) {
   if (typeof env.CLOUDFLARE_ACCOUNT_ID !== "string" ||
       !/^[a-f0-9]{32}$/i.test(env.CLOUDFLARE_ACCOUNT_ID) ||
       typeof env.CLOUDFLARE_API_TOKEN !== "string" || !env.CLOUDFLARE_API_TOKEN ||
-      typeof env.GREEN_API_INSTANCE_ID !== "string" || !/^\\d{6,20}$/.test(env.GREEN_API_INSTANCE_ID) ||
+      typeof env.GREEN_API_INSTANCE_ID !== "string" || !/^\d{6,20}$/.test(env.GREEN_API_INSTANCE_ID) ||
       typeof env.GREEN_API_API_TOKEN !== "string" || env.GREEN_API_API_TOKEN.length < 20 ||
       env.GREEN_API_API_TOKEN.trim() !== env.GREEN_API_API_TOKEN) throw new Error("invalid credentials");
   let base;
   try { base = new URL(env.GREEN_API_BASE_URL); } catch { throw new Error("invalid provider URL"); }
   if (base.protocol !== "https:" || base.username || base.password || base.port ||
       base.pathname !== "/" || base.search || base.hash ||
-      !/^([a-z0-9-]+\\.)*green-api\\.com$/i.test(base.hostname)) throw new Error("invalid provider URL");
+      !/^([a-z0-9-]+\.)*green-api\.com$/i.test(base.hostname)) throw new Error("invalid provider URL");
   return {
-    accountId: env.CLOUDFLARE_ACCOUNT_ID,
-    cloudflareToken: env.CLOUDFLARE_API_TOKEN,
-    instanceId: env.GREEN_API_INSTANCE_ID,
-    apiToken: env.GREEN_API_API_TOKEN,
-    apiBase: base.origin
+    accountId: env.CLOUDFLARE_ACCOUNT_ID, cloudflareToken: env.CLOUDFLARE_API_TOKEN,
+    instanceId: env.GREEN_API_INSTANCE_ID, apiToken: env.GREEN_API_API_TOKEN, apiBase: base.origin
   };
 }
 
@@ -50,7 +37,7 @@ async function readJson(response) {
 }
 
 function safeWebhookUrl(value) {
-  if (typeof value !== "string" || value.length === 0) return { host: "unset", path: "unset" };
+  if (typeof value !== "string" || value.length === 0) return { host: "unset", path: "unset", protocol: "unset" };
   try {
     const parsed = new URL(value);
     return {
@@ -69,19 +56,18 @@ export function formatSafeSnapshot(settings, secretNames) {
     "GREEN_API_WEBHOOK_SNAPSHOT",
     "webhook_host=" + url.host,
     "webhook_path=" + url.path,
-    "webhook_protocol=" + (url.protocol ?? "unset"),
+    "webhook_protocol=" + url.protocol,
     "webhook_token_configured=" + (typeof settings?.webhookUrlToken === "string" && settings.webhookUrlToken.length > 0 ? "yes" : "no")
   ];
   for (const name of WEBHOOK_FLAGS) {
     const value = settings?.[name];
-    if (value === "yes" || value === "no") lines.push(name + "=" + value);
-    else lines.push(name + "=unknown");
+    lines.push(name + "=" + (value === "yes" || value === "no" ? value : "unknown"));
   }
   lines.push("CLOUDFLARE_WORKER_SECRET_NAMES");
   for (const name of [...new Set(secretNames)].sort()) {
     if (typeof name === "string" && /^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) lines.push(name);
   }
-  return lines.join("\\n") + "\\n";
+  return lines.join("\n") + "\n";
 }
 
 export async function runReadOnlyWebhookSnapshot({ env = process.env, fetchImpl = fetch, write = value => process.stdout.write(value) } = {}) {
@@ -105,7 +91,7 @@ async function main() {
   try {
     await runReadOnlyWebhookSnapshot();
   } catch {
-    process.stdout.write("FAIL stage=read_only_snapshot\\n");
+    process.stdout.write("FAIL stage=read_only_snapshot\n");
     process.exitCode = 1;
   }
 }
