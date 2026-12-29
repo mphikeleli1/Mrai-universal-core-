@@ -142,7 +142,7 @@ function diagnosticRunnerFixture({ responses }) {
 
 test("invalid output diagnostics expose only allowlisted reasons and structural fence subcodes", async () => {
   const responses=[
-    {outcome:"ok",raw:"```json\\nPRIVATE_MODEL_OUTPUT_SENTINEL\\n```",modelId:"diagnostic-model",finishReason:"stop",requestedMaxOutputTokens:2000},
+    {outcome:"ok",raw:"```json\nPRIVATE_MODEL_OUTPUT_SENTINEL\n```",modelId:"diagnostic-model",finishReason:"stop",requestedMaxOutputTokens:2000},
     {outcome:"ok",raw:JSON.stringify({v:1,kind:"propose",language:"en",summary:"x",capability_id:"not-a-real-capability",clarification:null,confidence:"high",flags:[]}),modelId:"diagnostic-model",finishReason:"stop",requestedMaxOutputTokens:2000},
     {outcome:"ok",raw:JSON.stringify({v:1,kind:"unsupported",language:"en",summary:"Safe result",capability_id:null,clarification:null,confidence:"high",flags:[]}),modelId:"diagnostic-model",finishReason:"stop",requestedMaxOutputTokens:2000}
   ];
@@ -160,7 +160,7 @@ test("invalid output diagnostics expose only allowlisted reasons and structural 
   assert.match(invalid[1],/^AI_OUTPUT_INVALID class=enum_invalid reason=UNKNOWN_CAPABILITY finish=stop requested_max=2000 completion_tokens=unknown len_bucket=\d+-\d+\+?$/);
   const allowed=/^AI_OUTPUT_INVALID class=(empty|finish_length|fenced|not_json|key_mismatch|enum_invalid|length_exceeded|other) reason=(SCHEMA_INVALID|UNKNOWN_CAPABILITY|PROPOSE_WITHOUT_CAPABILITY|CAPABILITY_NOT_ALLOWED|CLARIFY_WITHOUT_QUESTION)(?: sub=(unclosed|text_outside|multiple_fences|non_json_inside|empty_inside|empty|no_brace|parse_error|text_before_json|text_after_json|multiple_objects|not_object|reasoning_only|other_unknown))? finish=(stop|length|other) requested_max=(2000|other) completion_tokens=(unknown|0|1-400|401-1999|2000\+) len_bucket=(0|1-100|101-400|401\+)$/;
   assert.ok(invalid.every(line=>allowed.test(line)),"every emitted field must be allowlisted");
-  assert.doesNotMatch(lines.join("\\n"),/PRIVATE_PROMPT_SENTINEL|PRIVATE_MODEL_OUTPUT_SENTINEL/);
+  assert.doesNotMatch(lines.join("\n"),/PRIVATE_PROMPT_SENTINEL|PRIVATE_MODEL_OUTPUT_SENTINEL/);
 });
 
 test("runner-level transport failures log only the fixed role and reason", async () => {
@@ -174,17 +174,17 @@ test("runner-level transport failures log only the fixed role and reason", async
     assert.equal(result.status,"done");
   } finally { console.warn=originalWarn; console.info=originalInfo; }
   assert.ok(lines.includes("AI_ATTEMPT_FAILED role=primary reason=TRANSPORT"));
-  assert.doesNotMatch(lines.join("\\n"),/PRIVATE_PROMPT_SENTINEL|PRIVATE_TRANSPORT_ERROR_SENTINEL/);
+  assert.doesNotMatch(lines.join("\n"),/PRIVATE_PROMPT_SENTINEL|PRIVATE_TRANSPORT_ERROR_SENTINEL/);
 });
 
 
 test("fenced-output structural subcodes are limited to the five approved values", async () => {
   const cases=[
-    ["unclosed", "```json\\nnot-json"],
-    ["text_outside", "intro\\n```json\\nnot-json\\n```\\noutro"],
-    ["multiple_fences", "```json\\nx\\n```\\n```json\\ny\\n```"],
-    ["non_json_inside", "```json\\nnot-json\\n```"],
-    ["empty_inside", "```json\\n\\n```"]
+    ["unclosed", "```json\nnot-json"],
+    ["text_outside", "intro\n```json\nnot-json\n```\noutro"],
+    ["multiple_fences", "```json\nx\n```\n```json\ny\n```"],
+    ["non_json_inside", "```json\nnot-json\n```"],
+    ["empty_inside", "```json\n\n```"]
   ];
   for(const [expected,raw] of cases){
     const lines=[];
