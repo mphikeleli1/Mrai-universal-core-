@@ -33,7 +33,7 @@ test("different values are reported", () => {
 });
 test("extra rows are reported", () => {
   const rows = verify({bounds:[...bounds,{...bounds[0],model_role:"unexpected"}],
-    limits:[...limits,{...limits[0],kind:"unexpected"}],audits:[...audits,{audit_id:"unexpected-20261227"}]});
+    limits:[...limits,{...limits[0],kind:"unexpected"}],audits:[...audits,{audit_id:"live-glm47-output-bound-unexpected-20261229"}]});
   assert.ok(rows.some(row => row.label === "bounds_rows" && row.reason === "extra"));
   assert.ok(rows.some(row => row.label === "limits_rows" && row.reason === "extra"));
   assert.ok(rows.some(row => row.label === "audit_rows" && row.reason === "extra"));
