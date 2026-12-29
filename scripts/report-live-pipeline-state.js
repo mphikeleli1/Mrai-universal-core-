@@ -37,6 +37,130 @@ export const LIVE_PIPELINE_RECENT_JOBS_QUERY = `
   LIMIT 10
 `;
 
+
+export const LIVE_FIRST_ATTEMPTS_QUERY = `
+  WITH recent_jobs AS (
+    SELECT j.job_id, j.status, j.created_at,
+      (SELECT COUNT(*) FROM interpretation_attempts AS all_attempts WHERE all_attempts.job_id = j.job_id) AS attempt_count
+    FROM interpretation_jobs AS j
+    ORDER BY j.created_at DESC, j.job_id DESC
+    LIMIT 20
+  )
+  SELECT j.job_id, j.status, j.created_at, j.attempt_count,
+    a.attempt_number, a.model_role, a.model_id, a.prompt_version,
+    a.outcome, a.reason_code, a.attempted_at
+  FROM recent_jobs AS j
+  LEFT JOIN interpretation_attempts AS a
+    ON a.job_id = j.job_id AND a.attempt_number = 1
+  ORDER BY j.created_at DESC, j.job_id DESC
+`;
+
+export const LIVE_RECENT_ATTEMPTS_QUERY = `
+  WITH recent_jobs AS (
+    SELECT j.job_id, j.created_at
+    FROM interpretation_jobs AS j
+    ORDER BY j.created_at DESC, j.job_id DESC
+    LIMIT 20
+  )
+  SELECT j.job_id, a.attempt_number, a.model_role, a.model_id,
+    a.prompt_version, a.outcome, a.reason_code, a.attempted_at
+  FROM recent_jobs AS j
+  JOIN interpretation_attempts AS a ON a.job_id = j.job_id
+  ORDER BY j.created_at DESC, j.job_id DESC, a.attempt_number ASC
+  LIMIT 80
+`;
+
+const AI_JOB_STATUSES = new Set(["PENDING","RUNNING","DONE","FAILED_FINAL"]);
+const AI_ATTEMPT_OUTCOMES = new Set(["valid","invalid","timeout","transport","provider_5xx","provider_4xx","empty","local"]);
+const SAFE_AI_TOKEN = /^[A-Za-z0-9_.:@/-]{1,160}$/;
+const SAFE_AI_MODEL = /^[@A-Za-z0-9._:/-]{1,128}$/u;
+
+function validateAiJobRow(row) {
+  if (!row || typeof row.job_id !== "string" || !row.job_id ||
+      !AI_JOB_STATUSES.has(row.status) ||
+      !Number.isSafeInteger(Number(row.attempt_count)) || Number(row.attempt_count) < 0 ||
+      typeof row.created_at !== "string" || !Number.isFinite(Date.parse(row.created_at))) {
+    const error = new Error("Invalid AI first-attempt diagnostic row"); error.code = "D1_ROW_INVALID"; throw error;
+  }
+  if (row.attempt_number == null) {
+    if (row.model_role != null || row.model_id != null || row.prompt_version != null ||
+        row.outcome != null || row.reason_code != null || row.attempted_at != null) {
+      const error = new Error("Inconsistent missing AI attempt row"); error.code = "D1_ROW_INVALID"; throw error;
+    }
+    return { jobId: row.job_id, status: row.status, attemptCount: Number(row.attempt_count), outcome: "no_attempt" };
+  }
+  if (Number(row.attempt_number) !== 1 || typeof row.model_role !== "string" ||
+      !SAFE_AI_TOKEN.test(row.model_role) || typeof row.model_id !== "string" ||
+      !SAFE_AI_MODEL.test(row.model_id) || typeof row.prompt_version !== "string" ||
+      !SAFE_AI_TOKEN.test(row.prompt_version) || !AI_ATTEMPT_OUTCOMES.has(row.outcome) ||
+      (row.reason_code != null && (typeof row.reason_code !== "string" || !SAFE_AI_TOKEN.test(row.reason_code))) ||
+      typeof row.attempted_at !== "string" || !Number.isFinite(Date.parse(row.attempted_at))) {
+    const error = new Error("Invalid AI first-attempt fields"); error.code = "D1_ROW_INVALID"; throw error;
+  }
+  return { jobId: row.job_id, status: row.status, attemptCount: Number(row.attempt_count),
+    outcome: row.outcome, modelRole: row.model_role, modelId: row.model_id,
+    promptVersion: row.prompt_version, reasonCode: row.reason_code || "none" };
+}
+
+export function formatAiReliabilityReport(firstAttemptRows, attemptRows) {
+  if (!Array.isArray(firstAttemptRows) || firstAttemptRows.length > 20 ||
+      !Array.isArray(attemptRows) || attemptRows.length > 80) {
+    const error = new Error("Invalid AI reliability report shape"); error.code = "D1_ROW_INVALID"; throw error;
+  }
+  const jobs = firstAttemptRows.map(validateAiJobRow);
+  const outcomes = new Map();
+  for (const job of jobs) outcomes.set(job.outcome, (outcomes.get(job.outcome) || 0) + 1);
+  const lines = ["FIRST_ATTEMPT_VALID valid=" + (outcomes.get("valid") || 0) + " jobs=" + jobs.length];
+  for (const outcome of [...outcomes.keys()].filter(value => value !== "valid").sort()) {
+    lines.push("FIRST_ATTEMPT_OUTCOME outcome=" + outcome + " jobs=" + outcomes.get(outcome));
+  }
+  const buckets = new Map([["1",0],["2",0],["3_PLUS",0]]);
+  const failed = new Map([["1",0],["2",0],["3_PLUS",0]]);
+  for (const job of jobs) {
+    const bucket = job.attemptCount <= 1 ? "1" : job.attemptCount === 2 ? "2" : "3_PLUS";
+    buckets.set(bucket,buckets.get(bucket)+1);
+    if (job.status === "FAILED_FINAL") failed.set(bucket,failed.get(bucket)+1);
+  }
+  for (const bucket of buckets.keys()) {
+    lines.push("ATTEMPTS_BUCKET bucket=" + bucket + " jobs=" + buckets.get(bucket) +
+      " failed_final=" + failed.get(bucket));
+  }
+  const splits = new Map();
+  for (const job of jobs) {
+    if (job.outcome === "no_attempt") continue;
+    const key = job.promptVersion + "|" + job.modelId;
+    if (!splits.has(key)) splits.set(key,{promptVersion:job.promptVersion,modelId:job.modelId,jobs:0,valid:0});
+    const split=splits.get(key); split.jobs++; if (job.outcome === "valid") split.valid++;
+  }
+  for (const split of [...splits.values()].sort((a,b) =>
+    (a.promptVersion+"|"+a.modelId).localeCompare(b.promptVersion+"|"+b.modelId))) {
+    lines.push("PROMPT_MODEL_SPLIT prompt_version=" + split.promptVersion + " model_id=" + split.modelId +
+      " first_valid=" + split.valid + " jobs=" + split.jobs);
+  }
+  const seen = new Set();
+  for (const row of attemptRows) {
+    if (!row || typeof row.job_id !== "string" || !row.job_id ||
+        !Number.isSafeInteger(Number(row.attempt_number)) || Number(row.attempt_number) < 1 ||
+        Number(row.attempt_number) > 3 || typeof row.model_role !== "string" || !SAFE_AI_TOKEN.test(row.model_role) ||
+        typeof row.model_id !== "string" || !SAFE_AI_MODEL.test(row.model_id) ||
+        typeof row.prompt_version !== "string" || !SAFE_AI_TOKEN.test(row.prompt_version) ||
+        !AI_ATTEMPT_OUTCOMES.has(row.outcome) ||
+        (row.reason_code != null && (typeof row.reason_code !== "string" || !SAFE_AI_TOKEN.test(row.reason_code))) ||
+        typeof row.attempted_at !== "string" || !Number.isFinite(Date.parse(row.attempted_at))) {
+      const error = new Error("Invalid AI per-attempt diagnostic row"); error.code = "D1_ROW_INVALID"; throw error;
+    }
+    const opaqueId=createHash("sha256").update(row.job_id).digest("hex").slice(0,16);
+    const key=opaqueId+":"+Number(row.attempt_number);
+    if (seen.has(key)) { const error = new Error("Duplicate AI attempt diagnostic row"); error.code = "D1_ROW_INVALID"; throw error; }
+    seen.add(key);
+    lines.push("AI_ATTEMPT id=" + opaqueId + " attempt=" + Number(row.attempt_number) +
+      " model_role=" + row.model_role + " outcome=" + row.outcome +
+      " reason_code=" + (row.reason_code || "none") + " attempted_at=" + new Date(row.attempted_at).toISOString());
+  }
+  lines.push("LIMITATION invalid_class_detail_not_stored");
+  return lines;
+}
+
 const RECENT_JOB_STATUSES = new Set(["PENDING","RUNNING","DONE","FAILED_FINAL"]);
 const RESERVATION_STATUSES = new Set(["HELD","COMMITTED","RELEASED","EXPIRED","UNCERTAIN","UNCERTAIN_SETTLED"]);
 const OUTBOX_STATUSES = new Set(["PENDING","SENDING","SENT_ACCEPTED","FAILED_FINAL","UNKNOWN"]);
