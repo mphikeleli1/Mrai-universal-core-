@@ -190,7 +190,7 @@ test("AI reliability report covers valid, failed and all-valid/all-failed cohort
     allValid.map(row=>({...row,outcome:"valid"})));
   assert.ok(valid.includes("FIRST_ATTEMPT_VALID valid=20 jobs=20"));
   assert.ok(valid.includes("PROMPT_MODEL_SPLIT prompt_version=prompt-v3 model_id=@cf/model-a first_valid=20 jobs=20"));
-  assert.ok(valid.includes("LIMITATION invalid_class_detail_not_stored"));
+  assert.ok(valid.includes("LIMITATION pre_0008_attempts_have_null_diagnostics"));
   const allFailed=Array.from({length:20},(_,i)=>({...base,job_id:"failed-job-"+i,status:"FAILED_FINAL",attempt_count:3}));
   const failed=formatAiReliabilityReport(allFailed.map(row=>({...row,outcome:"invalid"})),
     allFailed.flatMap(row=>[

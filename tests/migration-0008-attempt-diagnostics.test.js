@@ -74,7 +74,7 @@ test("D1 repository persists runner diagnostics as append-only attempt columns",
       );
       INSERT INTO interpretation_jobs VALUES('job','RUNNING','fence',0,NULL);`);
     const adapter={
-      prepare(sql){return {bind(...values){return {run(){return db.prepare(sql).run(...values);}}};}},
+      prepare(sql){return {bind(...values){return {run(){return db.prepare(sql).run(...values);}};}};},
       async batch(statements){return statements.map(statement=>{const result=statement.run();return {meta:{changes:result.changes}};});}
     };
     const { createD1InterpretationJobRepository }=await import("../src/infrastructure/interpretation/job-repository.js");
