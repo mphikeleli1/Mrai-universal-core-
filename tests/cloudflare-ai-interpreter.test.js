@@ -29,16 +29,17 @@ function make({primary=PRIMARY,fallback=PRIMARY,aiRun=async()=>({choices:[{messa
 }
 const held={allowed:true,status:"HELD",reservationId:"held-1"};
 
-test("calls configured Cloudflare model with prompt and token limit only",async()=>{
-  const h=make({aiRun:async()=>({response:valid,usage:{completion_tokens:1234}})});
-  assert.equal(h.interpreter.modelId, PRIMARY);
+test("GLM request uses the old repository's messages shape and bounded max_tokens",async()=>{
+  const h=make({primary:"@cf/zai-org/glm-4.7-flash",fallback:"@cf/zai-org/glm-4.7-flash",
+    aiRun:async()=>({response:JSON.stringify(valid),usage:{completion_tokens:1234}})});
+  assert.equal(h.interpreter.modelId,"@cf/zai-org/glm-4.7-flash");
   const result=await h.interpreter.interpret({prompt:"interpret this",modelRole:"primary",maxOutputTokens:MIN_INTERPRETATION_OUTPUT_TOKENS,reservation:held});
-  assert.deepEqual(result,{outcome:"ok",raw:JSON.stringify(valid),modelId:PRIMARY,finishReason:"other",
-    requestedMaxOutputTokens:MIN_INTERPRETATION_OUTPUT_TOKENS,reasoningPresent:"unknown",
-    completionTokens:1234});
+  assert.equal(result.raw,JSON.stringify(valid));
+  assert.equal(result.completionTokens,1234);
   assert.equal(h.calls.length,1);
-  assert.equal(h.calls[0].model,PRIMARY);
-  assert.deepEqual(h.calls[0].input,{prompt:"interpret this",max_completion_tokens:2000});
+  assert.equal(h.calls[0].model,"@cf/zai-org/glm-4.7-flash");
+  assert.deepEqual(h.calls[0].input,{messages:[{role:"user",content:"interpret this"}],max_tokens:2000});
+  assert.equal(Object.hasOwn(h.calls[0].input,"max_completion_tokens"),false);
   assert.equal(Object.hasOwn(h.calls[0].input,"response_format"),false);
 });
 
@@ -57,23 +58,20 @@ test("numeric usage and reasoning diagnostics are extracted without exposing con
   assert.equal(JSON.stringify(result).includes("private prompt"),false);
 });
 
-test("three roles use exact distinct request parameters and the same reserved output bound",async()=>{
-  const h=make({fallback:"@cf/meta/example-fallback"});
-  for(const [modelRole,expected] of [["primary",PRIMARY],["primary_retry",PRIMARY],["fallback","@cf/meta/example-fallback"]]){
+test("all three Core attempts use the same GLM model and one bounded messages request shape",async()=>{
+  const glm="@cf/zai-org/glm-4.7-flash";
+  const h=make({primary:glm,fallback:glm});
+  for(const modelRole of ["primary","primary_retry","fallback"]){
     const result=await h.interpreter.interpret({prompt:"p",modelRole,maxOutputTokens:MIN_INTERPRETATION_OUTPUT_TOKENS,reservation:held});
-    assert.equal(result.modelId,expected);
+    assert.equal(result.modelId,glm);
     assert.equal(result.requestedMaxOutputTokens,2000);
   }
-  assert.deepEqual(h.calls.map(call=>call.model),[PRIMARY,PRIMARY,"@cf/meta/example-fallback"]);
-  assert.deepEqual(h.calls.map(call=>call.input),[
-    {prompt:"p",max_completion_tokens:2000},
-    {prompt:"p",max_tokens:2000},
-    {prompt:"p",max_completion_tokens:2000,chat_template_kwargs:{enable_thinking:false}}
-  ]);
-  assert.ok(h.calls.every(call=>call.input.max_tokens === undefined || call.input.max_completion_tokens === undefined),
+  assert.deepEqual(h.calls.map(call=>call.model),[glm,glm,glm]);
+  assert.deepEqual(h.calls.map(call=>call.input),Array.from({length:3},()=>({
+    messages:[{role:"user",content:"p"}],max_tokens:2000
+  })));
+  assert.ok(h.calls.every(call=>call.input.max_completion_tokens === undefined),
     "never send both token-limit parameters");
-  assert.deepEqual(h.calls.map(call=>call.input.max_tokens ?? call.input.max_completion_tokens),[2000,2000,2000],
-    "all roles retain the same 2,000-token output bound");
 });
 
 test("malformed model text is returned for Core validation and never executed",async()=>{
@@ -89,6 +87,20 @@ test("Gemma chat-completion response content is extracted exactly",async()=>{
   const result=await h.interpreter.interpret({prompt:"p",modelRole:"primary",reservation:held});
   assert.equal(result.raw,JSON.stringify(valid));
   assert.equal(result.outcome,"ok");
+});
+
+test("GLM chat-completion choices capture finish reason and usage",async()=>{
+  const glm="@cf/zai-org/glm-4.7-flash";
+  const h=make({primary:glm,fallback:glm,aiRun:async()=>({
+    choices:[{message:{role:"assistant",content:JSON.stringify(valid)},finish_reason:"stop"}],
+    usage:{prompt_tokens:321,completion_tokens:1234,total_tokens:1555}
+  })});
+  const result=await h.interpreter.interpret({prompt:"p",modelRole:"primary",reservation:held});
+  assert.equal(result.raw,JSON.stringify(valid));
+  assert.equal(result.finishReason,"stop");
+  assert.equal(result.promptTokens,321);
+  assert.equal(result.completionTokens,1234);
+  assert.equal(result.totalTokens,1555);
 });
 
 test("array text content is extracted without accepting unrelated parts",async()=>{
