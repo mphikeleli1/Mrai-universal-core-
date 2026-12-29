@@ -38,7 +38,11 @@ function classifyFencedOutput(raw) {
 }
 function parseRaw(raw, registry) {
   const extracted = extractJson(raw);
-  if (!extracted.text) return { valid:false, reason:"SCHEMA_INVALID", diagnosticReason:"SCHEMA_INVALID", failureClass:"empty" };
+  if (!extracted.text) {
+    const fenceSubClass=classifyFencedOutput(raw);
+    return { valid:false, reason:"SCHEMA_INVALID", diagnosticReason:"SCHEMA_INVALID",
+      failureClass:fenceSubClass ? "fenced" : "empty", failureSubClass:fenceSubClass };
+  }
   let parsed;
   try { parsed=JSON.parse(extracted.text); }
   catch {
