@@ -317,6 +317,7 @@ test("runner diagnostic logs never contain prompt or model output and retries sh
     async claim(){return {job_id:"job-log-test",owner_user_id:"owner-log-test",attempt_count:0,fencing_token:"fence-log-test"};},
     async loadInbound(){return {payload_id:"payload-log-test",payload_owner:"owner-log-test",purpose:"whatsapp-inbound",key_id:"key",algorithm:"AES-GCM",nonce_b64:"n",ciphertext_b64:"c",auth_tag_b64:"t"};},
     async appendAttempt(){},
+    async complete(){return {status:"completed"};},
     async failFinal({reason}){return {status:"failed",reason};},
     async recordRunnerEvent(){}
   };
