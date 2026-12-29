@@ -399,7 +399,7 @@ test("301-character clarification is classified as length_exceeded", async () =>
     assert.equal((await h.runner.runOne()).status, "done");
     assert.equal(h.port.calls, 2);
     assert.equal(lines.length, 1);
-    assert.match(lines[0], /^AI_OUTPUT_INVALID class=length_exceeded finish=other len_bucket=101-400$/);
+    assert.match(lines[0], /^AI_OUTPUT_INVALID class=length_exceeded finish=other len_bucket=401\+$/);
   } finally {
     console.warn = original;
   }
