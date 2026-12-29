@@ -11,7 +11,7 @@ export const CAPABILITY_CATALOGUE_ENTRIES = Object.freeze([
   Object.freeze({
     id:"gov_services_os", kind:"os", open_scope:true, jurisdictions:Object.freeze(["ZA"]),
     label:"Government Services OS", status:"coming_soon",
-    hint:"All SA government services, including unlisted ones.",
+    hint:"All SA government services and other government services.",
     description:Object.freeze({en:"One entry point for South African government departments, authorities, institutions and public services, including services not yet individually listed."})
   }),
   Object.freeze({
