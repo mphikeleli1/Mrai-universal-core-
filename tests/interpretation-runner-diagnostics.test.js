@@ -176,3 +176,30 @@ test("runner-level transport failures log only the fixed role and reason", async
   assert.ok(lines.includes("AI_ATTEMPT_FAILED role=primary reason=TRANSPORT"));
   assert.doesNotMatch(lines.join("\\n"),/PRIVATE_PROMPT_SENTINEL|PRIVATE_TRANSPORT_ERROR_SENTINEL/);
 });
+
+
+test("fenced-output structural subcodes are limited to the five approved values", async () => {
+  const cases=[
+    ["unclosed", "```json\\nnot-json"],
+    ["text_outside", "intro\\n```json\\nnot-json\\n```\\noutro"],
+    ["multiple_fences", "```json\\nx\\n```\\n```json\\ny\\n```"],
+    ["non_json_inside", "```json\\nnot-json\\n```"],
+    ["empty_inside", "```json\\n\\n```"]
+  ];
+  for(const [expected,raw] of cases){
+    const lines=[];
+    const originalWarn=console.warn, originalInfo=console.info;
+    try {
+      console.warn=line=>lines.push(String(line));
+      console.info=line=>lines.push(String(line));
+      const result=await diagnosticRunnerFixture({responses:[
+        {outcome:"ok",raw,modelId:"diagnostic-model",finishReason:"stop",requestedMaxOutputTokens:2000}
+      ]}).runOne();
+      assert.equal(result.status,"done");
+    } finally { console.warn=originalWarn; console.info=originalInfo; }
+    const line=lines.find(value=>value.startsWith("AI_OUTPUT_INVALID"));
+    assert.ok(line, "invalid fenced output must be diagnosed");
+    assert.ok(line.includes("class=fenced reason=SCHEMA_INVALID sub="+expected), line);
+    assert.match(line,/^AI_OUTPUT_INVALID class=fenced reason=SCHEMA_INVALID sub=(unclosed|text_outside|multiple_fences|non_json_inside|empty_inside) /);
+  }
+});
