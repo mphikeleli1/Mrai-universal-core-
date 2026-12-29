@@ -23,7 +23,7 @@ export function validateCapabilityPack(pack) {
   })});
 }
 
-const CATALOGUE_STATUSES = new Set(["available","intake_only","coming_soon"]);
+const CATALOGUE_STATUSES = new Set(["available","intake_only","coming_soon","unconfigured"]);
 const LOCALE = /^[a-z]{2,3}(?:-[A-Z]{2})?$/u;
 const CATALOGUE_TEXT = value => typeof value === "string" && value.length > 0 &&
   value.length <= 500 && !/[\u0000-\u001f\u007f-\u009f]/u.test(value);
