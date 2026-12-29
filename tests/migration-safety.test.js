@@ -38,6 +38,14 @@ test("new Core keeps the immutable foundation and includes usage metering plus r
   assert.match(intakeSql,/ON core_tasks\(owner_user_id\) WHERE lifecycle_status=\x27CLARIFYING\x27/);
   assert.match(diagnosticsSql,/CREATE TABLE interpretation_runner_daily/);
   assert.doesNotMatch(diagnosticsSql,/\b(user_id|owner_user_id|phone_number|message_body|job_id)\b/i);
+  assert.match(replyKindsSql,/ALTER TABLE interpretation_handling RENAME TO interpretation_handling_v1/);
+  assert.match(replyKindsSql,/INSERT INTO interpretation_handling[\\s\\S]*FROM interpretation_handling_v1/);
+  assert.match(replyKindsSql,/DROP TABLE interpretation_handling_v1/);
+  assert.match(replyKindsSql,/coming_soon/);
+  assert.match(replyKindsSql,/unconfigured/);
+  assert.match(replyKindsSql,/CREATE INDEX idx_interpretation_handling_owner_time/);
+  assert.match(replyKindsSql,/CREATE TRIGGER interpretation_handling_no_update/);
+  assert.match(replyKindsSql,/CREATE TRIGGER interpretation_handling_no_delete/);
 });
 
 test("local Wrangler configuration cannot target a remote or disable enforcement", async () => {
