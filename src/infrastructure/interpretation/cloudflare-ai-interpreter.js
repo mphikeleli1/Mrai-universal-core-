@@ -130,12 +130,15 @@ export function createCloudflareAiInterpreter({
       let result;
       const startedAt = Date.now();
       try {
+        // EXPERIMENT, remove after the winner is known.
         // Provider-side schema enforcement is intentionally omitted for compatibility.
         // The deterministic Core runner remains the sole authority for JSON/schema validation.
-        result = await env.AI.run(modelId, {
-          prompt,
-          max_completion_tokens: maxOutputTokens
-        });
+        const request = modelRole === "primary_retry"
+          ? { prompt, max_tokens: maxOutputTokens }
+          : modelRole === "fallback"
+            ? { prompt, max_completion_tokens: maxOutputTokens, chat_template_kwargs: { enable_thinking: false } }
+            : { prompt, max_completion_tokens: maxOutputTokens };
+        result = await env.AI.run(modelId, request);
       } catch (error) {
         const failure = providerFailure(error);
         logProviderFailure(failure.diagnostic, failure.response, { modelId, modelRole, durationMs: Date.now() - startedAt });
@@ -150,18 +153,30 @@ export function createCloudflareAiInterpreter({
       const raw = responseText(result);
       const finishReason = result?.choices?.[0]?.finish_reason === "stop" ? "stop"
         : result?.choices?.[0]?.finish_reason === "length" ? "length" : "other";
-      const completionTokens = Number.isSafeInteger(result?.usage?.completion_tokens) &&
-        result.usage.completion_tokens >= 0 ? result.usage.completion_tokens : null;
+      const safeCount = value => Number.isSafeInteger(value) && value >= 0 ? value : null;
+      const usage = result?.usage ?? result?.result?.usage;
+      const promptTokens = safeCount(usage?.prompt_tokens);
+      const completionTokens = safeCount(usage?.completion_tokens);
+      const totalTokens = safeCount(usage?.total_tokens);
+      const reasoningTokens = safeCount(usage?.reasoning_tokens ??
+        usage?.completion_tokens_details?.reasoning_tokens);
+      const message = result?.choices?.[0]?.message ?? result?.result?.choices?.[0]?.message;
+      const reasoningPresent = message && typeof message === "object"
+        ? (Object.hasOwn(message, "reasoning") || Object.hasOwn(message, "reasoning_content") ||
+          Object.hasOwn(message, "reasoning_details") ? "yes" : "no")
+        : "unknown";
+      const diagnostics = {
+        requestedMaxOutputTokens: maxOutputTokens,
+        reasoningPresent,
+        ...(promptTokens === null ? {} : { promptTokens }),
+        ...(completionTokens === null ? {} : { completionTokens }),
+        ...(totalTokens === null ? {} : { totalTokens }),
+        ...(reasoningTokens === null ? {} : { reasoningTokens })
+      };
       if (!raw.trim()) return Object.freeze({
-        outcome: "error", reason: "EMPTY", modelId, finishReason,
-        requestedMaxOutputTokens: maxOutputTokens,
-        ...(completionTokens === null ? {} : { completionTokens })
+        outcome: "error", reason: "EMPTY", modelId, finishReason, ...diagnostics
       });
-      return Object.freeze({
-        outcome: "ok", raw, modelId, finishReason,
-        requestedMaxOutputTokens: maxOutputTokens,
-        ...(completionTokens === null ? {} : { completionTokens })
-      });
+      return Object.freeze({ outcome: "ok", raw, modelId, finishReason, ...diagnostics });
     }
   });
 }
