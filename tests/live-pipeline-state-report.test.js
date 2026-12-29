@@ -17,7 +17,10 @@ import {
   formatSchemaObjectRow,
   formatMigrationLedgerRow,
   formatHandlingCountRow,
-  formatUnhandledDoneRow
+  formatUnhandledDoneRow,
+  LIVE_FIRST_ATTEMPTS_QUERY,
+  LIVE_RECENT_ATTEMPTS_QUERY,
+  formatAiReliabilityReport
 } from "../scripts/report-live-pipeline-state.js";
 
 test("live flag report excludes PUBLIC_ENDPOINT because workers_dev reports it", () => {
@@ -193,7 +196,6 @@ test("AI reliability report covers valid, failed and all-valid/all-failed cohort
   assert.ok(failed.includes("FIRST_ATTEMPT_VALID valid=0 jobs=1"));
   assert.ok(failed.includes("FIRST_ATTEMPT_OUTCOME outcome=invalid jobs=1"));
   assert.ok(failed.includes("ATTEMPTS_BUCKET bucket=3_PLUS jobs=1 failed_final=1"));
-  assert.ok(failed.some ? true : true);
 });
 
 test("AI reliability report validates fields and never prints raw job IDs", () => {
