@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { validateInterpretation } from "../src/core/interpretation/output-schema.js";
+import { MIN_INTERPRETATION_OUTPUT_TOKENS } from "../src/core/usage/cost-constants.js";
 import { decideIntakeReply } from "../src/core/intake/reply-policy.js";
 import { createCapabilityRegistry } from "../src/core/capabilities/registry.js";
 import { measureInput } from "../src/core/interpretation/input-measure.js";
@@ -305,8 +306,8 @@ test("invalid model output is classified with bounded metadata and never logged"
     const h=harness({responses:[{outcome:"ok",raw:secret},{outcome:"ok",raw:encoded({...valid,extra:"reject"})},{outcome:"ok",raw:encoded(valid)}]});
     assert.equal((await h.runner.runOne()).status,"done");
     assert.equal(lines.length,2);
-    assert.match(lines[0],/^AI_OUTPUT_INVALID class=not_json finish=other len_bucket=1-100$/);
-    assert.match(lines[1],/^AI_OUTPUT_INVALID class=key_mismatch finish=other len_bucket=101-400$/);
+    assert.match(lines[0],/^AI_OUTPUT_INVALID class=not_json finish=other requested_max=other completion_tokens=unknown len_bucket=1-100$/);
+    assert.match(lines[1],/^AI_OUTPUT_INVALID class=key_mismatch finish=other requested_max=2000 completion_tokens=unknown len_bucket=101-400$/);
     assert.equal(lines.some(line=>line.includes(secret)),false);
   } finally { console.warn=original; }
 });
@@ -318,9 +319,9 @@ test("valid refuse output with an extra key is classified as key mismatch", asyn
   console.warn = value => lines.push(String(value));
   try {
     const refusal = { ...valid, kind: "refuse", extra: "not allowed" };
-    const h = harness({ responses: [{ outcome: "ok", raw: encoded(refusal) }, { outcome: "ok", raw: encoded(valid), requestedMaxOutputTokens: MIN_INTERPRETATION_OUTPUT_TOKENS }] });
+    const h = harness({ responses: [{ outcome: "ok", raw: encoded(refusal), requestedMaxOutputTokens: MIN_INTERPRETATION_OUTPUT_TOKENS }, { outcome: "ok", raw: encoded(valid) }] });
     assert.equal((await h.runner.runOne()).status, "done");
-    assert.match(lines[0], /^AI_OUTPUT_INVALID class=key_mismatch finish=other len_bucket=101-400$/);
+    assert.match(lines[0], /^AI_OUTPUT_INVALID class=key_mismatch finish=other requested_max=2000 completion_tokens=unknown len_bucket=101-400$/);
     assert.equal(h.port.calls, 2);
     assert.deepEqual(h.usageOperations, [["commit", "interpretation_text"]]);
   } finally { console.warn = original; }
@@ -374,10 +375,10 @@ test("failure classifier prioritizes extra keys for the schema-supported refuse 
   const raw=JSON.stringify({...refuse,extra:"private"});
   const original=console.warn; const lines=[]; console.warn=value=>lines.push(String(value));
   try {
-    const h=harness({responses:[{outcome:"ok",raw},{outcome:"ok",raw:encoded(valid)}]});
+    const h=harness({responses:[{outcome:"ok",raw,requestedMaxOutputTokens:MIN_INTERPRETATION_OUTPUT_TOKENS},{outcome:"ok",raw:encoded(valid)}]});
     assert.equal((await h.runner.runOne()).status,"done");
     assert.equal(lines.length,1);
-    assert.match(lines[0],/^AI_OUTPUT_INVALID class=key_mismatch finish=other len_bucket=101-400$/);
+    assert.match(lines[0],/^AI_OUTPUT_INVALID class=key_mismatch finish=other requested_max=2000 completion_tokens=unknown len_bucket=101-400$/);
     assert.equal(lines[0].includes("private"),false);
   } finally { console.warn=original; }
 });
