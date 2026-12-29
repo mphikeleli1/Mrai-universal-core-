@@ -5,8 +5,12 @@ import { createCapabilityCatalogue } from "../src/core/capabilities/registry.js"
 import { CAPABILITY_CATALOGUE } from "../src/core/capabilities/catalogue.v1.js";
 import { validateInterpretation } from "../src/core/interpretation/output-schema.js";
 
-const cv={id:"cv_and_applications",label:"CV and job applications",status:"intake_only",
+const worklife={id:"worklife_os",kind:"os",label:"WorkLife OS",status:"coming_soon",
+  jurisdictions:["ZA"],hint:"Working-life services.",description:{en:"Working-life services."}};
+const cv={id:"cv_and_applications",kind:"destination",serves:["worklife_os"],jurisdictions:["ZA"],
+  hint:"CVs and job applications.",label:"CV and job applications",status:"intake_only",
   description:{en:"I can start a CV request and ask you for the details. Building the CV is coming soon."}};
+const withWorklife=entries=>createCapabilityCatalogue([worklife,...entries]);
 
 test("approved capability catalogue entry passes the data-only contract",()=>{
   assert.equal(validateCapabilityCatalogueEntry(cv).valid,true);
@@ -14,11 +18,11 @@ test("approved capability catalogue entry passes the data-only contract",()=>{
   assert.equal(CAPABILITY_CATALOGUE.list().length,18);
 });
 test("catalogue rejects duplicate ids and invalid statuses",()=>{
-  assert.throws(()=>createCapabilityCatalogue([cv,{...cv,label:"Duplicate"}]),/duplicate/);
+  assert.throws(()=>withWorklife([cv,{...cv,label:"Duplicate"}]),/duplicate/);
   assert.equal(validateCapabilityCatalogueEntry({...cv,status:"execute_now"}).valid,false);
   const unconfigured={...cv,status:"unconfigured"};
   assert.equal(validateCapabilityCatalogueEntry(unconfigured).valid,true);
-  assert.equal(createCapabilityCatalogue([unconfigured]).get(cv.id).status,"unconfigured");
+  assert.equal(withWorklife([unconfigured]).get(cv.id).status,"unconfigured");
   assert.equal(validateCapabilityCatalogueEntry({...cv,execute:"send"}).valid,false);
 });
 test("model-returned capability id must exist in the catalogue",()=>{
@@ -56,7 +60,7 @@ test("typed catalogue rejects invalid taxonomy, jurisdiction and hint fields",()
     description:{en:"Sample destination."}};
   assert.equal(validateCapabilityCatalogueEntry({...os,kind:"sector"}).valid,false);
   assert.equal(validateCapabilityCatalogueEntry({...destination,serves:[]}).valid,false);
-  assert.equal(validateCapabilityCatalogueEntry({...destination,jurisdictions:["za"]}).valid,false);
+  assert.equal(validateCapabilityCatalogueEntry({...destination,jurisdictions:["za"]}).valid,false);\n  assert.equal(validateCapabilityCatalogueEntry({...destination,jurisdictions:["ZZ"]}).valid,false);
   assert.equal(validateCapabilityCatalogueEntry({...destination,hint:"x".repeat(61)}).valid,false);
   assert.equal(validateCapabilityCatalogueEntry({...destination,hint:undefined}).valid,false);
   assert.equal(validateCapabilityCatalogueEntry({...destination,open_scope:false}).valid,false);
