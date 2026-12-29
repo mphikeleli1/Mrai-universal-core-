@@ -7,9 +7,9 @@ const CONFIDENCE = new Set(OUTPUT_CONFIDENCE);
 const FLAGS = new Set(["approval_attempt","sensitive_data","possible_injection","multi_intent","emergency"]);
 const CONTROL = /[\u0000-\u001f\u007f-\u009f]/u;
 const CAPABILITY_ID = /^[a-z0-9][a-z0-9._-]{0,79}$/u;
-import { CAPABILITY_REGISTRY } from "../capabilities/registry.js";
+import { CAPABILITY_CATALOGUE } from "../capabilities/catalogue.v1.js";
 
-export function validateInterpretation(value, { registry = CAPABILITY_REGISTRY } = {}) {
+export function validateInterpretation(value, { registry = CAPABILITY_CATALOGUE } = {}) {
   const fail = reason => Object.freeze({ valid: false, reason });
   if (!value || typeof value !== "object" || Array.isArray(value)) return fail("SCHEMA_INVALID");
   if (Object.keys(value).length !== OUTPUT_KEYS.length || OUTPUT_KEYS.some(key => !Object.hasOwn(value,key))) return fail("SCHEMA_INVALID");
@@ -21,7 +21,7 @@ export function validateInterpretation(value, { registry = CAPABILITY_REGISTRY }
   if (value.capability_id !== null &&
       (typeof registry?.get !== "function" || !registry.get(value.capability_id))) return fail("UNKNOWN_CAPABILITY");
   if (value.kind === "propose" && value.capability_id === null) return fail("PROPOSE_WITHOUT_CAPABILITY");
-  if (value.capability_id !== null && !["propose","clarify"].includes(value.kind)) return fail("CAPABILITY_NOT_ALLOWED");
+  if (value.capability_id !== null && !["propose","clarify","informational"].includes(value.kind)) return fail("CAPABILITY_NOT_ALLOWED");
   if (value.kind === "clarify") {
     if (typeof value.clarification !== "string" || value.clarification.trim() !== value.clarification ||
         Array.from(value.clarification).length < OUTPUT_LIMITS.clarificationMin || Array.from(value.clarification).length > OUTPUT_LIMITS.clarificationMax ||
