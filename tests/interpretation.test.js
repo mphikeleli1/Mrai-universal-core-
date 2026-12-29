@@ -254,6 +254,8 @@ test("runner passes its held reservation to every model call and records the ret
   assert.equal((await h.runner.runOne()).status, "done");
   assert.equal(seen.length, 1);
   assert.equal(seen[0].reservation.reservationId, "reservation-1");
+  assert.equal(seen[0].maxOutputTokens, 2000,
+    "runner must pass the same output bound enforced by UsageGate");
   assert.equal(h.jobRepository.attempts[0].modelId, "configured-model-id");
 });
 
