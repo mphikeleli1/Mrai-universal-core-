@@ -52,21 +52,15 @@ export function validateCapabilityCatalogueEntry(entry, {osIds=null}={}) {
   if (!Array.isArray(details) || details.length > 12 ||
       details.some(value => !TEXT(value) || value.length > 80)) return fail("CATALOGUE_DETAILS_INVALID");
 
-  // Legacy test fixtures may omit the new taxonomy fields. Production catalogue
-  // entries use the complete typed shape; whenever kind is present, enforce it.
-  if (entry.kind !== undefined) {
-    if (!CATALOGUE_KINDS.has(entry.kind)) return fail("CATALOGUE_KIND_INVALID");
-    if (entry.hint === undefined) return fail("CATALOGUE_HINT_INVALID");
-    if (entry.kind === "os") {
-      if (Object.hasOwn(entry,"serves")) return fail("CATALOGUE_OS_SERVES_INVALID");
-    } else {
-      if (!Array.isArray(entry.serves) || entry.serves.length === 0 || entry.serves.length > 20 ||
-          entry.serves.some(id => typeof id !== "string" || !ID.test(id)) ||
-          new Set(entry.serves).size !== entry.serves.length) return fail("CATALOGUE_SERVES_INVALID");
-      if (osIds && entry.serves.some(id => !osIds.has(id))) return fail("CATALOGUE_SERVES_UNKNOWN_OS");
-    }
-  } else if (Object.hasOwn(entry,"serves")) {
-    return fail("CATALOGUE_KIND_INVALID");
+  if (!Object.hasOwn(entry,"kind") || !CATALOGUE_KINDS.has(entry.kind)) return fail("CATALOGUE_KIND_INVALID");
+  if (entry.hint === undefined) return fail("CATALOGUE_HINT_INVALID");
+  if (entry.kind === "os") {
+    if (Object.hasOwn(entry,"serves")) return fail("CATALOGUE_OS_SERVES_INVALID");
+  } else {
+    if (!Array.isArray(entry.serves) || entry.serves.length === 0 || entry.serves.length > 20 ||
+        entry.serves.some(id => typeof id !== "string" || !ID.test(id)) ||
+        new Set(entry.serves).size !== entry.serves.length) return fail("CATALOGUE_SERVES_INVALID");
+    if (osIds && entry.serves.some(id => !osIds.has(id))) return fail("CATALOGUE_SERVES_UNKNOWN_OS");
   }
 
   if (entry.open_scope !== undefined &&
