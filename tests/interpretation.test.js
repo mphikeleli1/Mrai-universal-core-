@@ -101,7 +101,7 @@ test("v2 clarification prompt is hash-pinned and includes only bounded escaped c
 test("runner always uses v3 and supplies the approved catalogue, with optional prior context",async()=>{
   assert.equal(PROMPT_V3_VERSION,"v3");
   const catalogueFingerprint=JSON.stringify(CAPABILITY_CATALOGUE.list().map(entry=>({id:entry.id,description:entry.description.en})));
-  assert.equal(createHash("sha256").update(PROMPT_V3+"\\n"+catalogueFingerprint).digest("hex"),PROMPT_V3_SHA256);
+  assert.equal(createHash("sha256").update(PROMPT_V3+"\n"+catalogueFingerprint).digest("hex"),PROMPT_V3_SHA256);
   for (const contextProvider of [null,{getContext:async()=>({openQuestion:"Which suburb?",originalRequestSummary:"Food delivery request"})}]) {
     let seenPrompt="";
     const port={modelId:"test-context",async interpret(input){seenPrompt=input.prompt;return {outcome:"ok",raw:encoded(valid)};}};
