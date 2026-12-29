@@ -106,7 +106,7 @@ export function createD1IntakeHandler({
     if (decision.reply==="model_clarification") reply=safeClarification(interpretation.clarification);
     else if (decision.reply==="clarification") reply=safeClarification(interpretation.clarification);
     else if (decision.reply==="waiting") reply=template("waiting",decision.capabilityLabel||"your earlier request");
-    else reply=composeIntakeReply({interpretation,catalogue:capabilityRegistry.list()});
+    else reply=composeIntakeReply({interpretation,decision,catalogue:capabilityRegistry.list()});
 
     const now=clock.now();
     const taskId=decision.createTask?idGenerator.next():(decision.taskId||null);
