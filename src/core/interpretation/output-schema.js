@@ -35,3 +35,40 @@ export function validateInterpretation(value, { registry = CAPABILITY_REGISTRY }
     confidence: value.confidence, flags: Object.freeze([...value.flags])
   }) });
 }
+
+
+export function classifyOutputEnvelope(raw) {
+  if (typeof raw !== "string" || raw.trim() === "") return "empty";
+  const text = raw.trim();
+  try {
+    const parsed = JSON.parse(text);
+    return parsed !== null && typeof parsed === "object" && !Array.isArray(parsed) ? "other_unknown" : "not_object";
+  } catch {}
+  const objects = [];
+  let depth = 0, start = -1, inString = false, escaped = false;
+  for (let index = 0; index < text.length; index++) {
+    const ch = text[index];
+    if (inString) {
+      if (escaped) escaped = false;
+      else if (ch === "\\\\") escaped = true;
+      else if (ch === '"') inString = false;
+      continue;
+    }
+    if (ch === '"') { inString = true; continue; }
+    if (ch === "{") { if (depth === 0) start = index; depth++; continue; }
+    if (ch === "}" && depth > 0) {
+      depth--;
+      if (depth === 0 && start >= 0) { objects.push({start,end:index+1}); start = -1; }
+    }
+  }
+  if (objects.length > 1) return "multiple_objects";
+  if (objects.length === 0) {
+    if (!text.includes("{")) return /^[\\[{"]|^[+-]?(?:[0-9]|true\\b|false\\b|null\\b)/u.test(text) ? "parse_error" : "no_brace";
+    return "parse_error";
+  }
+  const object = objects[0];
+  try { JSON.parse(text.slice(object.start,object.end)); } catch { return "parse_error"; }
+  if (text.slice(0,object.start).trim()) return "text_before_json";
+  if (text.slice(object.end).trim()) return "text_after_json";
+  return "other_unknown";
+}
