@@ -28,6 +28,7 @@ export const LIVE_PIPELINE_RECENT_JOBS_QUERY = `
         ON o.idempotency_key = 'intake:' || i.interpretation_id || ':reply'
       WHERE i.job_id = j.job_id
     ), 'NONE') AS outbox_status,
+    COALESCE((SELECT i.kind FROM interpretations AS i WHERE i.job_id = j.job_id ORDER BY i.created_at DESC, i.interpretation_id DESC LIMIT 1), 'none') AS interpretation_kind,
     j.created_at
   FROM interpretation_jobs AS j
   LEFT JOIN interpretation_attempts AS a ON a.job_id = j.job_id
@@ -231,11 +232,13 @@ export function formatAiReliabilityReport(firstAttemptRows, attemptRows) {
 const RECENT_JOB_STATUSES = new Set(["PENDING","RUNNING","DONE","FAILED_FINAL"]);
 const RESERVATION_STATUSES = new Set(["HELD","COMMITTED","RELEASED","EXPIRED","UNCERTAIN","UNCERTAIN_SETTLED"]);
 const OUTBOX_STATUSES = new Set(["PENDING","SENDING","SENT_ACCEPTED","FAILED_FINAL","UNKNOWN"]);
+const INTERPRETATION_KINDS = new Set(["propose","clarify","informational","unsupported","refuse","none"]);
 
 export function formatRecentJobRow(row) {
   if (!row || typeof row.job_id !== "string" || !row.job_id || !RECENT_JOB_STATUSES.has(row.status) ||
       !Number.isSafeInteger(Number(row.attempt_count)) || Number(row.attempt_count) < 0 ||
       (row.reservation_status != null && !RESERVATION_STATUSES.has(row.reservation_status)) ||
+      !INTERPRETATION_KINDS.has(row.interpretation_kind) ||
       typeof row.created_at !== "string" || !Number.isFinite(Date.parse(row.created_at))) {
     const error = new Error("Invalid recent job diagnostic row"); error.code = "D1_ROW_INVALID"; throw error;
   }
@@ -243,7 +246,7 @@ export function formatRecentJobRow(row) {
     ? ["NONE"] : String(row.outbox_status).split(",").filter(value => OUTBOX_STATUSES.has(value));
   if (!statuses.length) { const error = new Error("Invalid recent job outbox status"); error.code = "D1_ROW_INVALID"; throw error; }
   const opaqueId = createHash("sha256").update(row.job_id).digest("hex").slice(0,16);
-  return "RECENT_JOB id=" + opaqueId + " job=" + row.status + " attempts=" + Number(row.attempt_count) +
+  return "RECENT_JOB id=" + opaqueId + " job=" + row.status + " kind=" + row.interpretation_kind + " attempts=" + Number(row.attempt_count) +
     " reservation=" + (row.reservation_status || "NONE") + " outbox=" + [...new Set(statuses)].sort().join(",") +
     " created_at=" + new Date(row.created_at).toISOString();
 }

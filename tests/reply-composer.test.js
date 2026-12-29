@@ -5,6 +5,7 @@ import { createCapabilityCatalogue } from "../src/core/capabilities/registry.js"
 import { decideIntakeReply } from "../src/core/intake/reply-policy.js";
 import { composeIntakeReply } from "../src/core/intake/reply-composer.v2.js";
 import { buildPromptV3 } from "../src/core/interpretation/prompts/v3.js";
+import { buildPromptV4 } from "../src/core/interpretation/prompts/v4.js";
 import { REPLY_TEMPLATES_V1 } from "../src/core/intake/reply-templates.v1.js";
 
 const cv=CAPABILITY_CATALOGUE.get("cv_and_applications");
@@ -59,6 +60,21 @@ test("CV proposal confirms only that the request was recorded; informational kee
   assert.doesNotMatch(reply,/ask you/i);
   assert.equal(composeIntakeReply({interpretation:interpretation("informational",{capability_id:cv.id}),catalogue:CAPABILITY_CATALOGUE}),cv.description.en);
 });
+test("food capability proposal returns its coming-soon reply and null-id informational returns the overview",()=>{
+  const food=CAPABILITY_CATALOGUE.get("food_and_groceries");
+  const proposal=interpretation("propose",{capability_id:"food_and_groceries"});
+  const decision=decideIntakeReply({interpretation:proposal,capabilityPack:food});
+  assert.equal(decision.createTask,false);
+  assert.equal(decision.reply,"coming_soon");
+  assert.equal(composeIntakeReply({interpretation:proposal,decision,catalogue:CAPABILITY_CATALOGUE}),"Food and groceries is coming soon.");
+  const overview=composeIntakeReply({interpretation:interpretation("informational"),catalogue:CAPABILITY_CATALOGUE});
+  assert.match(overview,/Hi! I\x27m mrAI/);
+  assert.match(overview,/Food and groceries — coming soon/);
+  const prompt=buildPromptV4("I need KFC delivered",CAPABILITY_CATALOGUE);
+  assert.match(prompt,/Food, takeaway, restaurants, groceries and orders/);
+  assert.match(prompt,/Find merchants, products and services to buy/);
+});
+
 test("coming-soon capabilities never create tasks or promises",()=>{
   const soon=createTestCatalogue([{id:"future_service",label:"Future service",status:"coming_soon",description:{en:"This is not yet available."}}]);
   const value=interpretation("propose",{capability_id:"future_service"});
