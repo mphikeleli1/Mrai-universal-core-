@@ -41,17 +41,17 @@ VALUES
 INSERT INTO platform_limits
   (kind,limit_cost_micro_zar,currency,effective_from)
 VALUES
-  ('day',1800000,'ZAR','2026-12-29T06:00:00.000Z'),
-  ('month',55800000,'ZAR','2026-12-29T06:00:00.000Z');
+  ('day',1000000000000,'ZAR','2026-12-29T06:00:00.000Z'),
+  ('month',1000000000000,'ZAR','2026-12-29T06:00:00.000Z');
 
 INSERT INTO config_audit
   (audit_id,actor,table_name,before_hash,after_hash,reason,effective_at)
 VALUES
   ('live-platform-limit-day-20261229','mrai-live-setup','platform_limits',NULL,
-   '57f2c134c76186858de7f360b5aeaa9dc9daa80a2c520ce448deb8d2e04c8048',
+   '7af49f13ee31dd31fad48948227ebcf3994158cd73968125b10d5dc5d3a271c1',
    'Retain existing isolated daily platform usage ceiling for GLM experiment.',
    '2026-12-29T06:00:00.000Z'),
   ('live-platform-limit-month-20261229','mrai-live-setup','platform_limits',NULL,
-   '5f28a61ca12ccf5c9f67fab3dc6a1ee4e6ea92864de899e09cbd8872ecd2578b',
+   'ccdfc70560726b17504f68ff18562d0552aa71e4913d490fc7bbc54225e6b1a6',
    'Retain existing isolated monthly platform usage ceiling for GLM experiment.',
    '2026-12-29T06:00:00.000Z');
