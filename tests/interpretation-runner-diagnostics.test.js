@@ -269,3 +269,4 @@ test("clean JSON, fenced prose and unclosed fences retain bounded structural dia
     assert.doesNotMatch(lines.join("\\n"),/PRIVATE_PROMPT_SENTINEL|PRIVATE_MODEL_OUTPUT_SENTINEL/);
   }
 });
+
