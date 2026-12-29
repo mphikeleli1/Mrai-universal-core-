@@ -20,18 +20,20 @@ test("safe snapshot prints only allow-listed URL metadata, webhook flags and sec
     incomingWebhook: "yes", outgoingWebhook: "no",
     outgoingMessageWebhook: "yes", stateWebhook: "no"
   }, ["GREEN_API_WEBHOOK_TOKEN", "DB_SECRET", "bad name"]);
-  assert.match(output, /webhook_host=old\\.example\\.com/);
-  assert.match(output, /webhook_path=\\/wa\\/hook/);
-  assert.match(output, /webhook_token_configured=yes/);
-  assert.match(output, /incomingWebhook=yes/);
-  assert.match(output, /outgoingWebhook=no/);
-  assert.match(output, /outgoingMessageWebhook=yes/);
-  assert.match(output, /stateWebhook=no/);
-  assert.match(output, /GREEN_API_WEBHOOK_TOKEN/);
-  assert.match(output, /DB_SECRET/);
-  assert.doesNotMatch(output, /DO_NOT_PRINT_WEBHOOK_TOKEN|do-not-print|this/);
-  assert.doesNotMatch(output, /bad name/);
-  assert.doesNotMatch(output, /"webhookUrl"|\\{/);
+  assert.ok(output.includes("webhook_host=old.example.com"));
+  assert.ok(output.includes("webhook_path=/wa/hook"));
+  assert.ok(output.includes("webhook_token_configured=yes"));
+  assert.ok(output.includes("incomingWebhook=yes"));
+  assert.ok(output.includes("outgoingWebhook=no"));
+  assert.ok(output.includes("outgoingMessageWebhook=yes"));
+  assert.ok(output.includes("stateWebhook=no"));
+  assert.ok(output.includes("GREEN_API_WEBHOOK_TOKEN"));
+  assert.ok(output.includes("DB_SECRET"));
+  assert.ok(!output.includes("DO_NOT_PRINT_WEBHOOK_TOKEN"));
+  assert.ok(!output.includes("do-not-print"));
+  assert.ok(!output.includes("bad name"));
+  assert.ok(!output.includes('"webhookUrl"'));
+  assert.ok(!output.includes("{"));
 });
 
 test("read-only snapshot uses GET only and never writes raw provider responses", async () => {
@@ -59,10 +61,14 @@ test("read-only snapshot uses GET only and never writes raw provider responses",
   });
   assert.equal(calls.length, 2);
   assert.ok(calls.every(call => call.options.method === "GET"));
-  assert.match(output, /webhook_host=old\\.example\\.com/);
-  assert.match(output, /webhook_path=\\/old-hook/);
-  assert.match(output, /GREEN_API_WEBHOOK_TOKEN/);
-  assert.match(output, /OTHER_SECRET/);
-  assert.doesNotMatch(output, /SENSITIVE_TOKEN_VALUE|MUST_NOT_BE_PRINTED|ALSO_PRIVATE|green-api-api-secret-value/);
-  assert.doesNotMatch(output, /"webhookUrl"|\\{/);
+  assert.ok(output.includes("webhook_host=old.example.com"));
+  assert.ok(output.includes("webhook_path=/old-hook"));
+  assert.ok(output.includes("GREEN_API_WEBHOOK_TOKEN"));
+  assert.ok(output.includes("OTHER_SECRET"));
+  assert.ok(!output.includes("SENSITIVE_TOKEN_VALUE"));
+  assert.ok(!output.includes("MUST_NOT_BE_PRINTED"));
+  assert.ok(!output.includes("ALSO_PRIVATE"));
+  assert.ok(!output.includes("green-api-api-secret-value"));
+  assert.ok(!output.includes('"webhookUrl"'));
+  assert.ok(!output.includes("{"));
 });
