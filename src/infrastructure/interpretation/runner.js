@@ -6,6 +6,7 @@ import { PROMPT_VERSION as PROMPT_V2_VERSION, PROMPT_SHA256 as PROMPT_V2_SHA256,
 import { isInterpreterPort, isUsageGate } from "../../core/ports/interpretation.js";
 import { CAPABILITY_REGISTRY } from "../../core/capabilities/registry.js";
 import { isReasonCode } from "../../core/interpretation/reason-codes.js";
+import { MIN_INTERPRETATION_OUTPUT_TOKENS } from "../../core/usage/cost-constants.js";
 
 export const LOCAL_UNSUPPORTED_RESULT = Object.freeze({
   v:1,kind:"unsupported",language:"und",summary:"Unsupported content type",
@@ -181,7 +182,7 @@ export function createInterpretationRunner({
           let response;
           try {
             response=await timeoutCall(interpreterPort.interpret({
-              prompt:makePrompt(measured.text),modelRole:role,maxOutputTokens:400,timeoutMs:20000,reservation
+              prompt:makePrompt(measured.text),modelRole:role,maxOutputTokens:MIN_INTERPRETATION_OUTPUT_TOKENS,timeoutMs:20000,reservation
             }),20000);
           } catch { response={outcome:"error",reason:"TRANSPORT"}; }
           let validation=null, attemptOutcome, reasonCode=null;

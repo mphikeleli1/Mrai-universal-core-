@@ -1,6 +1,6 @@
 // Conservative token bounds for interpretation provider reservations.
 // One token per UTF-8 byte is assumed for the prompt and maximum user input.
-export const MIN_INTERPRETATION_OUTPUT_TOKENS = 400;
+export const MIN_INTERPRETATION_OUTPUT_TOKENS = 2000;
 export const MIN_INTERPRETATION_INPUT_TOKENS = 21008;
 export const INTERPRETATION_MODEL_ROLES = Object.freeze([
   "primary",

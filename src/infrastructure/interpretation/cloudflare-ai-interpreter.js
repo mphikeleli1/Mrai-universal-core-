@@ -1,4 +1,5 @@
 import { isUsageGate } from "../../core/ports/interpretation.js";
+import { MIN_INTERPRETATION_OUTPUT_TOKENS } from "../../core/usage/cost-constants.js";
 import { assertRealAdapterAllowed, denyAllGate, unmeteredGate } from "./usage-gates.js";
 
 const MODEL_ID = /^[@A-Za-z0-9._:/-]{1,128}$/u;
@@ -113,7 +114,7 @@ export function createCloudflareAiInterpreter({
 
   return Object.freeze({
     modelId: primaryModelId || "unconfigured",
-    async interpret({ prompt, modelRole, maxOutputTokens = 400, reservation } = {}) {
+    async interpret({ prompt, modelRole, maxOutputTokens = MIN_INTERPRETATION_OUTPUT_TOKENS, reservation } = {}) {
       const slot = ROLE_TO_SLOT[modelRole];
       const modelId = slot === "fallback" ? fallbackModelId : primaryModelId;
       if (!primaryModelId || !fallbackModelId || !modelId ||

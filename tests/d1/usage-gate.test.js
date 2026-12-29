@@ -79,7 +79,7 @@ async function seedCostConfig({limits=true,bounds=true,effectiveFrom="2026-12-26
     for(const role of roles) await db.prepare(`INSERT OR IGNORE INTO operation_cost_bounds
       (op_type,model_role,max_input_tokens,max_output_tokens,input_price_micro_zar_per_mtok,
        output_price_micro_zar_per_mtok,worst_case_cost_micro_zar,currency,effective_from)
-      VALUES('interpretation_text',?,21008,400,1,1,1,'ZAR',?)`)
+      VALUES('interpretation_text',?,21008,2000,1,1,1,'ZAR',?)`)
       .bind(role,effectiveFrom).run();
   }
   if(limits) await db.batch([
@@ -458,7 +458,7 @@ test("platform day and month ceilings deny combined worst-case reservations",asy
   for(const role of ["primary","primary_retry","fallback"]) await db.prepare(`INSERT OR IGNORE INTO operation_cost_bounds
     (op_type,model_role,max_input_tokens,max_output_tokens,input_price_micro_zar_per_mtok,
      output_price_micro_zar_per_mtok,worst_case_cost_micro_zar,currency,effective_from)
-    VALUES('interpretation_text',?,21008,400,1,1,1,'ZAR',?)`).bind(role,now()).run();
+    VALUES('interpretation_text',?,21008,2000,1,1,1,'ZAR',?)`).bind(role,now()).run();
   clockValue="2026-12-26T21:00:03.000Z";
   await db.batch([
     db.prepare("INSERT INTO platform_limits(kind,limit_cost_micro_zar,currency,effective_from) VALUES('day',1,'ZAR',?)").bind(now()),
@@ -614,8 +614,8 @@ test("a reservation crossing the SAST month boundary commits to its original per
 });
 
 
-test("reviewed live cost SQL applies on migrated D1, audits hashes, commits and pauses at its ceiling",async()=>{
-  clockValue="2026-12-28T21:00:00.000Z";
+test("reviewed live cost SQL and 2,000-token output budget apply on migrated D1 with audited reservations",async()=>{
+  clockValue="2026-12-29T01:00:00.000Z";
   const sql=readFileSync(join(root,"sql/live-reviewed/20261227-cost-and-limits.sql"),"utf8")
     .replace(/^--.*$/gm,"");
   const statements=sql.split(";").map(item=>item.trim()).filter(Boolean);
@@ -624,6 +624,14 @@ test("reviewed live cost SQL applies on migrated D1, audits hashes, commits and 
     assert.equal(quoteCount%2,0,`SQL statement ${index+1} has balanced single quotes`);
   }
   for(const statement of statements) {
+    await db.prepare(statement).run();
+  }
+  const outputBudgetSql=readFileSync(join(root,"sql/live-reviewed/20261229-gemma4-output-budget.sql"),"utf8")
+    .replace(/^--.*$/gm,"");
+  const outputBudgetStatements=outputBudgetSql.split(";").map(item=>item.trim()).filter(Boolean);
+  for(const [index,statement] of outputBudgetStatements.entries()) {
+    const quoteCount=(statement.match(/'/g)??[]).length;
+    assert.equal(quoteCount%2,0,"Output-budget SQL statement "+(index+1)+" has balanced single quotes");
     await db.prepare(statement).run();
   }
 
@@ -637,7 +645,13 @@ test("reviewed live cost SQL applies on migrated D1, audits hashes, commits and 
     {auditId:"live-platform-limit-day-20261227",table:"platform_limits",
       row:await db.prepare("SELECT kind,limit_cost_micro_zar,currency,effective_from FROM platform_limits WHERE kind='day' AND effective_from='2026-12-27T00:00:00.000Z'").first()},
     {auditId:"live-platform-limit-month-20261227",table:"platform_limits",
-      row:await db.prepare("SELECT kind,limit_cost_micro_zar,currency,effective_from FROM platform_limits WHERE kind='month' AND effective_from='2026-12-27T00:00:00.000Z'").first()}
+      row:await db.prepare("SELECT kind,limit_cost_micro_zar,currency,effective_from FROM platform_limits WHERE kind='month' AND effective_from='2026-12-27T00:00:00.000Z'").first()},
+    {auditId:"live-gemma4-output-bound-primary-20261229",table:"operation_cost_bounds",
+      row:await db.prepare("SELECT op_type,model_role,max_input_tokens,max_output_tokens,input_price_micro_zar_per_mtok,output_price_micro_zar_per_mtok,worst_case_cost_micro_zar,currency,effective_from FROM operation_cost_bounds WHERE op_type='interpretation_text' AND model_role='primary' AND effective_from='2026-12-29T00:00:00.000Z'").first()},
+    {auditId:"live-gemma4-output-bound-primary-retry-20261229",table:"operation_cost_bounds",
+      row:await db.prepare("SELECT op_type,model_role,max_input_tokens,max_output_tokens,input_price_micro_zar_per_mtok,output_price_micro_zar_per_mtok,worst_case_cost_micro_zar,currency,effective_from FROM operation_cost_bounds WHERE op_type='interpretation_text' AND model_role='primary_retry' AND effective_from='2026-12-29T00:00:00.000Z'").first()},
+    {auditId:"live-gemma4-output-bound-fallback-20261229",table:"operation_cost_bounds",
+      row:await db.prepare("SELECT op_type,model_role,max_input_tokens,max_output_tokens,input_price_micro_zar_per_mtok,output_price_micro_zar_per_mtok,worst_case_cost_micro_zar,currency,effective_from FROM operation_cost_bounds WHERE op_type='interpretation_text' AND model_role='fallback' AND effective_from='2026-12-29T00:00:00.000Z'").first()}
   ];
   for(const item of expected) {
     assert.ok(item.row,item.auditId+" row inserted");
@@ -649,10 +663,10 @@ test("reviewed live cost SQL applies on migrated D1, audits hashes, commits and 
   await seedJob("neuron-peg-owner","neuron-peg-job");
   const usage=gate(),reservation=await reserve("neuron-peg-owner","neuron-peg-job",usage);
   assert.equal(reservation.allowed,true);
-  assert.equal(reservation.estPrimaryMicroZar,128433);
-  assert.equal(reservation.estRetryMicroZar,128433);
-  assert.equal(reservation.estFallbackMicroZar,128433);
-  assert.equal(reservation.estCostMicroZar,385299);
+  assert.equal(reservation.estPrimaryMicroZar,49106);
+  assert.equal(reservation.estRetryMicroZar,49106);
+  assert.equal(reservation.estFallbackMicroZar,49106);
+  assert.equal(reservation.estCostMicroZar,147318);
   await claim("neuron-peg-job",reservation.reservationId);
   const job=await db.prepare("SELECT fencing_token FROM interpretation_jobs WHERE job_id='neuron-peg-job'").first();
   await db.prepare(`INSERT INTO interpretation_attempts
@@ -663,14 +677,14 @@ test("reviewed live cost SQL applies on migrated D1, audits hashes, commits and 
   await finish("neuron-peg-job");
   const committed=await db.batch(usage.prepareCommit(reservation,"interpretation_text"));
   assert.ok(committed.every(item=>Number(item.meta?.changes??item.changes??0)===1));
-  const costs=await db.prepare("SELECT reserved_cost_micro_zar,actual_cost_micro_zar FROM platform_cost_windows WHERE kind='day' AND window_start='2026-12-28T00:00:00.000Z'").first();
+  const costs=await db.prepare("SELECT reserved_cost_micro_zar,actual_cost_micro_zar FROM platform_cost_windows WHERE kind='day' AND window_start='2026-12-29T00:00:00.000Z'").first();
   assert.equal(costs.reserved_cost_micro_zar,0);
-  assert.equal(costs.actual_cost_micro_zar,128433);
+  assert.equal(costs.actual_cost_micro_zar,49106);
 
   // A newer, deliberately lower test ceiling proves that the gate denies
   // before creating a second reservation when committed + reserved exceeds it.
-  await db.prepare("INSERT INTO platform_limits(kind,limit_cost_micro_zar,currency,effective_from) VALUES('day',513731,'ZAR','2026-12-28T21:00:01.000Z')").run();
-  clockValue="2026-12-28T21:00:02.000Z";
+  await db.prepare("INSERT INTO platform_limits(kind,limit_cost_micro_zar,currency,effective_from) VALUES('day',196423,'ZAR','2026-12-29T01:00:01.000Z')").run();
+  clockValue="2026-12-29T01:00:02.000Z";
   await seedJob("neuron-peg-overflow-owner","neuron-peg-overflow-job");
   const denied=await reserve("neuron-peg-overflow-owner","neuron-peg-overflow-job",usage);
   assert.equal(denied.allowed,false);
