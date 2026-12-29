@@ -38,3 +38,20 @@ test("extra rows are reported", () => {
   assert.ok(rows.some(row => row.label === "limits_rows" && row.reason === "extra"));
   assert.ok(rows.some(row => row.label === "audit_rows" && row.reason === "extra"));
 });
+
+
+test("unrelated historical audit rows do not fail GLM verification", () => {
+  const historical = [{audit_id:"legacy-gemma-output-bound-20261229"},
+    {audit_id:"other-configuration-change-20261229"}];
+  const rows = verify({bounds,limits,audits:[...audits,...historical]});
+  assert.equal(rows.every(row => row.status === "PASS"), true);
+});
+test("unexpected GLM or platform-limit audit rows are still rejected", () => {
+  const rows = verify({bounds,limits,audits:[...audits,{audit_id:"live-glm47-output-bound-unexpected-20261229"}]});
+  assert.ok(rows.some(row => row.label === "audit_rows" && row.status === "FAIL" && row.reason === "extra"));
+});
+test("matching platform limits have no failure reason", () => {
+  const rows = verify({bounds,limits,audits});
+  assert.equal(rows.find(row => row.label === "limits_day").reason, null);
+  assert.equal(rows.find(row => row.label === "limits_month").reason, null);
+});
