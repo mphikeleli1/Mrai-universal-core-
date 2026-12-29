@@ -31,11 +31,14 @@ const held={allowed:true,status:"HELD",reservationId:"held-1"};
 
 test("GLM request uses the old repository's messages shape and bounded max_tokens",async()=>{
   const h=make({primary:"@cf/zai-org/glm-4.7-flash",fallback:"@cf/zai-org/glm-4.7-flash",
-    aiRun:async()=>({response:JSON.stringify(valid),usage:{completion_tokens:1234}})});
+    aiRun:async()=>({response:JSON.stringify(valid),usage:{prompt_tokens:321,completion_tokens:1234,total_tokens:1555}})});
   assert.equal(h.interpreter.modelId,"@cf/zai-org/glm-4.7-flash");
   const result=await h.interpreter.interpret({prompt:"interpret this",modelRole:"primary",maxOutputTokens:MIN_INTERPRETATION_OUTPUT_TOKENS,reservation:held});
   assert.equal(result.raw,JSON.stringify(valid));
+  assert.equal(result.finishReason,"other");
+  assert.equal(result.promptTokens,321);
   assert.equal(result.completionTokens,1234);
+  assert.equal(result.totalTokens,1555);
   assert.equal(h.calls.length,1);
   assert.equal(h.calls[0].model,"@cf/zai-org/glm-4.7-flash");
   assert.deepEqual(h.calls[0].input,{messages:[{role:"user",content:"interpret this"}],max_tokens:2000});
