@@ -182,8 +182,11 @@ test("real UsageGate commits a plain or fenced interpretation from inbound event
       assert.equal(reservation.est_cost_micro_zar,121137,"all three Gemma role bounds are reserved");
       const allocation=await db.prepare("SELECT status FROM usage_reservation_allocations WHERE reservation_id=?").bind(reservation.reservation_id).first();
       assert.equal(allocation.status,"COMMITTED",label+" allocation is COMMITTED");
-      const ledger=await db.prepare("SELECT kind,cost_micro_zar FROM usage_ledger WHERE reservation_id=?").bind(reservation.reservation_id).all();
-      assert.deepEqual(ledger.results,[{kind:"COMMIT",cost_micro_zar:40379}],label+" has one actual-cost COMMIT ledger row");
+      const ledger=await db.prepare("SELECT kind,cost_micro_zar FROM usage_ledger WHERE reservation_id=? ORDER BY rowid").bind(reservation.reservation_id).all();
+      assert.deepEqual(ledger.results,[
+        {kind:"RESERVE",cost_micro_zar:121137},
+        {kind:"COMMIT",cost_micro_zar:40379}
+      ],label+" records the reserve followed by the actual-cost commit");
       expectedActualCost+=40379;
       const windows=await costWindows();
       for(const kind of ["day","month"]) {
@@ -217,8 +220,11 @@ test("real UsageGate releases every reservation after three invalid interpreter 
     assert.ok(reservations.results.every(row=>row.status==="RELEASED"));
     const allocation=await db.prepare("SELECT status FROM usage_reservation_allocations WHERE reservation_id=?").bind(reservations.results[0].reservation_id).first();
     assert.equal(allocation.status,"RELEASED");
-    const ledger=await db.prepare("SELECT kind FROM usage_ledger WHERE reservation_id=?").bind(reservations.results[0].reservation_id).all();
-    assert.deepEqual(ledger.results,[{kind:"RELEASE"}]);
+    const ledger=await db.prepare("SELECT kind,cost_micro_zar FROM usage_ledger WHERE reservation_id=? ORDER BY rowid").bind(reservations.results[0].reservation_id).all();
+    assert.deepEqual(ledger.results,[
+      {kind:"RESERVE",cost_micro_zar:121137},
+      {kind:"RELEASE",cost_micro_zar:121137}
+    ]);
     expectedActualCost+=121137;
     const windows=await costWindows();
     for(const kind of ["day","month"]) {
