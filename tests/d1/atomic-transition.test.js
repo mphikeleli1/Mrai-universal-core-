@@ -792,3 +792,157 @@ test("model-authored clarifications containing links, contact details, digit run
   }
 });
 
+
+
+test("D1 migration 0007 preserves genuine handler-created rows and all relational protections",async()=>{
+  const before=(await db.prepare("SELECT interpretation_id,owner_user_id,task_id,reply_kind,handled_at FROM interpretation_handling ORDER BY interpretation_id").all()).results;
+  assert.ok(before.length>=3,"prior genuine intake handler tests must have created handling rows");
+  assert.ok(before.some(row=>row.task_id!==null),"preservation fixture must include a handling row linked to a real task");
+
+  await db.prepare("DROP TRIGGER interpretation_handling_no_update").run();
+  await db.prepare("DROP TRIGGER interpretation_handling_no_delete").run();
+  await db.prepare("DROP INDEX idx_interpretation_handling_owner_time").run();
+  await db.prepare("ALTER TABLE interpretation_handling RENAME TO interpretation_handling_pre_migration").run();
+  await db.prepare(`CREATE TABLE interpretation_handling (
+    interpretation_id TEXT PRIMARY KEY REFERENCES interpretations(interpretation_id),
+    owner_user_id TEXT NOT NULL REFERENCES identities(user_id),
+    task_id TEXT REFERENCES core_tasks(task_id) DEFERRABLE INITIALLY DEFERRED,
+    reply_kind TEXT NOT NULL CHECK(reply_kind IN (
+      'recorded','waiting','clarification','model_clarification',
+      'informational','unsupported','unsupported_capability','refuse'
+    )),
+    handled_at TEXT NOT NULL
+  )`).run();
+  await db.prepare(`INSERT INTO interpretation_handling
+    (interpretation_id,owner_user_id,task_id,reply_kind,handled_at)
+    SELECT interpretation_id,owner_user_id,task_id,reply_kind,handled_at
+    FROM interpretation_handling_pre_migration`).run();
+  await db.prepare("DROP TABLE interpretation_handling_pre_migration").run();
+  await db.prepare("CREATE INDEX idx_interpretation_handling_owner_time ON interpretation_handling(owner_user_id,handled_at)").run();
+  await db.prepare("CREATE TRIGGER interpretation_handling_no_update BEFORE UPDATE ON interpretation_handling BEGIN SELECT RAISE(ABORT,'interpretation handling is immutable'); END").run();
+  await db.prepare("CREATE TRIGGER interpretation_handling_no_delete BEFORE DELETE ON interpretation_handling BEGIN SELECT RAISE(ABORT,'interpretation handling is immutable'); END").run();
+
+  // D1 keeps foreign-key enforcement enabled. Execute the migration statements
+  // individually because D1 exec rejects the PRAGMA when bundled with DDL.
+  await db.prepare("ALTER TABLE interpretation_handling RENAME TO interpretation_handling_v1").run();
+  await db.prepare("DROP INDEX idx_interpretation_handling_owner_time").run();
+  await db.prepare("DROP TRIGGER interpretation_handling_no_update").run();
+  await db.prepare("DROP TRIGGER interpretation_handling_no_delete").run();
+  await db.prepare(`CREATE TABLE interpretation_handling (
+    interpretation_id TEXT PRIMARY KEY REFERENCES interpretations(interpretation_id),
+    owner_user_id TEXT NOT NULL REFERENCES identities(user_id),
+    task_id TEXT REFERENCES core_tasks(task_id) DEFERRABLE INITIALLY DEFERRED,
+    reply_kind TEXT NOT NULL CHECK(reply_kind IN (
+      'recorded','waiting','clarification','model_clarification',
+      'informational','unsupported','unsupported_capability','refuse',
+      'coming_soon','unconfigured'
+    )),
+    handled_at TEXT NOT NULL
+  )`).run();
+  await db.prepare(`INSERT INTO interpretation_handling
+    (interpretation_id,owner_user_id,task_id,reply_kind,handled_at)
+    SELECT interpretation_id,owner_user_id,task_id,reply_kind,handled_at
+    FROM interpretation_handling_v1`).run();
+  await db.prepare("DROP TABLE interpretation_handling_v1").run();
+  await db.prepare("CREATE INDEX idx_interpretation_handling_owner_time ON interpretation_handling(owner_user_id, handled_at)").run();
+  await db.prepare("CREATE TRIGGER interpretation_handling_no_update BEFORE UPDATE ON interpretation_handling BEGIN SELECT RAISE(ABORT,'interpretation handling is immutable'); END").run();
+  await db.prepare("CREATE TRIGGER interpretation_handling_no_delete BEFORE DELETE ON interpretation_handling BEGIN SELECT RAISE(ABORT,'interpretation handling is immutable'); END").run();
+
+  const after=(await db.prepare("SELECT interpretation_id,owner_user_id,task_id,reply_kind,handled_at FROM interpretation_handling ORDER BY interpretation_id").all()).results;
+  assert.deepEqual(after,before,"the migration must preserve every handler-created audit row exactly");
+  assert.deepEqual((await db.prepare("PRAGMA foreign_key_check").all()).results,[]);
+  assert.ok((await db.prepare("SELECT 1 FROM sqlite_master WHERE type='index' AND name='idx_interpretation_handling_owner_time'").first()));
+  assert.ok((await db.prepare("SELECT 1 FROM sqlite_master WHERE type='trigger' AND name='interpretation_handling_no_update'").first()));
+  assert.ok((await db.prepare("SELECT 1 FROM sqlite_master WHERE type='trigger' AND name='interpretation_handling_no_delete'").first()));
+  await assert.rejects(db.prepare("UPDATE interpretation_handling SET reply_kind='refuse' WHERE interpretation_id=?").bind(before[0].interpretation_id).run(),/immutable/);
+  await assert.rejects(db.prepare("DELETE FROM interpretation_handling WHERE interpretation_id=?").bind(before[0].interpretation_id).run(),/immutable/);
+
+  const fkFixture=await seedIntakeInterpretation({owner:"migration-0007-fk-owner",suffix:"migration-0007-fk",result:{
+    v:1,kind:"informational",language:"en",summary:"Migration foreign key test.",
+    capability_id:null,clarification:null,confidence:"high",flags:[]
+  }});
+  await assert.rejects(db.prepare("INSERT INTO interpretation_handling(interpretation_id,owner_user_id,task_id,reply_kind,handled_at) VALUES(?,?,NULL,'unknown_kind',?)")
+    .bind(fkFixture.interpretationId,"migration-0007-fk-owner",now).run(),/CHECK constraint failed/);
+  await assert.rejects(db.prepare("INSERT INTO interpretation_handling(interpretation_id,owner_user_id,task_id,reply_kind,handled_at) VALUES(?,?,NULL,'informational',?)")
+    .bind(fkFixture.interpretationId,"missing-migration-owner",now).run(),/FOREIGN KEY constraint failed/);
+  assert.deepEqual((await db.prepare("PRAGMA foreign_key_check").all()).results,[]);
+});
+
+test("real D1 intake persists all ten reply kinds and creates no tasks for coming_soon or unconfigured",async()=>{
+  const available=fixturePack("fixture.available","available service");
+  const comingSoonPack={...fixturePack("fixture.coming","coming soon service"),status:"coming_soon"};
+  const unconfigured={...fixturePack("fixture.unconfigured","unconfigured service"),status:"unconfigured"};
+  const mismatch=fixturePack("fixture.other","other service");
+  const packs=new Map([[available.capability_id,available],[comingSoonPack.capability_id,comingSoonPack],
+    [unconfigured.capability_id,unconfigured],[mismatch.capability_id,mismatch]]);
+  const registry={
+    get(id){return id==="fixture.mismatch"?mismatch:(packs.get(id)||null);},
+    list(){return [...packs.values()];}
+  };
+  async function handle(owner,suffix,result){
+    const {expectedReply,...interpretation}=result;
+    const fixture=await seedIntakeInterpretation({owner,suffix,result:{
+      v:1,language:"en",summary:"A valid test interpretation.",confidence:"high",flags:[],
+      capability_id:null,clarification:null,...interpretation
+    }});
+    const handler=createD1IntakeHandler({
+      db,taskRepository:repository,payloadSealer:fixture.sealer,activeSealKeyId:"seal-1",
+      clock:{now:()=>now},idGenerator:{next:(()=>{let n=0;return()=>suffix+"-id-"+(++n);})()},
+      capabilityRegistry:registry,enabled:"on"
+    });
+    const resultFromHandler=await handler.handleOne(fixture.interpretationId);
+    const handling=await db.prepare("SELECT task_id,reply_kind FROM interpretation_handling WHERE interpretation_id=?")
+      .bind(fixture.interpretationId).first();
+    const outbound=await db.prepare("SELECT COUNT(*) AS n FROM outbound_messages WHERE owner_user_id=? AND idempotency_key=?")
+      .bind(owner,"intake:"+fixture.interpretationId+":reply").first();
+    assert.equal(outbound.n,1,suffix+" must create exactly one outbound row");
+    assert.equal(handling.reply_kind,expectedReply,suffix+" persisted reply kind");
+    assert.equal(resultFromHandler.replyKind,expectedReply,suffix+" returned reply kind");
+    return {fixture,handling};
+  }
+
+  const recorded=await handle("reply-kind-recorded","reply-kind-recorded",{
+    kind:"propose",capability_id:"fixture.available",expectedReply:"recorded"
+  });
+  const clarification=await handle("reply-kind-clarification","reply-kind-clarification",{
+    kind:"clarify",capability_id:"fixture.available",clarification:"Which suburb?",expectedReply:"clarification"
+  });
+  const waiting=await handle("reply-kind-clarification","reply-kind-waiting",{
+    kind:"clarify",capability_id:"fixture.available",clarification:"What delivery address?",expectedReply:"waiting"
+  });
+  assert.equal(waiting.handling.task_id,clarification.handling.task_id,"waiting must reference the existing clarification task");
+
+  const modelClarification=await handle("reply-kind-model-clarification","reply-kind-model-clarification",{
+    kind:"clarify",capability_id:null,clarification:"Could you explain?",expectedReply:"model_clarification"
+  });
+  const informational=await handle("reply-kind-informational","reply-kind-informational",{
+    kind:"informational",expectedReply:"informational"
+  });
+  const unsupported=await handle("reply-kind-unsupported","reply-kind-unsupported",{
+    kind:"unsupported",expectedReply:"unsupported"
+  });
+  const unsupportedCapability=await handle("reply-kind-unsupported-capability","reply-kind-unsupported-capability",{
+    kind:"propose",capability_id:"fixture.mismatch",expectedReply:"unsupported_capability"
+  });
+  const refuse=await handle("reply-kind-refuse","reply-kind-refuse",{
+    kind:"refuse",expectedReply:"refuse"
+  });
+  const comingSoon=await handle("reply-kind-coming-soon","reply-kind-coming-soon",{
+    kind:"propose",capability_id:"fixture.coming",expectedReply:"coming_soon"
+  });
+  const unconfiguredResult=await handle("reply-kind-unconfigured","reply-kind-unconfigured",{
+    kind:"propose",capability_id:"fixture.unconfigured",expectedReply:"unconfigured"
+  });
+
+  assert.equal((await db.prepare("SELECT lifecycle_status FROM core_tasks WHERE owner_user_id=?").bind("reply-kind-recorded").first()).lifecycle_status,"RECEIVED");
+  assert.equal((await db.prepare("SELECT lifecycle_status FROM core_tasks WHERE owner_user_id=?").bind("reply-kind-clarification").first()).lifecycle_status,"CLARIFYING");
+  for(const owner of ["reply-kind-model-clarification","reply-kind-informational","reply-kind-unsupported",
+    "reply-kind-unsupported-capability","reply-kind-refuse","reply-kind-coming-soon","reply-kind-unconfigured"]){
+    assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM core_tasks WHERE owner_user_id=?").bind(owner).first()).n,0,
+      owner+" must not create a task");
+  }
+  for(const row of [recorded,clarification,waiting,modelClarification,informational,unsupported,
+    unsupportedCapability,refuse,comingSoon,unconfiguredResult]) assert.ok(row.handling.reply_kind);
+});
+
+

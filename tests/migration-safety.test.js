@@ -6,7 +6,7 @@ import { createHash } from "node:crypto";
 test("new Core keeps the immutable foundation and includes usage metering plus runner diagnostics migrations", async () => {
   const directory = new URL("../migrations/", import.meta.url);
   const names = (await readdir(directory)).filter(name => name.endsWith(".sql")).sort();
-  assert.deepEqual(names, ["0001_core_foundation.sql", "0002_channel_ingress.sql", "0003_interpretation.sql", "0004_intake.sql", "0005_usage_metering.sql", "0006_interpretation_runner_diagnostics.sql"]);
+  assert.deepEqual(names, ["0001_core_foundation.sql", "0002_channel_ingress.sql", "0003_interpretation.sql", "0004_intake.sql", "0005_usage_metering.sql", "0006_interpretation_runner_diagnostics.sql", "0007_interpretation_handling_reply_kinds.sql"]);
   const expected = {
     "0001_core_foundation.sql": "ac4af964b0a505e4f79aaeff8657918ad2bc7f2c",
     "0002_channel_ingress.sql": "dbaff559a950e908768249fe1cc74b26aa231b93",
@@ -24,6 +24,7 @@ test("new Core keeps the immutable foundation and includes usage metering plus r
   const intakeSql = await readFile(new URL("0004_intake.sql", directory), "utf8");
   const diagnosticsSql = await readFile(new URL("0006_interpretation_runner_diagnostics.sql", directory), "utf8");
   const interpretationSql = await readFile(new URL(names[2], directory), "utf8");
+  const replyKindsSql = await readFile(new URL("0007_interpretation_handling_reply_kinds.sql", directory), "utf8");
   assert.match(interpretationSql,/CREATE TABLE interpretation_jobs/);
   assert.match(interpretationSql,/generation INTEGER NOT NULL DEFAULT 0/);
   assert.match(interpretationSql,/current_reservation_id TEXT/);
@@ -37,6 +38,14 @@ test("new Core keeps the immutable foundation and includes usage metering plus r
   assert.match(intakeSql,/ON core_tasks\(owner_user_id\) WHERE lifecycle_status=\x27CLARIFYING\x27/);
   assert.match(diagnosticsSql,/CREATE TABLE interpretation_runner_daily/);
   assert.doesNotMatch(diagnosticsSql,/\b(user_id|owner_user_id|phone_number|message_body|job_id)\b/i);
+  assert.match(replyKindsSql,/ALTER TABLE interpretation_handling RENAME TO interpretation_handling_v1/);
+  assert.match(replyKindsSql,/INSERT INTO interpretation_handling[\s\S]*FROM interpretation_handling_v1/);
+  assert.match(replyKindsSql,/DROP TABLE interpretation_handling_v1/);
+  assert.match(replyKindsSql,/coming_soon/);
+  assert.match(replyKindsSql,/unconfigured/);
+  assert.match(replyKindsSql,/CREATE INDEX idx_interpretation_handling_owner_time/);
+  assert.match(replyKindsSql,/CREATE TRIGGER interpretation_handling_no_update/);
+  assert.match(replyKindsSql,/CREATE TRIGGER interpretation_handling_no_delete/);
 });
 
 test("local Wrangler configuration cannot target a remote or disable enforcement", async () => {
@@ -49,4 +58,16 @@ test("local Wrangler configuration cannot target a remote or disable enforcement
   assert.equal(config.d1_databases[0].migrations_dir,"migrations");
   assert.equal(config.env,undefined);
   assert.doesNotMatch(await readFile(new URL("../wrangler.jsonc",import.meta.url),"utf8"),/USAGE_ENFORCEMENT\s*[:=]\s*["']off["']/);
+});
+
+
+test("every reply emitted by decideIntakeReply is accepted by the interpretation_handling schema",async()=>{
+  const policy=await readFile(new URL("../src/core/intake/reply-policy.js",import.meta.url),"utf8");
+  const migration=await readFile(new URL("../migrations/0007_interpretation_handling_reply_kinds.sql",import.meta.url),"utf8");
+  const emitted=[...policy.matchAll(/reply:"([a-z_]+)"/g)].map(match=>match[1]);
+  const check=migration.match(/reply_kind TEXT NOT NULL CHECK\(reply_kind IN \(([\s\S]*?)\)\)/);
+  assert.ok(check,"reply_kind CHECK constraint must be present");
+  const accepted=[...check[1].matchAll(/'([a-z_]+)'/g)].map(match=>match[1]);
+  assert.ok(emitted.length>0,"reply policy must expose its reply decisions");
+  assert.deepEqual([...new Set(emitted)].sort(),[...new Set(accepted)].sort());
 });
