@@ -107,7 +107,12 @@ export function formatAiReliabilityReport(firstAttemptRows, attemptRows) {
       !Array.isArray(attemptRows) || attemptRows.length > 80) {
     const error = new Error("Invalid AI reliability report shape"); error.code = "D1_ROW_INVALID"; throw error;
   }
-  const jobs = firstAttemptRows.map(validateAiJobRow);\n  const jobIds = new Set();\n  for (const job of jobs) {\n    if (jobIds.has(job.jobId)) { const error = new Error("Duplicate AI first-attempt job row"); error.code = "D1_ROW_INVALID"; throw error; }\n    jobIds.add(job.jobId);\n  }
+  const jobs = firstAttemptRows.map(validateAiJobRow);
+  const jobIds = new Set();
+  for (const job of jobs) {
+    if (jobIds.has(job.jobId)) { const error = new Error("Duplicate AI first-attempt job row"); error.code = "D1_ROW_INVALID"; throw error; }
+    jobIds.add(job.jobId);
+  }
   const outcomes = new Map();
   for (const job of jobs) outcomes.set(job.outcome, (outcomes.get(job.outcome) || 0) + 1);
   const lines = ["FIRST_ATTEMPT_VALID valid=" + (outcomes.get("valid") || 0) + " jobs=" + jobs.length];
