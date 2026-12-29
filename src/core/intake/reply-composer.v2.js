@@ -57,7 +57,7 @@ function overview(entries) {
       lines.push("• " + entry.label + " — " + (STATUS_LABELS[entry.status] || "status unavailable"));
     }
   }
-  return fit(REPLY_TEMPLATES_V2.informational_intro + "\n" + lines.join("\n"));
+  return fit("Hi! I'm mrAI.\n" + lines.join("\n") + "\n…and other government services.");
 }
 export function composeIntakeReply({interpretation,catalogue=[],decision=null}={}) {
   if (!interpretation || !["propose","clarify","informational","unsupported","refuse"].includes(interpretation.kind)) {
