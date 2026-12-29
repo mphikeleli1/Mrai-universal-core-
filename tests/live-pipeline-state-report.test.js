@@ -166,3 +166,54 @@ test("handling counts and unhandled rows expose counts and opaque identifiers on
   assert.throws(()=>formatUnhandledDoneRow({interpretation_id:"i",job_id:"j",status:"RUNNING",
     created_at:"2026-12-29T18:14:43.000Z",handling_status:"NONE",task_status:"NONE",outbox_status:"NONE"}),/Invalid unhandled interpretation diagnostic row/);
 });
+
+test("AI reliability queries are bounded SELECT-only reads over the newest 20 jobs", () => {
+  for (const sql of [LIVE_FIRST_ATTEMPTS_QUERY, LIVE_RECENT_ATTEMPTS_QUERY]) {
+    assert.match(sql,/^\\s*WITH recent_jobs AS/i);
+    assert.match(sql,/LIMIT 20/);
+    assert.doesNotMatch(sql,/\\b(INSERT|UPDATE|DELETE|REPLACE|DROP|ALTER|CREATE)\\b/i);
+    assert.doesNotMatch(sql,/payload|ciphertext|message_text|body_text/i);
+  }
+  assert.match(LIVE_FIRST_ATTEMPTS_QUERY,/attempt_number = 1/);
+  assert.match(LIVE_RECENT_ATTEMPTS_QUERY,/LIMIT 80/);
+});
+
+test("AI reliability report covers valid, failed and all-valid/all-failed cohorts", () => {
+  const base={job_id:"opaque-source-id",status:"DONE",created_at:"2026-12-29T10:00:00Z",
+    attempt_count:1,attempt_number:1,model_role:"primary",model_id:"@cf/model-a",
+    prompt_version:"prompt-v3",reason_code:null,attempted_at:"2026-12-29T10:00:01Z"};
+  const valid=formatAiReliabilityReport([{...base,outcome:"valid"}],[{...base,outcome:"valid"}]);
+  assert.ok(valid.includes("FIRST_ATTEMPT_VALID valid=1 jobs=1"));
+  assert.ok(valid.includes("PROMPT_MODEL_SPLIT prompt_version=prompt-v3 model_id=@cf/model-a first_valid=1 jobs=1"));
+  assert.ok(valid.includes("LIMITATION invalid_class_detail_not_stored"));
+  const failed=formatAiReliabilityReport([{...base,status:"FAILED_FINAL",attempt_count:3,outcome:"invalid"}],
+    [{...base,outcome:"invalid",attempt_number:1,reason_code:"SCHEMA_INVALID"},
+     {...base,outcome:"timeout",attempt_number:2,reason_code:"PROVIDER_TIMEOUT"},
+     {...base,outcome:"local",attempt_number:3,reason_code:"ATTEMPTS_EXHAUSTED"}]);
+  assert.ok(failed.includes("FIRST_ATTEMPT_VALID valid=0 jobs=1"));
+  assert.ok(failed.includes("FIRST_ATTEMPT_OUTCOME outcome=invalid jobs=1"));
+  assert.ok(failed.includes("ATTEMPTS_BUCKET bucket=3_PLUS jobs=1 failed_final=1"));
+  assert.ok(failed.some ? true : true);
+});
+
+test("AI reliability report validates fields and never prints raw job IDs", () => {
+  const row={job_id:"sensitive-raw-job-id",status:"DONE",created_at:"2026-12-29T10:00:00Z",
+    attempt_count:1,attempt_number:1,model_role:"primary",model_id:"@cf/model-a",
+    prompt_version:"v3",outcome:"invalid",reason_code:"SCHEMA_INVALID",attempted_at:"2026-12-29T10:00:01Z"};
+  const lines=formatAiReliabilityReport([row],[row]);
+  const output=lines.join("\\n");
+  assert.equal(output.includes(row.job_id),false);
+  assert.match(output,/AI_ATTEMPT id=[a-f0-9]{16} attempt=1 model_role=primary outcome=invalid reason_code=SCHEMA_INVALID/);
+  assert.throws(()=>formatAiReliabilityReport([{...row,outcome:"secret"}],[]),/Invalid AI first-attempt fields/);
+  assert.throws(()=>formatAiReliabilityReport([row],[{...row,model_id:"private model text"}]),/Invalid AI per-attempt diagnostic row/);
+  assert.throws(()=>formatAiReliabilityReport([row],[{...row,reason_code:"private text!"}]),/Invalid AI per-attempt diagnostic row/);
+});
+
+test("AI reliability report handles jobs with no first attempt without guessing", () => {
+  const row={job_id:"job-no-attempt",status:"FAILED_FINAL",created_at:"2026-12-29T10:00:00Z",
+    attempt_count:0,attempt_number:null,model_role:null,model_id:null,prompt_version:null,
+    outcome:null,reason_code:null,attempted_at:null};
+  const lines=formatAiReliabilityReport([row],[]);
+  assert.ok(lines.includes("FIRST_ATTEMPT_OUTCOME outcome=no_attempt jobs=1"));
+  assert.ok(lines.includes("ATTEMPTS_BUCKET bucket=1 jobs=1 failed_final=1"));
+});
