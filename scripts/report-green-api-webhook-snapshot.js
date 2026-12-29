@@ -124,7 +124,7 @@ async function main() {
     const stage = ["whatsapp_settings", "cloudflare_worker_secrets"].includes(error?.stage)
       ? error.stage : "configuration";
     const status = Number.isInteger(error?.httpStatus) ? " status=" + error.httpStatus : "";
-    process.stdout.write("FAIL stage=" + stage + status + "\\n");
+    process.stdout.write("FAIL stage=" + stage + status + "\n");
     process.exitCode = 1;
   }
 }
