@@ -52,7 +52,7 @@ function parseRaw(raw, registry) {
   if (checked.valid) return checked;
   const keys = parsed && typeof parsed === "object" && !Array.isArray(parsed) ? Object.keys(parsed).sort() : [];
   const expected = [...OUTPUT_KEYS].sort();
-  let failureClass = extracted.fenced ? "fenced" : "other";
+  let failureClass = "other";
   if (keys.length !== expected.length || keys.some((key,index)=>key !== expected[index])) failureClass="key_mismatch";
   else if (parsed && ((typeof parsed.summary==="string" && Array.from(parsed.summary).length>OUTPUT_LIMITS.summary) ||
     (typeof parsed.language==="string" && Array.from(parsed.language).length>OUTPUT_LIMITS.language) ||
@@ -61,7 +61,7 @@ function parseRaw(raw, registry) {
     (parsed && !OUTPUT_KINDS.includes(parsed.kind)) || (parsed && !OUTPUT_CONFIDENCE.includes(parsed.confidence))) failureClass="enum_invalid";
   return { valid:false, reason:reasonForValidation(checked.reason), diagnosticReason:checked.reason,
     failureClass, failureSubClass:failureClass === "fenced" ? classifyFencedOutput(raw)
-      : failureClass === "other" ? classifyOutputEnvelope(raw) : null };
+      : failureClass === "other" ? (extracted.fenced ? "other_unknown" : classifyOutputEnvelope(raw)) : null };
 }
 function safeFinishReason(value) {
   return value === "stop" ? "stop" : value === "length" ? "length" : "other";
