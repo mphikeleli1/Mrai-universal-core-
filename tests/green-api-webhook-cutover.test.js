@@ -12,8 +12,8 @@ const env = {
 const token = "T".repeat(48);
 const webhookUrl = "https://mrai-live-test.account-subdomain.workers.dev/webhook/whatsapp";
 const previousSettings = () => ({
-  webhookUrl: "https://old-worker.example.com/webhook/whatsapp",
-  webhookUrlToken: "previous-valid-token",
+  webhookUrl: "",
+  webhookUrlToken: "",
   incomingWebhook: "yes", outgoingWebhook: "no"
 });
 const desiredSettings = () => ({
@@ -135,9 +135,27 @@ test("preflight refuses an already-configured target instead of rotating its liv
   await assert.rejects(runGreenApiWebhookCutover({
     env, fetchImpl, installSecret: () => { installed = true; },
     createToken: () => token, maskSecret: () => {}
-  }), error => error.message === "target_webhook_already_configured_do_not_rotate");
+  }), error => error.message === "existing_webhook_configured_manual_review_required");
   assert.equal(installed, false);
   assert.equal(calls.filter(call => call.options.method === "POST").length, 0);
+});
+
+
+test("preflight refuses any existing webhook target before rotating the Worker token", async () => {
+  let installed = false;
+  const fetchImpl = async url => {
+    if (String(url).includes("/workers/subdomain")) return json({ success: true, result: { subdomain: "account-subdomain" } });
+    if (String(url).endsWith("/health")) return new Response("ok", { status: 200 });
+    return json({
+      webhookUrl: "https://old-worker.example.com/webhook",
+      webhookUrlToken: "previous-token-value", incomingWebhook: "yes", outgoingWebhook: "yes"
+    });
+  };
+  await assert.rejects(runGreenApiWebhookCutover({
+    env, fetchImpl, installSecret: () => { installed = true; },
+    createToken: () => token, maskSecret: () => {}
+  }), error => error.message === "existing_webhook_configured_manual_review_required");
+  assert.equal(installed, false);
 });
 
 test("preflight refuses a masked prior token before changing anything", async () => {
@@ -202,7 +220,7 @@ test("cutover fails closed with settings_not_applied after 34 reads and restores
   assert.equal(calls.filter(call => call.url.includes("/getSettings/")).length, 36);
   const setCalls = calls.filter(call => call.url.includes("/setSettings/"));
   assert.equal(setCalls.length, 2);
-  assert.equal(JSON.parse(setCalls[1].options.body).webhookUrl, previousSettings().webhookUrl);
+  assert.equal(JSON.parse(setCalls[1].options.body).webhookUrl, "");
 });
 
 test("setSettings rejected save triggers restoration of prior settings", async () => {
