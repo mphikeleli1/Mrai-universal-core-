@@ -142,6 +142,8 @@ export function formatAiReliabilityReport(firstAttemptRows, attemptRows) {
     lines.push("PROMPT_MODEL_SPLIT prompt_version=" + split.promptVersion + " model_id=" + split.modelId +
       " first_valid=" + split.valid + " jobs=" + split.jobs);
   }
+  const expectedByJob = new Map(jobs.map(job => [job.jobId, job.attemptCount]));
+  const actualByJob = new Map();
   const seen = new Set();
   for (const row of attemptRows) {
     if (!row || typeof row.job_id !== "string" || !row.job_id ||
@@ -158,9 +160,18 @@ export function formatAiReliabilityReport(firstAttemptRows, attemptRows) {
     const key=opaqueId+":"+Number(row.attempt_number);
     if (seen.has(key)) { const error = new Error("Duplicate AI attempt diagnostic row"); error.code = "D1_ROW_INVALID"; throw error; }
     seen.add(key);
+    if (!expectedByJob.has(row.job_id)) {
+      const error = new Error("AI attempt cohort mismatch"); error.code = "D1_ROW_INVALID"; throw error;
+    }
+    actualByJob.set(row.job_id, (actualByJob.get(row.job_id) || 0) + 1);
     lines.push("AI_ATTEMPT id=" + opaqueId + " attempt=" + Number(row.attempt_number) +
       " model_role=" + row.model_role + " outcome=" + row.outcome +
       " reason_code=" + (row.reason_code || "none") + " attempted_at=" + new Date(row.attempted_at).toISOString());
+  }
+  const expectedTotal = jobs.reduce((sum, job) => sum + job.attemptCount, 0);
+  if (expectedTotal !== attemptRows.length ||
+      jobs.some(job => (actualByJob.get(job.jobId) || 0) !== job.attemptCount)) {
+    const error = new Error("AI attempt rows do not match the selected job cohort"); error.code = "D1_ROW_INVALID"; throw error;
   }
   lines.push("LIMITATION invalid_class_detail_not_stored");
   return lines;
