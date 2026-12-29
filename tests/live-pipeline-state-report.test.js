@@ -8,7 +8,16 @@ import {
   safeD1FailureCategory,
   safeD1ProviderCode,
   LIVE_PIPELINE_RECENT_JOBS_QUERY,
-  formatRecentJobRow
+  formatRecentJobRow,
+  LIVE_SCHEMA_OBJECTS_QUERY,
+  LIVE_MIGRATION_LEDGER_QUERY,
+  LIVE_HANDLING_COUNTS_QUERY,
+  LIVE_UNHANDLED_DONE_QUERY,
+  LIVE_UNHANDLED_DONE_COUNT_QUERY,
+  formatSchemaObjectRow,
+  formatMigrationLedgerRow,
+  formatHandlingCountRow,
+  formatUnhandledDoneRow
 } from "../scripts/report-live-pipeline-state.js";
 
 test("live flag report excludes PUBLIC_ENDPOINT because workers_dev reports it", () => {
@@ -117,4 +126,43 @@ test("recent-job report emits an opaque ID and status metadata only", () => {
   assert.equal(line.includes(privateJobId),false);
   assert.equal(line.includes(privatePayload),false);
   assert.throws(()=>formatRecentJobRow({job_id:"j",status:"UNKNOWN",attempt_count:0,created_at:"2026-12-29T10:00:00Z"}),/Invalid recent job diagnostic row/);
+});
+
+test("new live diagnostics are SELECT-only and limited to schema, ledger and status metadata", () => {
+  for (const sql of [LIVE_SCHEMA_OBJECTS_QUERY, LIVE_MIGRATION_LEDGER_QUERY,
+    LIVE_HANDLING_COUNTS_QUERY, LIVE_UNHANDLED_DONE_COUNT_QUERY, LIVE_UNHANDLED_DONE_QUERY]) {
+    assert.match(sql,/^\s*SELECT /i);
+    assert.doesNotMatch(sql,/\b(INSERT|UPDATE|DELETE|REPLACE|DROP|ALTER|CREATE)\b/i);
+    assert.doesNotMatch(sql,/payload|ciphertext|message_text|body_text/i);
+  }
+  assert.match(LIVE_SCHEMA_OBJECTS_QUERY,/sqlite_master/);
+  assert.match(LIVE_MIGRATION_LEDGER_QUERY,/d1_migrations/);
+  assert.match(LIVE_HANDLING_COUNTS_QUERY,/GROUP BY reply_kind/);
+  assert.match(LIVE_UNHANDLED_DONE_QUERY,/j.status = 'DONE'/);
+  assert.match(LIVE_UNHANDLED_DONE_COUNT_QUERY,/COUNT\(\*\)/);
+  assert.match(LIVE_UNHANDLED_DONE_QUERY,/LIMIT 10/);
+  assert.match(LIVE_UNHANDLED_DONE_QUERY,/task_id/);
+});
+
+test("schema and migration formatters allow only expected object names and safe ledger labels", () => {
+  assert.match(formatSchemaObjectRow({type:"table",name:"interpretation_handling",sql:"CREATE TABLE interpretation_handling (...)"}),/^SCHEMA_OBJECT type=table name=interpretation_handling sql=/);
+  assert.throws(()=>formatSchemaObjectRow({type:"table",name:"users",sql:"CREATE TABLE users(secret TEXT)"}),/Invalid schema diagnostic row/);
+  assert.equal(formatMigrationLedgerRow({name:"0007_interpretation_handling_reply_kinds.sql",applied_at:"2026-12-29 18:00:00"}),"MIGRATION name=0007_interpretation_handling_reply_kinds.sql applied_at=2026-12-29 18:00:00");
+  assert.throws(()=>formatMigrationLedgerRow({name:"private data",applied_at:"now"}),/Invalid migration ledger row/);
+});
+
+test("handling counts and unhandled rows expose counts and opaque identifiers only", () => {
+  assert.equal(formatHandlingCountRow({reply_kind:"coming_soon",count:4}),"HANDLING_COUNT reply_kind=coming_soon count=4");
+  assert.throws(()=>formatHandlingCountRow({reply_kind:"private value",count:1}),/Invalid handling count row/);
+  const privateInterpretation="raw-interpretation-id";
+  const privateJob="raw-job-id";
+  const privateMessage="PRIVATE WHATSAPP BODY";
+  const line=formatUnhandledDoneRow({interpretation_id:privateInterpretation,job_id:privateJob,status:"DONE",
+    created_at:"2026-12-29T18:14:43.000Z",handling_status:"coming_soon",task_status:"NONE",outbox_status:"NONE",message_text:privateMessage});
+  assert.match(line,/^UNHANDLED_DONE interpretation=[a-f0-9]{16} job_id=[a-f0-9]{16} job=DONE handling=coming_soon task=NONE outbox=NONE created_at=/);
+  assert.equal(line.includes(privateInterpretation),false);
+  assert.equal(line.includes(privateJob),false);
+  assert.equal(line.includes(privateMessage),false);
+  assert.throws(()=>formatUnhandledDoneRow({interpretation_id:"i",job_id:"j",status:"RUNNING",
+    created_at:"2026-12-29T18:14:43.000Z",handling_status:"NONE",task_status:"NONE",outbox_status:"NONE"}),/Invalid unhandled interpretation diagnostic row/);
 });

@@ -74,6 +74,104 @@ export function formatUsageDiagnosticRow(queryName, row) {
   return "COUNT " + row.metric + "." + row.status + "=" + Number(row.count);
 }
 
+export const LIVE_SCHEMA_OBJECTS_QUERY = `
+  SELECT type, name, sql
+  FROM sqlite_master
+  WHERE name IN (
+    'd1_migrations',
+    'interpretation_runner_daily',
+    'idx_interpretation_runner_daily_day',
+    'interpretation_handling',
+    'idx_interpretation_handling_owner_time',
+    'interpretation_handling_no_update',
+    'interpretation_handling_no_delete'
+  )
+  ORDER BY type, name
+`;
+
+export const LIVE_MIGRATION_LEDGER_QUERY = `
+  SELECT name, applied_at
+  FROM d1_migrations
+  ORDER BY id
+`;
+
+export const LIVE_HANDLING_COUNTS_QUERY = `
+  SELECT reply_kind, COUNT(*) AS count
+  FROM interpretation_handling
+  GROUP BY reply_kind
+  ORDER BY reply_kind
+`;
+
+export const LIVE_UNHANDLED_DONE_COUNT_QUERY = `
+  SELECT COUNT(*) AS count
+  FROM interpretations AS i
+  JOIN interpretation_jobs AS j ON j.job_id = i.job_id
+  LEFT JOIN interpretation_handling AS h ON h.interpretation_id = i.interpretation_id
+  WHERE j.status = 'DONE' AND h.interpretation_id IS NULL
+`;
+
+export const LIVE_UNHANDLED_DONE_QUERY = `
+  SELECT i.interpretation_id, j.job_id, j.status, j.created_at,
+    COALESCE(h.reply_kind, 'NONE') AS handling_status,
+    CASE WHEN h.task_id IS NULL THEN 'NONE' ELSE 'PRESENT' END AS task_status,
+    COALESCE((
+      SELECT GROUP_CONCAT(DISTINCT o.status)
+      FROM outbound_messages AS o
+      WHERE o.idempotency_key = 'intake:' || i.interpretation_id || ':reply'
+    ), 'NONE') AS outbox_status
+  FROM interpretations AS i
+  JOIN interpretation_jobs AS j ON j.job_id = i.job_id
+  LEFT JOIN interpretation_handling AS h ON h.interpretation_id = i.interpretation_id
+  WHERE j.status = 'DONE'
+  ORDER BY j.created_at DESC, i.interpretation_id DESC
+  LIMIT 10
+`;
+
+const SAFE_OUTBOX_STATUSES = new Set(["PENDING","SENDING","SENT_ACCEPTED","FAILED_FINAL","UNKNOWN"]);
+export function formatSchemaObjectRow(row) {
+  const allowed = new Set([
+    "d1_migrations", "interpretation_runner_daily", "idx_interpretation_runner_daily_day",
+    "interpretation_handling", "idx_interpretation_handling_owner_time",
+    "interpretation_handling_no_update", "interpretation_handling_no_delete"
+  ]);
+  if (!row || !["table","index","trigger"].includes(row.type) || !allowed.has(row.name) ||
+      typeof row.sql !== "string" || !row.sql.length || row.sql.length > 12000) {
+    const error = new Error("Invalid schema diagnostic row"); error.code = "D1_ROW_INVALID"; throw error;
+  }
+  return "SCHEMA_OBJECT type=" + row.type + " name=" + row.name + " sql=" + row.sql.trim();
+}
+export function formatMigrationLedgerRow(row) {
+  if (!row || typeof row.name !== "string" || !/^[A-Za-z0-9_.-]{1,160}$/.test(row.name) ||
+      typeof row.applied_at !== "string" || row.applied_at.length > 80) {
+    const error = new Error("Invalid migration ledger row"); error.code = "D1_ROW_INVALID"; throw error;
+  }
+  return "MIGRATION name=" + row.name + " applied_at=" + row.applied_at;
+}
+export function formatHandlingCountRow(row) {
+  if (!row || typeof row.reply_kind !== "string" || !/^[a-z_]{1,64}$/.test(row.reply_kind) ||
+      !Number.isSafeInteger(Number(row.count)) || Number(row.count) < 0) {
+    const error = new Error("Invalid handling count row"); error.code = "D1_ROW_INVALID"; throw error;
+  }
+  return "HANDLING_COUNT reply_kind=" + row.reply_kind + " count=" + Number(row.count);
+}
+export function formatUnhandledDoneRow(row) {
+  const statuses = row && typeof row.outbox_status === "string" && row.outbox_status !== "NONE"
+    ? row.outbox_status.split(",") : ["NONE"];
+  if (!row || typeof row.interpretation_id !== "string" || !row.interpretation_id ||
+      typeof row.job_id !== "string" || !row.job_id || row.status !== "DONE" ||
+      typeof row.handling_status !== "string" || !/^(NONE|[a-z_]{1,64})$/.test(row.handling_status) ||
+      !["NONE","PRESENT"].includes(row.task_status) || typeof row.created_at !== "string" ||
+      !Number.isFinite(Date.parse(row.created_at)) ||
+      statuses.some(status => status !== "NONE" && !SAFE_OUTBOX_STATUSES.has(status))) {
+    const error = new Error("Invalid unhandled interpretation diagnostic row"); error.code = "D1_ROW_INVALID"; throw error;
+  }
+  const opaqueInterpretation = createHash("sha256").update(row.interpretation_id).digest("hex").slice(0,16);
+  const opaqueJob = createHash("sha256").update(row.job_id).digest("hex").slice(0,16);
+  return "UNHANDLED_DONE interpretation=" + opaqueInterpretation + " job_id=" + opaqueJob +
+    " job=" + row.status + " handling=" + row.handling_status + " task=" + row.task_status + " outbox=" + [...new Set(statuses)].sort().join(",") +
+    " created_at=" + new Date(row.created_at).toISOString();
+}
+
 export const LIVE_FLAG_NAMES = [
   "INTERPRETER_ENABLED",
   "CORE_REPLIES",
@@ -328,6 +426,27 @@ async function main() {
       const providerCode = safeD1ProviderCode(error);
       fail("d1_query=recent_jobs reason=" + category + (providerCode === null ? "" : " provider_code=" + providerCode));
       throw error;
+    }
+    const diagnosticQueries = [
+      ["schema_objects", LIVE_SCHEMA_OBJECTS_QUERY, formatSchemaObjectRow],
+      ["migration_ledger", LIVE_MIGRATION_LEDGER_QUERY, formatMigrationLedgerRow],
+      ["handling_counts", LIVE_HANDLING_COUNTS_QUERY, formatHandlingCountRow],
+      ["unhandled_done_count", LIVE_UNHANDLED_DONE_COUNT_QUERY, row => { if (!Number.isSafeInteger(Number(row.count)) || Number(row.count) < 0) { const error = new Error("Invalid unhandled count row"); error.code = "D1_ROW_INVALID"; throw error; } return "UNHANDLED_DONE_COUNT count=" + Number(row.count); }],
+      ["unhandled_done", LIVE_UNHANDLED_DONE_QUERY, formatUnhandledDoneRow]
+    ];
+    for (const [name, sql, format] of diagnosticQueries) {
+      try {
+        const rows = await runD1Query(sql);
+        process.stdout.write("DIAGNOSTIC " + name + " count=" + rows.length + "\n");
+        for (const row of rows) process.stdout.write(format(row) + "\n");
+        pass("d1_query=" + name);
+      } catch (error) {
+        const category = safeD1FailureCategory(error);
+        const providerCode = safeD1ProviderCode(error);
+        fail("d1_query=" + name + " reason=" + category +
+          (providerCode === null ? "" : " provider_code=" + providerCode));
+        throw error;
+      }
     }
     pass("d1_read=complete");
   } catch (error) {
