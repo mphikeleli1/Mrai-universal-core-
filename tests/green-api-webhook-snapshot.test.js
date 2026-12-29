@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { formatSafeSnapshot, runReadOnlyWebhookSnapshot } from "../scripts/report-green-api-webhook-snapshot.js";
+import { formatSafeSnapshot, readConfig, runReadOnlyWebhookSnapshot } from "../scripts/report-green-api-webhook-snapshot.js";
 
 const env = {
   CLOUDFLARE_ACCOUNT_ID: "a".repeat(32),
@@ -110,5 +110,34 @@ test("network failures are labelled without inventing an HTTP status", async () 
   await assert.rejects(
     runReadOnlyWebhookSnapshot({ env, fetchImpl: async () => { throw new Error("PRIVATE"); } }),
     error => error.stage === "whatsapp_settings" && error.httpStatus === null
+  );
+});
+
+
+test("snapshot accepts the shared Green API universal host", () => {
+  for (const baseUrl of ["https://api.greenapi.com", "https://7103.api.greenapi.com"]) {
+    const config = readConfig({ ...env, GREEN_API_BASE_URL: baseUrl });
+    assert.equal(config.apiBase, new URL(baseUrl).origin);
+  }
+});
+
+test("snapshot reports only the rejected setting name for invalid stored URL values", () => {
+  for (const baseUrl of [
+    " https://api.greenapi.com",
+    "https://api.greenapi.com.evil.example"
+  ]) {
+    assert.throws(
+      () => readConfig({ ...env, GREEN_API_BASE_URL: baseUrl }),
+      error => error.setting === "GREEN_API_BASE_URL" &&
+        !error.message.includes(baseUrl)
+    );
+  }
+});
+
+test("snapshot identifies other invalid stored configuration by setting name only", () => {
+  assert.throws(
+    () => readConfig({ ...env, GREEN_API_API_TOKEN: "short" }),
+    error => error.setting === "GREEN_API_API_TOKEN" &&
+      !error.message.includes("short")
   );
 });
