@@ -806,9 +806,10 @@ test("real D1 intake persists all ten reply kinds and creates no tasks for comin
     list(){return [...packs.values()];}
   };
   async function handle(owner,suffix,result){
+    const {expectedReply,...interpretation}=result;
     const fixture=await seedIntakeInterpretation({owner,suffix,result:{
       v:1,language:"en",summary:"A valid test interpretation.",confidence:"high",flags:[],
-      capability_id:null,clarification:null,...result
+      capability_id:null,clarification:null,...interpretation
     }});
     const handler=createD1IntakeHandler({
       db,taskRepository:repository,payloadSealer:fixture.sealer,activeSealKeyId:"seal-1",
@@ -821,8 +822,8 @@ test("real D1 intake persists all ten reply kinds and creates no tasks for comin
     const outbound=await db.prepare("SELECT COUNT(*) AS n FROM outbound_messages WHERE owner_user_id=? AND idempotency_key=?")
       .bind(owner,"intake:"+fixture.interpretationId+":reply").first();
     assert.equal(outbound.n,1,suffix+" must create exactly one outbound row");
-    assert.equal(handling.reply_kind,result.expectedReply,suffix+" persisted reply kind");
-    assert.equal(resultFromHandler.replyKind,result.expectedReply,suffix+" returned reply kind");
+    assert.equal(handling.reply_kind,expectedReply,suffix+" persisted reply kind");
+    assert.equal(resultFromHandler.replyKind,expectedReply,suffix+" returned reply kind");
     return {fixture,handling};
   }
 
