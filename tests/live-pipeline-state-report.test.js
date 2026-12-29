@@ -172,9 +172,9 @@ test("handling counts and unhandled rows expose counts and opaque identifiers on
 
 test("AI reliability queries are bounded SELECT-only reads over the newest 20 jobs", () => {
   for (const sql of [LIVE_FIRST_ATTEMPTS_QUERY, LIVE_RECENT_ATTEMPTS_QUERY]) {
-    assert.match(sql,/^\\s*WITH recent_jobs AS/i);
+    assert.match(sql,/^\s*WITH recent_jobs AS/i);
     assert.match(sql,/LIMIT 20/);
-    assert.doesNotMatch(sql,/\\b(INSERT|UPDATE|DELETE|REPLACE|DROP|ALTER|CREATE)\\b/i);
+    assert.doesNotMatch(sql,/\b(INSERT|UPDATE|DELETE|REPLACE|DROP|ALTER|CREATE)\b/i);
     assert.doesNotMatch(sql,/payload|ciphertext|message_text|body_text/i);
   }
   assert.match(LIVE_FIRST_ATTEMPTS_QUERY,/attempt_number = 1/);
@@ -203,7 +203,7 @@ test("AI reliability report validates fields and never prints raw job IDs", () =
     attempt_count:1,attempt_number:1,model_role:"primary",model_id:"@cf/model-a",
     prompt_version:"v3",outcome:"invalid",reason_code:"SCHEMA_INVALID",attempted_at:"2026-12-29T10:00:01Z"};
   const lines=formatAiReliabilityReport([row],[row]);
-  const output=lines.join("\\n");
+  const output=lines.join("\n");
   assert.equal(output.includes(row.job_id),false);
   assert.match(output,/AI_ATTEMPT id=[a-f0-9]{16} attempt=1 model_role=primary outcome=invalid reason_code=SCHEMA_INVALID/);
   assert.throws(()=>formatAiReliabilityReport([{...row,outcome:"secret"}],[]),/Invalid AI first-attempt fields/);
