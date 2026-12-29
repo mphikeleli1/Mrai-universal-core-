@@ -208,7 +208,7 @@ export function formatAiReliabilityReport(firstAttemptRows, attemptRows) {
     const counts = new Map([...allowed].map(value => [value,0]));
     counts.set("unknown",0);
     for (const row of glmAttempts) {
-      if (row.outcome !== "invalid") continue;
+      if (row.invalid_class == null) continue;
       const value = row[field] == null ? "unknown" : row[field];
       counts.set(value,(counts.get(value) || 0)+1);
     }

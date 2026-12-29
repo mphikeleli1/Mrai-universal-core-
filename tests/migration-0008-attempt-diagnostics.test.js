@@ -80,7 +80,10 @@ test("D1 repository persists runner diagnostics as append-only attempt columns",
     const { createD1InterpretationJobRepository }=await import("../src/infrastructure/interpretation/job-repository.js");
     const repository=createD1InterpretationJobRepository(adapter,{clock:{now:()=>"2026-12-29T10:00:00.000Z"},idGenerator:{next:()=>"unused"}});
     await repository.appendAttempt({attemptId:"persisted",jobId:"job",attemptNumber:1,fencingToken:"fence",modelRole:"primary",modelId:"@cf/model",promptVersion:"v3",promptSha256:"hash",outcome:"invalid",reasonCode:"SCHEMA_INVALID",attemptedAt:"2026-12-29T10:00:00.000Z",invalidClass:"key_mismatch",invalidDetail:"V_KEYS",invalidSub:null,durationMs:1234});
+    await repository.appendAttempt({attemptId:"persisted-valid",jobId:"job",attemptNumber:2,fencingToken:"fence",modelRole:"primary_retry",modelId:"@cf/model",promptVersion:"v3",promptSha256:"hash",outcome:"valid",reasonCode:null,attemptedAt:"2026-12-29T10:00:01.000Z",invalidClass:null,invalidDetail:null,invalidSub:null,durationMs:5678});
     assert.deepEqual(db.prepare("SELECT invalid_class,invalid_detail,invalid_sub,duration_ms FROM interpretation_attempts WHERE attempt_id='persisted'").get(),
       {invalid_class:"key_mismatch",invalid_detail:"V_KEYS",invalid_sub:null,duration_ms:1234});
+    assert.deepEqual(db.prepare("SELECT invalid_class,invalid_detail,invalid_sub,duration_ms FROM interpretation_attempts WHERE attempt_id='persisted-valid'").get(),
+      {invalid_class:null,invalid_detail:null,invalid_sub:null,duration_ms:5678});
   } finally { db.close(); }
 });
