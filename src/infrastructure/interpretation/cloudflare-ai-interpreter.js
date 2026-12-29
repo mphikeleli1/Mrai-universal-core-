@@ -149,8 +149,9 @@ export function createCloudflareAiInterpreter({
         return Object.freeze({ ...failure.response, modelId });
       }
       const raw = responseText(result);
-      const finishReason = result?.choices?.[0]?.finish_reason === "stop" ? "stop"
-        : result?.choices?.[0]?.finish_reason === "length" ? "length" : "other";
+      const providerFinishReason = result?.choices?.[0]?.finish_reason ?? result?.result?.choices?.[0]?.finish_reason;
+      const finishReason = providerFinishReason === "stop" ? "stop"
+        : providerFinishReason === "length" ? "length" : "other";
       const safeCount = value => Number.isSafeInteger(value) && value >= 0 ? value : null;
       const usage = result?.usage ?? result?.result?.usage;
       const promptTokens = safeCount(usage?.prompt_tokens);
