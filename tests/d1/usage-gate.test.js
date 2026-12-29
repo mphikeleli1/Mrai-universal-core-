@@ -178,18 +178,36 @@ test("missing cost bounds or platform limits deny before any usage reservation",
 });
 
 test("a 1,999-token active output bound is rejected before reservation",async()=>{
-  await seedCostConfig({effectiveFrom:"2026-12-26T00:00:00.000Z"});
-  clockValue="2026-12-27T01:00:00.000Z";
-  await db.prepare(`INSERT INTO operation_cost_bounds
-    (op_type,model_role,max_input_tokens,max_output_tokens,input_price_micro_zar_per_mtok,
-     output_price_micro_zar_per_mtok,worst_case_cost_micro_zar,currency,effective_from)
-    VALUES('interpretation_text','primary',21008,1999,1,1,1,'ZAR','2026-12-27T00:00:00.000Z')`).run();
-  await seedJob("undersized-bound-owner","undersized-bound-job");
-  const result=await reserve("undersized-bound-owner","undersized-bound-job");
-  assert.equal(result.allowed,false);
-  assert.equal(result.reason,"COST_BOUND_INVALID");
-  assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM usage_reservations WHERE job_id='undersized-bound-job'").first()).n,0,
-    "invalid output bound must be rejected before creating a reservation");
+  // Append-only cost-bound rows must be tested in a private D1 database.
+  // The shared suite database is also used by reviewed 27 December SQL tests.
+  const sharedDb=db;
+  const sharedClock=clockValue;
+  const isolatedPersistPath=mkdtempSync(join(localDir,"d1-undersized-bound-"));
+  let isolatedProxy;
+  try {
+    execFileSync("wrangler",["d1","migrations","apply","mrai-core-local-tests","--local","--config",configPath,"--persist-to",isolatedPersistPath],
+      {cwd:root,stdio:"inherit",env:{...process.env,CLOUDFLARE_SEND_METRICS:"false"}});
+    isolatedProxy=await wrangler.getPlatformProxy({configPath,persist:{path:join(isolatedPersistPath,"v3")},remoteBindings:false});
+    db=isolatedProxy.env.DB;
+
+    await seedCostConfig({effectiveFrom:"2026-12-26T00:00:00.000Z"});
+    clockValue="2026-12-27T01:00:00.000Z";
+    await db.prepare(`INSERT INTO operation_cost_bounds
+      (op_type,model_role,max_input_tokens,max_output_tokens,input_price_micro_zar_per_mtok,
+       output_price_micro_zar_per_mtok,worst_case_cost_micro_zar,currency,effective_from)
+      VALUES('interpretation_text','primary',21008,1999,1,1,1,'ZAR','2026-12-27T00:00:00.000Z')`).run();
+    await seedJob("undersized-bound-owner","undersized-bound-job");
+    const result=await reserve("undersized-bound-owner","undersized-bound-job");
+    assert.equal(result.allowed,false);
+    assert.equal(result.reason,"COST_BOUND_INVALID");
+    assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM usage_reservations WHERE job_id='undersized-bound-job'").first()).n,0,
+      "invalid output bound must be rejected before creating a reservation");
+  } finally {
+    db=sharedDb;
+    clockValue=sharedClock;
+    await isolatedProxy?.dispose?.();
+    rmSync(isolatedPersistPath,{recursive:true,force:true});
+  }
 });
 
 test("reserve snapshots all three role bounds and commit settles only the recorded attempt",async()=>{
