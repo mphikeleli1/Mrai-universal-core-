@@ -5,7 +5,7 @@ import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { LIVE_PIPELINE_D1_QUERIES } from "../scripts/report-live-pipeline-state.js";
 import { createD1InterpretationJobRepository } from "../src/infrastructure/interpretation/job-repository.js";
-import { createInterpretationRunner } from "../src/infrastructure/interpretation/runner.js";
+import { completionTokensBucket, createInterpretationRunner } from "../src/infrastructure/interpretation/runner.js";
 
 test("live pipeline diagnostic SQL runs against the complete migrated schema", async () => {
   const db = new DatabaseSync(":memory:");
@@ -89,4 +89,12 @@ test("a stalled diagnostic write cannot hold the interpretation runner indefinit
   const started = Date.now();
   assert.deepEqual(await runner.runOne(), { status: "disabled", reason: "DISABLED" });
   assert.ok(Date.now() - started < 150, "diagnostic writes must have bounded latency");
+});
+
+
+test("completion token diagnostics use only the approved coarse buckets", () => {
+  assert.deepEqual(
+    [null, -1, 0, 1, 400, 401, 1999, 2000, 5000].map(completionTokensBucket),
+    ["unknown", "unknown", "0", "1-400", "1-400", "401-1999", "401-1999", "2000+", "2000+"]
+  );
 });

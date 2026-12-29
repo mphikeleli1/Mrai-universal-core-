@@ -150,8 +150,18 @@ export function createCloudflareAiInterpreter({
       const raw = responseText(result);
       const finishReason = result?.choices?.[0]?.finish_reason === "stop" ? "stop"
         : result?.choices?.[0]?.finish_reason === "length" ? "length" : "other";
-      if (!raw.trim()) return Object.freeze({ outcome: "error", reason: "EMPTY", modelId, finishReason });
-      return Object.freeze({ outcome: "ok", raw, modelId, finishReason });
+      const completionTokens = Number.isSafeInteger(result?.usage?.completion_tokens) &&
+        result.usage.completion_tokens >= 0 ? result.usage.completion_tokens : null;
+      if (!raw.trim()) return Object.freeze({
+        outcome: "error", reason: "EMPTY", modelId, finishReason,
+        requestedMaxOutputTokens: maxOutputTokens,
+        ...(completionTokens === null ? {} : { completionTokens })
+      });
+      return Object.freeze({
+        outcome: "ok", raw, modelId, finishReason,
+        requestedMaxOutputTokens: maxOutputTokens,
+        ...(completionTokens === null ? {} : { completionTokens })
+      });
     }
   });
 }
