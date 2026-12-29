@@ -127,6 +127,25 @@ async function assertUsageConfigurationLoaded() {
   ]);
 }
 
+async function cleanupFixture() {
+  await db.prepare("DELETE FROM outbound_messages WHERE conversation_id=?").bind(conversation).run();
+  await db.prepare("DELETE FROM interpretation_handling WHERE owner_user_id=?").bind(owner).run();
+  await db.prepare("DELETE FROM interpretation_attempts WHERE job_id IN (SELECT job_id FROM interpretation_jobs WHERE owner_user_id=?)").bind(owner).run();
+  await db.prepare("DELETE FROM interpretations WHERE owner_user_id=?").bind(owner).run();
+  await db.prepare("DELETE FROM interpretation_jobs WHERE owner_user_id=?").bind(owner).run();
+  await db.prepare("DELETE FROM inbound_events WHERE owner_user_id=?").bind(owner).run();
+  await db.prepare("DELETE FROM usage_ledger WHERE user_id=?").bind(owner).run();
+  await db.prepare("DELETE FROM usage_reservation_allocations WHERE reservation_id IN (SELECT reservation_id FROM usage_reservations WHERE user_id=?)").bind(owner).run();
+  await db.prepare("DELETE FROM usage_reservations WHERE user_id=?").bind(owner).run();
+  await db.prepare("DELETE FROM usage_periods WHERE user_id=?").bind(owner).run();
+  await db.prepare("DELETE FROM core_task_events WHERE task_id IN (SELECT task_id FROM core_tasks WHERE owner_user_id=?)").bind(owner).run();
+  await db.prepare("DELETE FROM core_tasks WHERE owner_user_id=?").bind(owner).run();
+  await db.prepare("DELETE FROM protected_payloads WHERE owner_user_id=?").bind(owner).run();
+  await db.prepare("DELETE FROM conversations WHERE owner_user_id=?").bind(owner).run();
+  await db.prepare("DELETE FROM identities WHERE user_id=?").bind(owner).run();
+  await db.prepare("UPDATE platform_cost_windows SET reserved_cost_micro_zar=0,actual_cost_micro_zar=0").run();
+}
+
 async function costWindows() {
   const day=now.slice(0,10)+"T00:00:00.000Z";
   const month=now.slice(0,7)+"-01T00:00:00.000Z";
@@ -174,22 +193,7 @@ test("real UsageGate commits a plain or fenced interpretation from inbound event
       assert.equal(await db.prepare("SELECT COUNT(*) AS n FROM interpretation_handling WHERE interpretation_id=?").bind(interpretation.interpretation_id).then(row=>row.n),1);
     } finally {
       // Each fixture shares this test's local D1 database; isolate subsequent case by clearing its rows.
-      await db.prepare("DELETE FROM outbound_messages WHERE conversation_id=?").bind(conversation).run();
-      await db.prepare("DELETE FROM protected_payloads WHERE owner_user_id=?").bind(owner).run();
-      await db.prepare("DELETE FROM inbound_events WHERE owner_user_id=?").bind(owner).run();
-      await db.prepare("DELETE FROM identities WHERE user_id=?").bind(owner).run();
-      await db.prepare("DELETE FROM conversations WHERE owner_user_id=?").bind(owner).run();
-      await db.prepare("DELETE FROM usage_ledger WHERE user_id=?").bind(owner).run();
-      await db.prepare("DELETE FROM usage_reservation_allocations WHERE reservation_id IN (SELECT reservation_id FROM usage_reservations WHERE user_id=?)").bind(owner).run();
-      await db.prepare("DELETE FROM usage_reservations WHERE user_id=?").bind(owner).run();
-      await db.prepare("DELETE FROM usage_periods WHERE user_id=?").bind(owner).run();
-      await db.prepare("UPDATE platform_cost_windows SET reserved_cost_micro_zar=0,actual_cost_micro_zar=0").run();
-      await db.prepare("DELETE FROM interpretation_jobs WHERE owner_user_id=?").bind(owner).run();
-      await db.prepare("DELETE FROM interpretations WHERE owner_user_id=?").bind(owner).run();
-      await db.prepare("DELETE FROM interpretation_attempts WHERE job_id IN (SELECT job_id FROM interpretation_jobs WHERE owner_user_id=?)").bind(owner).run();
-      await db.prepare("DELETE FROM interpretation_handling WHERE owner_user_id=?").bind(owner).run();
-      await db.prepare("DELETE FROM core_task_events WHERE task_id IN (SELECT task_id FROM core_tasks WHERE owner_user_id=?)").bind(owner).run();
-      await db.prepare("DELETE FROM core_tasks WHERE owner_user_id=?").bind(owner).run();
+      await cleanupFixture();
     }
   }
 });
@@ -222,21 +226,6 @@ test("real UsageGate releases every reservation after three invalid interpreter 
     }
     assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM outbound_messages WHERE conversation_id=?").bind(conversation).first()).n,0);
   } finally {
-    await db.prepare("DELETE FROM outbound_messages WHERE conversation_id=?").bind(conversation).run();
-    await db.prepare("DELETE FROM protected_payloads WHERE owner_user_id=?").bind(owner).run();
-    await db.prepare("DELETE FROM inbound_events WHERE owner_user_id=?").bind(owner).run();
-    await db.prepare("DELETE FROM identities WHERE user_id=?").bind(owner).run();
-    await db.prepare("DELETE FROM conversations WHERE owner_user_id=?").bind(owner).run();
-    await db.prepare("DELETE FROM usage_ledger WHERE user_id=?").bind(owner).run();
-    await db.prepare("DELETE FROM usage_reservation_allocations WHERE reservation_id IN (SELECT reservation_id FROM usage_reservations WHERE user_id=?)").bind(owner).run();
-    await db.prepare("DELETE FROM usage_reservations WHERE user_id=?").bind(owner).run();
-    await db.prepare("DELETE FROM usage_periods WHERE user_id=?").bind(owner).run();
-    await db.prepare("UPDATE platform_cost_windows SET reserved_cost_micro_zar=0,actual_cost_micro_zar=0").run();
-    await db.prepare("DELETE FROM interpretation_handling WHERE owner_user_id=?").bind(owner).run();
-    await db.prepare("DELETE FROM interpretations WHERE owner_user_id=?").bind(owner).run();
-    await db.prepare("DELETE FROM interpretation_attempts WHERE job_id IN (SELECT job_id FROM interpretation_jobs WHERE inbound_event_id=?)").bind(inboundEvent).run();
-    await db.prepare("DELETE FROM interpretation_jobs WHERE inbound_event_id=?").bind(inboundEvent).run();
-    await db.prepare("DELETE FROM core_task_events WHERE task_id IN (SELECT task_id FROM core_tasks WHERE owner_user_id=?)").bind(owner).run();
-    await db.prepare("DELETE FROM core_tasks WHERE owner_user_id=?").bind(owner).run();
+      await cleanupFixture();
   }
 });
