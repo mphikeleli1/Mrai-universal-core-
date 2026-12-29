@@ -13,15 +13,15 @@ const token = "T".repeat(48);
 const webhookUrl = "https://mrai-live-test.account-subdomain.workers.dev/webhook/whatsapp";
 const appliedSettings = () => ({
   webhookUrl, webhookUrlToken: "",
-  incomingWebhook: "yes", outgoingWebhook: "yes"
+  incomingWebhook: "yes", outgoingWebhook: "no"
 });
 const json = (value, status = 200) => new Response(JSON.stringify(value), {
   status, headers: { "Content-Type": "application/json" }
 });
-function baseFetch(calls, getSettings) {
+function baseFetch(calls, getSettings = appliedSettings) {
   return async (url, options = {}) => {
     calls.push({ url: String(url), options });
-    if (String(url).includes("/workers/subdomain")) {
+    if (String(url).includes("/workers/subdomain/")) {
       return json({ success: true, result: { subdomain: "account-subdomain" } });
     }
     if (String(url) === "https://mrai-live-test.account-subdomain.workers.dev/health") {
@@ -29,15 +29,20 @@ function baseFetch(calls, getSettings) {
     }
     if (String(url).includes("/setSettings/")) return json({ saveSettings: true });
     if (String(url).includes("/getSettings/")) return json(getSettings());
+    if (String(url) === webhookUrl && options.method === "POST") {
+      if (!options.headers?.Authorization) return new Response("", { status: 401 });
+      if (options.headers.Authorization === "Bearer " + token) return new Response("", { status: 200 });
+      return new Response("", { status: 401 });
+    }
     throw new Error("unexpected request");
   };
 }
 
-test("cutover resolves subdomain, health-checks first, installs masked token and verifies applied settings", async () => {
+test("cutover sets incoming only, requires outgoingWebhook=no, and runs three auth probes", async () => {
   const calls = [];
   let installed = null;
   let masked = null;
-  const fetchImpl = baseFetch(calls, appliedSettings);
+  const fetchImpl = baseFetch(calls);
 
   await runGreenApiWebhookCutover({
     env, fetchImpl, createToken: () => token,
@@ -57,11 +62,18 @@ test("cutover resolves subdomain, health-checks first, installs masked token and
   assert.equal(body.webhookUrl, webhookUrl);
   assert.equal(body.webhookUrlToken, "Bearer " + token);
   assert.equal(body.incomingWebhook, "yes");
-  assert.equal(body.outgoingWebhook, "yes");
+  assert.equal(body.outgoingWebhook, "no");
   assert.equal(calls[3].options.method, "GET");
+  const probes = calls.filter(call => call.url === webhookUrl);
+  assert.equal(probes.length, 3);
+  assert.ok(probes.every(call => call.options.method === "POST"));
+  assert.equal(probes[0].options.headers.Authorization, undefined);
+  assert.equal(probes[1].options.headers.Authorization, "Bearer invalid-cutover-probe-token");
+  assert.equal(probes[2].options.headers.Authorization, "Bearer " + token);
+  assert.ok(probes.every(call => JSON.parse(call.options.body).typeWebhook === "mraiCutoverProbe"));
 });
 
-test("cutover waits for Green API settings to finish applying before passing verification", async () => {
+test("cutover waits until exact URL, incomingWebhook=yes and outgoingWebhook=no are applied", async () => {
   const calls = [];
   let installed = null;
   let reads = 0;
@@ -70,7 +82,7 @@ test("cutover waits for Green API settings to finish applying before passing ver
     reads++;
     return reads < 3 ? {
       webhookUrl: "https://old.example.com/webhook/whatsapp",
-      webhookUrlToken: "", incomingWebhook: "no", outgoingWebhook: "no"
+      webhookUrlToken: "", incomingWebhook: "no", outgoingWebhook: "yes"
     } : appliedSettings();
   });
   await runGreenApiWebhookCutover({
@@ -123,23 +135,24 @@ test("unhealthy public endpoint stops before installing a token or changing Gree
   assert.equal(installed, false);
 });
 
-test("cutover fails closed when GetSettings never confirms the exact webhook configuration", async () => {
+test("cutover fails closed with settings_not_applied after 34 reads", async () => {
   const calls = [];
   let clock = 0;
   await assert.rejects(runGreenApiWebhookCutover({
     env,
     fetchImpl: baseFetch(calls, () => ({
       webhookUrl: "https://old.example.com/webhook/whatsapp",
-      webhookUrlToken: "", incomingWebhook: "no", outgoingWebhook: "no"
+      webhookUrlToken: "", incomingWebhook: "yes", outgoingWebhook: "yes"
     })),
     installSecret: () => {},
     createToken: () => token,
     maskSecret: () => {},
     now: () => clock,
     sleep: async milliseconds => { clock += milliseconds; }
-  }));
+  }), error => error.message === "settings_not_applied");
   assert.equal(clock, 5 * 60 * 1000 + 30 * 1000);
   assert.equal(calls.filter(call => call.url.includes("/getSettings/")).length, 34);
+  assert.equal(calls.filter(call => call.url === webhookUrl).length, 0);
 });
 
 test("setSettings must explicitly confirm that settings were saved", async () => {
@@ -157,17 +170,15 @@ test("setSettings must explicitly confirm that settings were saved", async () =>
   assert.equal(calls.length, 3);
 });
 
-test("cutover exposes only safe stage labels for the protected runner", async () => {
+test("cutover exposes safe stage labels including webhook auth probes", async () => {
   const stages = [];
   await runGreenApiWebhookCutover({
-    env,
-    fetchImpl: baseFetch([], appliedSettings),
-    installSecret: () => {},
-    createToken: () => token,
-    maskSecret: () => {},
-    onStage: stage => stages.push(stage)
+    env, fetchImpl: baseFetch([]), installSecret: () => {}, createToken: () => token,
+    maskSecret: () => {}, onStage: stage => stages.push(stage)
   });
-  assert.deepEqual(stages, ["config", "subdomain", "health", "secret_install", "set_settings", "verify"]);
+  assert.deepEqual(stages, [
+    "config", "subdomain", "health", "secret_install", "set_settings", "verify", "webhook_auth_probes"
+  ]);
 });
 
 test("setSettings failure carries only its HTTP status for stage reporting", async () => {
@@ -178,8 +189,22 @@ test("setSettings failure carries only its HTTP status for stage reporting", asy
       if (String(url).endsWith("/health")) return new Response("ok", { status: 200 });
       return json({ saveSettings: false }, 503);
     },
-    installSecret: () => {},
-    createToken: () => token,
-    maskSecret: () => {}
+    installSecret: () => {}, createToken: () => token, maskSecret: () => {}
   }), error => error.httpStatus === 503);
+});
+
+test("a failed missing-token probe fails closed before other probes", async () => {
+  const calls = [];
+  await assert.rejects(runGreenApiWebhookCutover({
+    env,
+    fetchImpl: async (url, options = {}) => {
+      if (String(url) === webhookUrl && options.method === "POST") {
+        calls.push(options);
+        return new Response("", { status: 200 });
+      }
+      return baseFetch([])(url, options);
+    },
+    installSecret: () => {}, createToken: () => token, maskSecret: () => {}
+  }), error => error.message === "webhook_missing_token_probe_failed");
+  assert.equal(calls.length, 1);
 });
