@@ -41,8 +41,10 @@ test("extra rows are reported", () => {
 
 
 test("unrelated historical audit rows do not fail GLM verification", () => {
-  const historical = [{audit_id:"legacy-gemma-output-bound-20261229"},
-    {audit_id:"other-configuration-change-20261229"}];
+  const historical = [{audit_id:"live-platform-limit-day-testing-20261228"},
+    {audit_id:"live-platform-limit-month-testing-20261228"},
+    {audit_id:"live-platform-limit-day-20261227"},
+    {audit_id:"live-platform-limit-month-20261227"}];
   const rows = verify({bounds,limits,audits:[...audits,...historical]});
   assert.equal(rows.every(row => row.status === "PASS"), true);
 });
