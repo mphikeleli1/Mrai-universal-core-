@@ -130,6 +130,7 @@ export function createCloudflareAiInterpreter({
       let result;
       const startedAt = Date.now();
       try {
+        // EXPERIMENT, remove after the winner is known.
         // Provider-side schema enforcement is intentionally omitted for compatibility.
         // The deterministic Core runner remains the sole authority for JSON/schema validation.
         const request = modelRole === "primary_retry"
