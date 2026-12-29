@@ -99,3 +99,80 @@ test("completion token diagnostics use only the approved coarse buckets", () => 
     ["unknown", "unknown", "0", "1-400", "1-400", "401-1999", "401-1999", "2000+", "2000+"]
   );
 });
+
+
+function diagnosticRunnerFixture({ responses }) {
+  let nextId=0;
+  const reservation={allowed:true,status:"HELD",reservationId:"diagnostic-reservation"};
+  const usageGate={
+    async reserve(){return reservation;},
+    prepareCommit(){return [];},
+    prepareRelease(){return [];},
+    reservationGuard(){return {sql:"SELECT 1 FROM usage_reservations WHERE status='HELD' AND reservation_id=?",params:[reservation.reservationId]};}
+  };
+  const jobRepository={
+    async findNextPending(){return {job_id:"diagnostic-job",generation:1,owner_user_id:"diagnostic-owner"};},
+    async claim(){return {job_id:"diagnostic-job",owner_user_id:"diagnostic-owner",attempt_count:0,fencing_token:"diagnostic-fence"};},
+    async loadInbound(){return {payload_id:"diagnostic-payload",payload_owner:"diagnostic-owner",purpose:"whatsapp-inbound",key_id:"key",algorithm:"AES-GCM",nonce_b64:"n",ciphertext_b64:"c",auth_tag_b64:"t"};},
+    async appendAttempt(){},
+    async complete(){return {status:"done"};},
+    async failFinal({reason}){return {status:"failed",reason};},
+    async recordRunnerEvent(){}
+  };
+  const valid=JSON.stringify({v:1,kind:"unsupported",language:"en",summary:"Safe result",capability_id:null,clarification:null,confidence:"high",flags:[]});
+  const runner=createInterpretationRunner({
+    jobRepository,
+    interpreterPort:{modelId:"diagnostic-model",async interpret(){
+      const response=responses.shift();
+      if(response instanceof Error) throw response;
+      return response ?? {outcome:"ok",raw:valid,modelId:"diagnostic-model",finishReason:"stop",requestedMaxOutputTokens:2000};
+    }},
+    usageGate,
+    payloadSealer:{
+      async open(){return JSON.stringify({type:"text",text:"PRIVATE_PROMPT_SENTINEL"});},
+      async seal(){return {payloadId:"result",ownerUserId:"diagnostic-owner",keyId:"key",algorithm:"AES-GCM",nonceB64:"n",ciphertextB64:"c",authTagB64:"t"};}
+    },
+    activeSealKeyId:"key",
+    clock:{now(){return "2026-12-29T00:00:00.000Z";}},
+    idGenerator:{next(){return "id-"+(++nextId);}},
+    enabled:"on",appEnv:"test",enforcement:"enforce"
+  });
+  return runner;
+}
+
+test("invalid output diagnostics expose only allowlisted reasons and structural fence subcodes", async () => {
+  const responses=[
+    {outcome:"ok",raw:"```json\\nPRIVATE_MODEL_OUTPUT_SENTINEL\\n```",modelId:"diagnostic-model",finishReason:"stop",requestedMaxOutputTokens:2000},
+    {outcome:"ok",raw:JSON.stringify({v:1,kind:"propose",language:"en",summary:"x",capability_id:"not-a-real-capability",clarification:null,confidence:"high",flags:[]}),modelId:"diagnostic-model",finishReason:"stop",requestedMaxOutputTokens:2000},
+    {outcome:"ok",raw:JSON.stringify({v:1,kind:"unsupported",language:"en",summary:"Safe result",capability_id:null,clarification:null,confidence:"high",flags:[]}),modelId:"diagnostic-model",finishReason:"stop",requestedMaxOutputTokens:2000}
+  ];
+  const lines=[];
+  const originalWarn=console.warn, originalInfo=console.info;
+  try {
+    console.warn=line=>lines.push(String(line));
+    console.info=line=>lines.push(String(line));
+    const result=await diagnosticRunnerFixture({responses}).runOne();
+    assert.equal(result.status,"done");
+  } finally { console.warn=originalWarn; console.info=originalInfo; }
+  const invalid=lines.filter(line=>line.startsWith("AI_OUTPUT_INVALID"));
+  assert.equal(invalid.length,2);
+  assert.match(invalid[0],/^AI_OUTPUT_INVALID class=fenced reason=SCHEMA_INVALID sub=non_json_inside finish=stop requested_max=2000 completion_tokens=unknown len_bucket=\d+-\d+\+?$/);
+  assert.match(invalid[1],/^AI_OUTPUT_INVALID class=enum_invalid reason=UNKNOWN_CAPABILITY finish=stop requested_max=2000 completion_tokens=unknown len_bucket=\d+-\d+\+?$/);
+  const allowed=/^AI_OUTPUT_INVALID class=(empty|finish_length|fenced|not_json|key_mismatch|enum_invalid|length_exceeded|other) reason=(SCHEMA_INVALID|UNKNOWN_CAPABILITY|PROPOSE_WITHOUT_CAPABILITY|CAPABILITY_NOT_ALLOWED|CLARIFY_WITHOUT_QUESTION)(?: sub=(unclosed|text_outside|multiple_fences|non_json_inside|empty_inside|empty|no_brace|parse_error|text_before_json|text_after_json|multiple_objects|not_object|reasoning_only|other_unknown))? finish=(stop|length|other) requested_max=(2000|other) completion_tokens=(unknown|0|1-400|401-1999|2000\+) len_bucket=(0|1-100|101-400|401\+)$/;
+  assert.ok(invalid.every(line=>allowed.test(line)),"every emitted field must be allowlisted");
+  assert.doesNotMatch(lines.join("\\n"),/PRIVATE_PROMPT_SENTINEL|PRIVATE_MODEL_OUTPUT_SENTINEL/);
+});
+
+test("runner-level transport failures log only the fixed role and reason", async () => {
+  const responses=[new Error("PRIVATE_TRANSPORT_ERROR_SENTINEL")];
+  const lines=[];
+  const originalWarn=console.warn, originalInfo=console.info;
+  try {
+    console.warn=line=>lines.push(String(line));
+    console.info=line=>lines.push(String(line));
+    const result=await diagnosticRunnerFixture({responses}).runOne();
+    assert.equal(result.status,"done");
+  } finally { console.warn=originalWarn; console.info=originalInfo; }
+  assert.ok(lines.includes("AI_ATTEMPT_FAILED role=primary reason=TRANSPORT"));
+  assert.doesNotMatch(lines.join("\\n"),/PRIVATE_PROMPT_SENTINEL|PRIVATE_TRANSPORT_ERROR_SENTINEL/);
+});
