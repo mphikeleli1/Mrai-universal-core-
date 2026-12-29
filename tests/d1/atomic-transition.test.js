@@ -804,7 +804,7 @@ test("D1 migration 0007 preserves genuine handler-created rows and all relationa
   await db.prepare("DROP TRIGGER interpretation_handling_no_delete").run();
   await db.prepare("DROP INDEX idx_interpretation_handling_owner_time").run();
   await db.prepare("ALTER TABLE interpretation_handling RENAME TO interpretation_handling_pre_migration").run();
-  await db.prepare(\`CREATE TABLE interpretation_handling (
+  await db.prepare(`CREATE TABLE interpretation_handling (
     interpretation_id TEXT PRIMARY KEY REFERENCES interpretations(interpretation_id),
     owner_user_id TEXT NOT NULL REFERENCES identities(user_id),
     task_id TEXT REFERENCES core_tasks(task_id) DEFERRABLE INITIALLY DEFERRED,
@@ -813,11 +813,11 @@ test("D1 migration 0007 preserves genuine handler-created rows and all relationa
       'informational','unsupported','unsupported_capability','refuse'
     )),
     handled_at TEXT NOT NULL
-  )\`).run();
-  await db.prepare(\`INSERT INTO interpretation_handling
+  )`).run();
+  await db.prepare(`INSERT INTO interpretation_handling
     (interpretation_id,owner_user_id,task_id,reply_kind,handled_at)
     SELECT interpretation_id,owner_user_id,task_id,reply_kind,handled_at
-    FROM interpretation_handling_pre_migration\`).run();
+    FROM interpretation_handling_pre_migration`).run();
   await db.prepare("DROP TABLE interpretation_handling_pre_migration").run();
   await db.prepare("CREATE INDEX idx_interpretation_handling_owner_time ON interpretation_handling(owner_user_id,handled_at)").run();
   await db.prepare("CREATE TRIGGER interpretation_handling_no_update BEFORE UPDATE ON interpretation_handling BEGIN SELECT RAISE(ABORT,'interpretation handling is immutable'); END").run();
