@@ -160,7 +160,7 @@ export function formatUnhandledDoneRow(row) {
       typeof row.job_id !== "string" || !row.job_id || row.status !== "DONE" ||
       row.handling_status !== "NONE" || typeof row.created_at !== "string" ||
       !Number.isFinite(Date.parse(row.created_at)) ||
-      statuses.some(status => !SAFE_OUTBOX_STATUSES.has(status))) {
+      statuses.some(status => status !== "NONE" && !SAFE_OUTBOX_STATUSES.has(status))) {
     const error = new Error("Invalid unhandled interpretation diagnostic row"); error.code = "D1_ROW_INVALID"; throw error;
   }
   const opaqueInterpretation = createHash("sha256").update(row.interpretation_id).digest("hex").slice(0,16);
