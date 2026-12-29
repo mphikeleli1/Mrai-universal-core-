@@ -7,6 +7,12 @@ const STATUS_LABELS = Object.freeze({
   coming_soon:"coming soon",
   unconfigured:"not configured"
 });
+const STATUS_HEADINGS = Object.freeze({
+  available:"Available:",
+  intake_only:"What I can do now:",
+  coming_soon:"Coming soon:",
+  unconfigured:"Not configured:"
+});
 function entriesOf(catalogue) {
   if (Array.isArray(catalogue)) return catalogue;
   return typeof catalogue?.list === "function" ? catalogue.list() : [];
@@ -24,9 +30,34 @@ function fit(text) {
 }
 function overview(entries) {
   if (!entries.length) return REPLY_TEMPLATES_V2.informational_empty;
-  const lines = entries.map(entry =>
-    "• " + entry.label + " — " + (STATUS_LABELS[entry.status] || "status unavailable"));
-  return fit(REPLY_TEMPLATES_V2.informational_intro + "\n" + lines.join("\n"));
+  const lines = [];
+  for (const status of ["available","intake_only","coming_soon","unconfigured"]) {
+    const group = entries.filter(entry => entry.status === status);
+    if (!group.length) continue;
+    lines.push(STATUS_HEADINGS[status] || (STATUS_LABELS[status] + ":"));
+    const operatingSystems = group.filter(entry => entry.kind === "os");
+    const capabilities = group.filter(entry => entry.kind === "capability");
+    const topLevel = group.filter(entry => entry.kind !== "os" && entry.kind !== "capability");
+    for (const os of operatingSystems) {
+      lines.push("• " + os.label);
+      for (const capability of capabilities.filter(item => item.serves?.includes(os.id))) {
+        lines.push("  ◦ " + capability.label + " — " + (STATUS_LABELS[capability.status] || "status unavailable"));
+      }
+    }
+    // A capability belongs under its serving OSs, never as a separate product.
+    // If its OS is in another status group, retain visibility with its OS context.
+    for (const capability of capabilities) {
+      const parents = entries.filter(item => item.kind === "os" && capability.serves?.includes(item.id));
+      if (!parents.some(parent => parent.status === status)) {
+        const parentLabels = parents.map(parent => parent.label).join(" and ");
+        lines.push("• " + capability.label + (parentLabels ? " (for " + parentLabels + ")" : ""));
+      }
+    }
+    for (const entry of topLevel) {
+      lines.push("• " + entry.label + " — " + (STATUS_LABELS[entry.status] || "status unavailable"));
+    }
+  }
+  return fit("Hi! I'm mrAI.\n" + lines.join("\n") + "\n…and other government services.");
 }
 export function composeIntakeReply({interpretation,catalogue=[],decision=null}={}) {
   if (!interpretation || !["propose","clarify","informational","unsupported","refuse"].includes(interpretation.kind)) {

@@ -16,9 +16,12 @@ export const CAPABILITY_REGISTRY = createCapabilityRegistry([]);
 
 export function createCapabilityCatalogue(entries = []) {
   if (!Array.isArray(entries)) throw new TypeError("Capability catalogue must be an array");
+  const osIds = new Set(entries
+    .filter(candidate => candidate && typeof candidate === "object" && candidate.kind === "os")
+    .map(candidate => candidate.id));
   const byId = new Map();
   for (const candidate of entries) {
-    const checked = validateCapabilityCatalogueEntry(candidate);
+    const checked = validateCapabilityCatalogueEntry(candidate,{osIds});
     if (!checked.valid || byId.has(checked.value.id)) throw new TypeError("Invalid or duplicate capability catalogue entry");
     byId.set(checked.value.id, Object.freeze({...checked.value,capability_id:checked.value.id}));
   }

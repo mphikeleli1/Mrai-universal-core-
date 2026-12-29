@@ -4,15 +4,46 @@ import { CAPABILITY_CATALOGUE } from "../src/core/capabilities/catalogue.v1.js";
 import { createCapabilityCatalogue } from "../src/core/capabilities/registry.js";
 import { decideIntakeReply } from "../src/core/intake/reply-policy.js";
 import { composeIntakeReply } from "../src/core/intake/reply-composer.v2.js";
+import { buildPromptV3 } from "../src/core/interpretation/prompts/v3.js";
 import { REPLY_TEMPLATES_V1 } from "../src/core/intake/reply-templates.v1.js";
 
 const cv=CAPABILITY_CATALOGUE.get("cv_and_applications");
 const interpretation=(kind,extra={})=>({kind,language:"en",summary:"ignored summary",capability_id:null,clarification:null,...extra});
+const createTestCatalogue=entries=>createCapabilityCatalogue([
+  {id:"fixture_os",kind:"os",label:"Fixture OS",status:"coming_soon",jurisdictions:["ZA"],
+    hint:"Fixture operations.",description:{en:"Fixture operations."}},
+  ...entries.map(entry=>({...entry,kind:"destination",serves:["fixture_os"],jurisdictions:["ZA"],
+    hint:entry.hint || entry.label+" services."}))
+]);
 
 test("greeting and mrAI overview list catalogue labels and honest statuses",()=>{
   const reply=composeIntakeReply({interpretation:interpretation("informational"),catalogue:CAPABILITY_CATALOGUE});
-  assert.match(reply,/Hi! I'm mrAI/);
-  assert.match(reply,/CV and job applications — intake only/);
+  assert.equal(reply,[
+    "Hi! I'm mrAI.",
+    "What I can do now:",
+    "• CV and job applications — intake only",
+    "Coming soon:",
+    "• WorkLife OS",
+    "• Government Services OS",
+    "• Professional OS",
+    "  ◦ Chief of Staff — coming soon",
+    "• Trades OS",
+    "  ◦ Chief of Staff — coming soon",
+    "• Tenders OS",
+    "• Marketplace OS",
+    "• NSFAS — coming soon",
+    "• SASSA — coming soon",
+    "• Home Affairs — coming soon",
+    "• Municipal services — coming soon",
+    "• SARS and business administration — coming soon",
+    "• Accommodation — coming soon",
+    "• Food and groceries — coming soon",
+    "• Travel bookings — coming soon",
+    "• CCMA help — coming soon",
+    "Not configured:",
+    "• Email assistant — not configured",
+    "…and other government services."
+  ].join("\n"));
 });
 test("known informational capability returns its approved description",()=>{
   assert.equal(composeIntakeReply({interpretation:interpretation("informational",{capability_id:cv.id}),catalogue:CAPABILITY_CATALOGUE}),cv.description.en);
@@ -29,7 +60,7 @@ test("CV proposal confirms only that the request was recorded; informational kee
   assert.equal(composeIntakeReply({interpretation:interpretation("informational",{capability_id:cv.id}),catalogue:CAPABILITY_CATALOGUE}),cv.description.en);
 });
 test("coming-soon capabilities never create tasks or promises",()=>{
-  const soon=createCapabilityCatalogue([{id:"future_service",label:"Future service",status:"coming_soon",description:{en:"This is not yet available."}}]);
+  const soon=createTestCatalogue([{id:"future_service",label:"Future service",status:"coming_soon",description:{en:"This is not yet available."}}]);
   const value=interpretation("propose",{capability_id:"future_service"});
   const decision=decideIntakeReply({interpretation:value,capabilityPack:soon.get("future_service")});
   assert.equal(decision.createTask,false);
@@ -37,7 +68,7 @@ test("coming-soon capabilities never create tasks or promises",()=>{
   assert.equal(composeIntakeReply({interpretation:value,catalogue:soon}),"Future service is coming soon.");
 });
 test("coming-soon clarification is not turned into a task or a normal clarification",()=>{
-  const soon=createCapabilityCatalogue([{id:"future_service",label:"Future service",status:"coming_soon",description:{en:"This is not yet available."}}]);
+  const soon=createTestCatalogue([{id:"future_service",label:"Future service",status:"coming_soon",description:{en:"This is not yet available."}}]);
   const value=interpretation("clarify",{capability_id:"future_service",clarification:"Which detail?"});
   const decision=decideIntakeReply({interpretation:value,capabilityPack:soon.get("future_service"),openClarification:{taskId:"old-task",label:"Old request"}});
   assert.equal(decision.createTask,false);
@@ -45,7 +76,7 @@ test("coming-soon clarification is not turned into a task or a normal clarificat
   assert.equal(composeIntakeReply({interpretation:value,catalogue:soon}),"Future service is coming soon.");
 });
 test("unconfigured capabilities are never presented as usable and never create tasks",()=>{
-  const unconfigured=createCapabilityCatalogue([{id:"unconfigured_service",label:"Passport renewal",status:"unconfigured",
+  const unconfigured=createTestCatalogue([{id:"unconfigured_service",label:"Passport renewal",status:"unconfigured",
     description:{en:"Passport renewal is ready to use."}}]);
   const entry=unconfigured.get("unconfigured_service");
   for (const kind of ["propose","clarify","informational"]) {
@@ -67,7 +98,7 @@ test("every intake decision across every catalogue status has a truthful compose
   const statuses=["available","intake_only","coming_soon","unconfigured"];
   const kinds=["propose","clarify","informational","unsupported","refuse"];
   for (const status of statuses) {
-    const catalogue=createCapabilityCatalogue([{id:"matrix_service",label:"Matrix service",status,
+    const catalogue=createTestCatalogue([{id:"matrix_service",label:"Matrix service",status,
       description:{en:"I can start Matrix service and ask you for the details."}}]);
     const entry=catalogue.get("matrix_service");
     for (const kind of kinds) {
@@ -125,7 +156,7 @@ test("clarification is the validated clarification only; injection cannot alter 
   const reply=composeIntakeReply({interpretation:interpretation("clarify",{clarification:injection,summary:injection}),catalogue:CAPABILITY_CATALOGUE});
   assert.equal(reply,injection);
   assert.equal(reply.includes("CV and job applications"),false);
-  assert.equal(CAPABILITY_CATALOGUE.list().length,1);
+  assert.equal(CAPABILITY_CATALOGUE.list().length,18);
 });
 test("empty catalogue remains safe and all replies respect WhatsApp's 4096-character limit",()=>{
   const empty=composeIntakeReply({interpretation:interpretation("informational"),catalogue:[]});
@@ -133,4 +164,53 @@ test("empty catalogue remains safe and all replies respect WhatsApp's 4096-chara
   const huge=Array.from({length:100},(_,i)=>({id:"service_"+i,label:"S".repeat(80),status:"available",description:{en:"x"}}));
   const long=composeIntakeReply({interpretation:interpretation("informational"),catalogue:huge});
   assert.ok(Array.from(long).length<=4096);
+});
+
+
+test("extensible OS and destination flow through prompt, policy and composer without sector-specific logic",()=>{
+  const os={id:"mining_os",kind:"os",label:"Mining OS",status:"coming_soon",
+    jurisdictions:["ZA"],hint:"Mining operations and services.",
+    description:{en:"Support for mining operations."}};
+  const destination={id:"mining_permits",kind:"destination",serves:["mining_os"],label:"Mining permits",
+    status:"intake_only",jurisdictions:["ZA"],hint:"Mining permit preparation.",
+    description:{en:"Prepare mining permit information."}};
+  const catalogue=createCapabilityCatalogue([os,destination]);
+  const prompt=buildPromptV3("Help with a mining permit",catalogue);
+  assert.match(prompt,/"id":"mining_os","status":"coming_soon","hint":"Mining operations and services\."/);
+  assert.match(prompt,/"id":"mining_permits","status":"intake_only","hint":"Mining permit preparation\."/);
+  assert.doesNotMatch(prompt,/"serves"|jurisdictions|open_scope|description/);
+
+  const value=interpretation("propose",{capability_id:"mining_permits"});
+  const decision=decideIntakeReply({interpretation:value,capabilityPack:catalogue.get("mining_permits")});
+  assert.equal(decision.reply,"recorded");
+  assert.equal(decision.createTask,true);
+  assert.match(composeIntakeReply({interpretation:value,decision,catalogue}),/Mining permits/);
+});
+
+test("full catalogue stays within the prompt budget and overview nests shared capabilities under their OSs",()=>{
+  const prompt=buildPromptV3("What can you do?",CAPABILITY_CATALOGUE);
+  const block=prompt.match(/Capability catalogue \(fixed, approved data\):\n([\s\S]*?)\n\nRules:/)?.[1];
+  assert.ok(block);
+  assert.ok(block.length<=2400);
+  assert.match(block,/"hint":/);
+  assert.doesNotMatch(block,/"serves"|jurisdictions|open_scope|description/);
+
+  const overview=composeIntakeReply({interpretation:interpretation("informational"),catalogue:CAPABILITY_CATALOGUE});
+  assert.match(overview,/Coming soon:/);
+  assert.match(overview,/Not configured:/);
+  assert.match(overview,/What I can do now:/);
+  assert.equal((overview.match(/Chief of Staff/g)||[]).length,2);
+  assert.match(overview,/Government Services OS/);
+  assert.match(overview,/and other government services/i);
+});
+
+
+test("open-scope government OS is recognised but cannot create a task while coming soon",()=>{
+  const value=interpretation("propose",{capability_id:"gov_services_os"});
+  const entry=CAPABILITY_CATALOGUE.get("gov_services_os");
+  const decision=decideIntakeReply({interpretation:value,capabilityPack:entry});
+  assert.equal(decision.reply,"coming_soon");
+  assert.equal(decision.createTask,false);
+  assert.equal(composeIntakeReply({interpretation:value,decision,catalogue:CAPABILITY_CATALOGUE}),
+    "Government Services OS is coming soon.");
 });
