@@ -46,13 +46,22 @@ function safeFinishReason(value) {
 function lengthBucket(value) {
   return value === 0 ? "0" : value <= 100 ? "1-100" : value <= 400 ? "101-400" : "401+";
 }
-function logInvalidOutput(raw, finishReason, failureClass) {
+export function completionTokensBucket(value) {
+  if (!Number.isSafeInteger(value) || value < 0) return "unknown";
+  if (value === 0) return "0";
+  if (value <= 400) return "1-400";
+  if (value <= 1999) return "401-1999";
+  return "2000+";
+}
+function logInvalidOutput(raw, finishReason, failureClass, completionTokens) {
   const text = typeof raw === "string" ? raw : "";
   const finish = safeFinishReason(finishReason);
   const classification = finish === "length" ? "finish_length" : failureClass;
   const allowed = ["empty","finish_length","fenced","not_json","key_mismatch","enum_invalid","length_exceeded","other"];
   const code = allowed.includes(classification) ? classification : "other";
-  console.warn("AI_OUTPUT_INVALID class=" + code + " finish=" + finish + " len_bucket=" + lengthBucket(text.length));
+  console.warn("AI_OUTPUT_INVALID class=" + code + " finish=" + finish +
+    " len_bucket=" + lengthBucket(text.length) +
+    " completion_tokens=" + completionTokensBucket(completionTokens));
 }
 function timeoutCall(promise, ms) {
   return new Promise(resolve=>{
@@ -188,12 +197,18 @@ export function createInterpretationRunner({
           let validation=null, attemptOutcome, reasonCode=null;
           if (response?.outcome==="ok") {
             validation=parseRaw(response.raw,capabilityRegistry);
-            if (validation.valid) { attemptOutcome="valid"; result=validation.value; }
-            else { attemptOutcome="invalid"; reasonCode=validation.reason; logInvalidOutput(response.raw,response.finishReason,validation.failureClass); }
+            if (validation.valid) {
+              attemptOutcome="valid"; result=validation.value;
+              console.info("AI_OUTPUT_VALID finish=" + safeFinishReason(response.finishReason) +
+                " completion_tokens=" + completionTokensBucket(response.completionTokens));
+            } else {
+              attemptOutcome="invalid"; reasonCode=validation.reason;
+              logInvalidOutput(response.raw,response.finishReason,validation.failureClass,response.completionTokens);
+            }
           } else {
             const reason=response?.reason;
-            if (reason === "EMPTY") logInvalidOutput("",response?.finishReason,"empty");
-            else if (response?.finishReason === "length") logInvalidOutput("",response.finishReason,"other");
+            if (reason === "EMPTY") logInvalidOutput("",response?.finishReason,"empty",response?.completionTokens);
+            else if (response?.finishReason === "length") logInvalidOutput("",response.finishReason,"other",response?.completionTokens);
             attemptOutcome=({TIMEOUT:"timeout",TRANSPORT:"transport",PROVIDER_5XX:"provider_5xx",PROVIDER_4XX:"provider_4xx",EMPTY:"empty"})[reason] || "transport";
             reasonCode=isReasonCode(response?.reasonCode) ? response.reasonCode : (reason==="TIMEOUT" ? "PROVIDER_TIMEOUT" : reason==="PROVIDER_4XX" ? "PROVIDER_ERROR" : reason==="EMPTY" ? "SCHEMA_INVALID" : "PROVIDER_ERROR");
           }
