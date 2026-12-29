@@ -401,7 +401,7 @@ test("301-character clarification is classified as length_exceeded", async () =>
     assert.equal((await h.runner.runOne()).status, "done");
     assert.equal(h.port.calls, 2);
     assert.equal(lines.length, 1);
-    assert.match(lines[0], /^AI_OUTPUT_INVALID class=length_exceeded finish=other len_bucket=401\+ completion_tokens=unknown$/);
+    assert.match(lines[0], /^AI_OUTPUT_INVALID class=length_exceeded finish=other requested_max=2000 completion_tokens=unknown len_bucket=401\+$/);
   } finally {
     console.warn = original;
   }
@@ -420,7 +420,7 @@ test("extra key takes precedence over an overlong clarification", async () => {
     assert.equal((await h.runner.runOne()).status, "done");
     assert.equal(h.port.calls, 2);
     assert.equal(lines.length, 1);
-    assert.match(lines[0], /^AI_OUTPUT_INVALID class=key_mismatch finish=other len_bucket=401\+ completion_tokens=unknown$/);
+    assert.match(lines[0], /^AI_OUTPUT_INVALID class=key_mismatch finish=other requested_max=2000 completion_tokens=unknown len_bucket=401\+$/);
   } finally {
     console.warn = original;
   }
