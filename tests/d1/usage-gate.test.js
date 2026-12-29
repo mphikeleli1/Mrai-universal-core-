@@ -33,6 +33,27 @@ const clock={now:()=>clockValue};
 const now=()=>clockValue;
 const auditHash="a".repeat(64);
 
+// Split SQL only on semicolons outside single-quoted string literals.
+// Doubled single quotes inside a SQL string are treated as escaped quotes.
+function splitSqlStatements(sql) {
+  const statements=[];
+  let start=0,inString=false;
+  for(let i=0;i<sql.length;i++) {
+    if(sql[i]==="'") {
+      if(inString && sql[i+1]==="'") { i++; continue; }
+      inString=!inString;
+    } else if(sql[i]===";" && !inString) {
+      const statement=sql.slice(start,i).trim();
+      if(statement) statements.push(statement);
+      start=i+1;
+    }
+  }
+  const tail=sql.slice(start).trim();
+  if(tail) statements.push(tail);
+  if(inString) throw new Error("Unterminated SQL string literal");
+  return statements;
+}
+
 before(async()=>{
   execFileSync("wrangler",["d1","migrations","apply","mrai-core-local-tests","--local","--config",configPath,"--persist-to",persistPath],
     {cwd:root,stdio:"inherit",env:{...process.env,CLOUDFLARE_SEND_METRICS:"false"}});
@@ -145,7 +166,7 @@ test("missing cost bounds or platform limits deny before any usage reservation",
   for(const role of ["primary","primary_retry"]) await db.prepare(`INSERT INTO operation_cost_bounds
     (op_type,model_role,max_input_tokens,max_output_tokens,input_price_micro_zar_per_mtok,
      output_price_micro_zar_per_mtok,worst_case_cost_micro_zar,currency,effective_from)
-    VALUES('interpretation_text',?,21008,400,1,1,1,'ZAR','2026-12-26T00:00:00.000Z')`).bind(role).run();
+    VALUES('interpretation_text',?,21008,2000,1,1,1,'ZAR','2026-12-26T00:00:00.000Z')`).bind(role).run();
   await db.batch([
     db.prepare("INSERT INTO platform_limits(kind,limit_cost_micro_zar,currency,effective_from) VALUES('day',1000000,'ZAR','2026-12-26T00:00:00.000Z')"),
     db.prepare("INSERT INTO platform_limits(kind,limit_cost_micro_zar,currency,effective_from) VALUES('month',5000000,'ZAR','2026-12-26T00:00:00.000Z')")
@@ -628,7 +649,7 @@ test("reviewed live cost SQL and 2,000-token output budget apply on migrated D1 
   }
   const outputBudgetSql=readFileSync(join(root,"sql/live-reviewed/20261229-gemma4-output-budget.sql"),"utf8")
     .replace(/^--.*$/gm,"");
-  const outputBudgetStatements=outputBudgetSql.split(";").map(item=>item.trim()).filter(Boolean);
+  const outputBudgetStatements=splitSqlStatements(outputBudgetSql);
   for(const [index,statement] of outputBudgetStatements.entries()) {
     const quoteCount=(statement.match(/'/g)??[]).length;
     assert.equal(quoteCount%2,0,"Output-budget SQL statement "+(index+1)+" has balanced single quotes");
