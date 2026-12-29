@@ -59,3 +59,15 @@ test("local Wrangler configuration cannot target a remote or disable enforcement
   assert.equal(config.env,undefined);
   assert.doesNotMatch(await readFile(new URL("../wrangler.jsonc",import.meta.url),"utf8"),/USAGE_ENFORCEMENT\s*[:=]\s*["']off["']/);
 });
+
+
+test("every reply emitted by decideIntakeReply is accepted by the interpretation_handling schema",async()=>{
+  const policy=await readFile(new URL("../src/core/intake/reply-policy.js",import.meta.url),"utf8");
+  const migration=await readFile(new URL("../migrations/0007_interpretation_handling_reply_kinds.sql",import.meta.url),"utf8");
+  const emitted=[...policy.matchAll(/reply:"([a-z_]+)"/g)].map(match=>match[1]);
+  const check=migration.match(/reply_kind TEXT NOT NULL CHECK\(reply_kind IN \(([\s\S]*?)\)\)/);
+  assert.ok(check,"reply_kind CHECK constraint must be present");
+  const accepted=[...check[1].matchAll(/'([a-z_]+)'/g)].map(match=>match[1]);
+  assert.ok(emitted.length>0,"reply policy must expose its reply decisions");
+  assert.deepEqual([...new Set(emitted)].sort(),[...new Set(accepted)].sort());
+});
