@@ -45,7 +45,7 @@ test("typed catalogue validates OS membership, jurisdictions and open scope",()=
   assert.equal(catalogue.get("mining_os").kind,"os");
   assert.deepEqual(catalogue.get("mining_permits").serves,["mining_os"]);
   assert.equal(validateCapabilityCatalogueEntry({...os,serves:["mining_os"]}).reason,"CATALOGUE_OS_SERVES_INVALID");
-  assert.equal(createCapabilityCatalogue([os,{...destination,serves:["unknown_os"]}]).get("mining_permits"),null);
+  assert.throws(()=>createCapabilityCatalogue([os,{...destination,serves:["unknown_os"]}]),/Invalid/);
 });
 test("typed catalogue rejects invalid taxonomy, jurisdiction and hint fields",()=>{
   const os={id:"sample_os",kind:"os",label:"Sample OS",status:"coming_soon",
