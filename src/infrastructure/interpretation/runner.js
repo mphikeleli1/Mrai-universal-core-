@@ -100,7 +100,8 @@ function logInvalidOutput(raw, finishReason, failureClass, completionTokens, req
   const classification = finish === "length" ? "finish_length" : failureClass;
   const allowed = ["empty","finish_length","fenced","not_json","key_mismatch","enum_invalid","length_exceeded","other"];
   const code = allowed.includes(classification) ? classification : "other";
-  const safeReasons = ["SCHEMA_INVALID","UNKNOWN_CAPABILITY","PROPOSE_WITHOUT_CAPABILITY","CAPABILITY_NOT_ALLOWED","CLARIFY_WITHOUT_QUESTION"];\n  const safeDetails = ["V_OBJECT","V_KEYS","V_VERSION","V_KIND","V_LANGUAGE","V_SUMMARY","V_CAPABILITY_TYPE","V_CLARIFICATION","V_CONFIDENCE","V_FLAGS"];
+  const safeReasons = ["SCHEMA_INVALID","UNKNOWN_CAPABILITY","PROPOSE_WITHOUT_CAPABILITY","CAPABILITY_NOT_ALLOWED","CLARIFY_WITHOUT_QUESTION"];
+  const safeDetails = ["V_OBJECT","V_KEYS","V_VERSION","V_KIND","V_LANGUAGE","V_SUMMARY","V_CAPABILITY_TYPE","V_CLARIFICATION","V_CONFIDENCE","V_FLAGS"];
   const reason = safeReasons.includes(diagnosticReason) ? diagnosticReason : "SCHEMA_INVALID";
   const safeSubClasses = ["empty","no_brace","parse_error","text_before_json","text_after_json","multiple_objects","not_object","reasoning_only","other_unknown"];
   const safeFenceSubClasses = ["unclosed","text_outside","multiple_fences","non_json_inside","empty_inside"];
