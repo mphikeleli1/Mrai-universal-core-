@@ -385,3 +385,22 @@ test("schema-supported refuse kind is accepted and language limit is twelve code
   assert.equal(validateInterpretation({...valid,language:"abcdefghijkl"}).valid,true);
   assert.equal(validateInterpretation({...valid,language:"abcdefghijklm"}).valid,false);
 });
+
+test("301-character clarification is classified as length_exceeded", async () => {
+  const original = console.warn;
+  const lines = [];
+  console.warn = value => lines.push(String(value));
+  try {
+    const tooLong = { ...valid, kind: "clarify", clarification: "x".repeat(301) };
+    const h = harness({ responses: [
+      { outcome: "ok", raw: encoded(tooLong) },
+      { outcome: "ok", raw: encoded(valid) }
+    ] });
+    assert.equal((await h.runner.runOne()).status, "done");
+    assert.equal(h.port.calls, 2);
+    assert.equal(lines.length, 1);
+    assert.match(lines[0], /^AI_OUTPUT_INVALID class=length_exceeded finish=other len_bucket=101-400$/);
+  } finally {
+    console.warn = original;
+  }
+});
