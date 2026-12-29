@@ -16,6 +16,9 @@ test("approved capability catalogue entry passes the data-only contract",()=>{
 test("catalogue rejects duplicate ids and invalid statuses",()=>{
   assert.throws(()=>createCapabilityCatalogue([cv,{...cv,label:"Duplicate"}]),/duplicate/);
   assert.equal(validateCapabilityCatalogueEntry({...cv,status:"execute_now"}).valid,false);
+  const unconfigured={...cv,status:"unconfigured"};
+  assert.equal(validateCapabilityCatalogueEntry(unconfigured).valid,true);
+  assert.equal(createCapabilityCatalogue([unconfigured]).get(cv.id).status,"unconfigured");
   assert.equal(validateCapabilityCatalogueEntry({...cv,execute:"send"}).valid,false);
 });
 test("model-returned capability id must exist in the catalogue",()=>{
