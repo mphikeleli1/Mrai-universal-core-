@@ -9,10 +9,14 @@ export function decideIntakeReply({interpretation,capabilityPack=null,openClarif
   if (interpretation.kind === "propose") {
     if (!packMatches) return Object.freeze({reply:"unsupported_capability",createTask:false,initialState:null,taskId:null});
     if (statusOf(capabilityPack) === "coming_soon") return Object.freeze({reply:"coming_soon",createTask:false,initialState:null,taskId:null});
+    if (statusOf(capabilityPack) === "unconfigured") return Object.freeze({reply:"unconfigured",createTask:false,initialState:null,taskId:null});
     if (!["available","intake_only"].includes(statusOf(capabilityPack))) return Object.freeze({reply:"unsupported_capability",createTask:false,initialState:null,taskId:null});
     return Object.freeze({reply:"recorded",createTask:true,initialState:"RECEIVED",taskId:null});
   }
   if (interpretation.kind === "clarify") {
+    if (packMatches && statusOf(capabilityPack) === "unconfigured") {
+      return Object.freeze({reply:"unconfigured",createTask:false,initialState:null,taskId:null});
+    }
     if (packMatches && statusOf(capabilityPack) === "coming_soon") {
       return Object.freeze({reply:"coming_soon",createTask:false,initialState:null,taskId:null});
     }
