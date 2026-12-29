@@ -327,10 +327,10 @@ async function main() {
   const bindings = extractBindings(settings);
   const flags = extractVars(bindings);
   const aiConfig = inspectAiConfiguration(bindings);
-  process.stdout.write("AI_BINDING=" + (aiConfig.aiBinding ? "present" : "missing") + "\n");
-  process.stdout.write("AI_PRIMARY_MODEL=" + (aiConfig.primaryModel ? "present" : "missing") + "\n");
-  process.stdout.write("AI_FALLBACK_MODEL=" + (aiConfig.fallbackModel ? "present" : "missing") + "\n");
-  process.stdout.write("AI_MODEL_SLOTS=" + (aiConfig.modelsMatch ? "same" : "different_or_missing") + "\n");
+  process.stdout.write("AI_BINDING=" + (aiConfig.aiBinding ? "present" : "missing") + "\\n");
+  process.stdout.write("AI_PRIMARY_MODEL=" + (aiConfig.primaryModel ? "present" : "missing") + "\\n");
+  process.stdout.write("AI_FALLBACK_MODEL=" + (aiConfig.fallbackModel ? "present" : "missing") + "\\n");
+  process.stdout.write("AI_MODEL_SLOTS=" + (aiConfig.modelsMatch ? "same" : "different_or_missing") + "\\n");
   for (const name of LIVE_FLAG_NAMES) {
     const value = flags[name];
     if (value === "on" || value === "off") process.stdout.write("FLAG " + name + "=" + value + "\n");
@@ -416,7 +416,7 @@ async function main() {
     try {
       const recentJobs = await runD1Query(LIVE_PIPELINE_RECENT_JOBS_QUERY);
       if (!Array.isArray(recentJobs) || recentJobs.length > 10) { const error = new Error("Invalid recent job report shape"); error.code = "D1_ROW_INVALID"; throw error; }
-      process.stdout.write("RECENT_JOBS count=" + recentJobs.length + "\n");
+      process.stdout.write("RECENT_JOBS count=" + recentJobs.length + "\\n");
       for (const row of recentJobs) process.stdout.write(formatRecentJobRow(row) + "\n");
       pass("d1_query=recent_jobs");
     } catch (error) {
