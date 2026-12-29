@@ -848,10 +848,10 @@ test("D1 migration 0007 preserves genuine handler-created rows and all relationa
 
 test("real D1 intake persists all ten reply kinds and creates no tasks for coming_soon or unconfigured",async()=>{
   const available=fixturePack("fixture.available","available service");
-  const comingSoon={...fixturePack("fixture.coming","coming soon service"),status:"coming_soon"};
+  const comingSoonPack={...fixturePack("fixture.coming","coming soon service"),status:"coming_soon"};
   const unconfigured={...fixturePack("fixture.unconfigured","unconfigured service"),status:"unconfigured"};
   const mismatch=fixturePack("fixture.other","other service");
-  const packs=new Map([[available.capability_id,available],[comingSoon.capability_id,comingSoon],
+  const packs=new Map([[available.capability_id,available],[comingSoonPack.capability_id,comingSoonPack],
     [unconfigured.capability_id,unconfigured],[mismatch.capability_id,mismatch]]);
   const registry={
     get(id){return id==="fixture.mismatch"?mismatch:(packs.get(id)||null);},
