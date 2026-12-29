@@ -33,6 +33,14 @@ test("coming-soon capabilities never create tasks or promises",()=>{
   assert.equal(decision.reply,"coming_soon");
   assert.equal(composeIntakeReply({interpretation:value,catalogue:soon}),"Future service is coming soon.");
 });
+test("coming-soon clarification is not turned into a task or a normal clarification",()=>{
+  const soon=createCapabilityCatalogue([{id:"future_service",label:"Future service",status:"coming_soon",description:{en:"This is not yet available."}}]);
+  const value=interpretation("clarify",{capability_id:"future_service",clarification:"Which detail?"});
+  const decision=decideIntakeReply({interpretation:value,capabilityPack:soon.get("future_service"),openClarification:{taskId:"old-task",label:"Old request"}});
+  assert.equal(decision.createTask,false);
+  assert.equal(decision.reply,"coming_soon");
+  assert.equal(composeIntakeReply({interpretation:value,catalogue:soon}),"Future service is coming soon.");
+});
 test("unsupported replies include the same catalogue overview; refusal remains unchanged",()=>{
   const unsupported=composeIntakeReply({interpretation:interpretation("unsupported"),catalogue:CAPABILITY_CATALOGUE});
   assert.match(unsupported,/I can't help with that request yet/);

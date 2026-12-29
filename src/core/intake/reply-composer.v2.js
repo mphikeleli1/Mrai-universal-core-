@@ -37,15 +37,15 @@ export function composeIntakeReply({interpretation,catalogue=[]}={}) {
     entries.find(item => (item.id || item.capability_id) === id) || null;
   let reply;
   if (interpretation.kind === "refuse") reply = REPLY_TEMPLATES_V2.refuse;
-  else if (interpretation.kind === "clarify") reply = interpretation.clarification || REPLY_TEMPLATES_V2.unsupported;
+  else if (entry?.status === "coming_soon" && ["propose","clarify"].includes(interpretation.kind)) {
+    reply = REPLY_TEMPLATES_V2.coming_soon.replace("{{capability_label}}",entry.label);
+  } else if (interpretation.kind === "clarify") reply = interpretation.clarification || REPLY_TEMPLATES_V2.unsupported;
   else if (interpretation.kind === "informational") {
     reply = entry ? descriptionFor(entry,interpretation.language) : overview(entries);
   } else if (interpretation.kind === "unsupported") {
     reply = REPLY_TEMPLATES_V2.unsupported + (entries.length ? "\n\n" + overview(entries) : "");
   } else if (!entry) {
     reply = REPLY_TEMPLATES_V2.unsupported + (entries.length ? "\n\n" + overview(entries) : "");
-  } else if (entry.status === "coming_soon") {
-    reply = REPLY_TEMPLATES_V2.coming_soon.replace("{{capability_label}}",entry.label);
   } else {
     reply = descriptionFor(entry,interpretation.language) || ("I've recorded your request for " + entry.label + ".");
   }

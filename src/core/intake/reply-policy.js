@@ -13,12 +13,14 @@ export function decideIntakeReply({interpretation,capabilityPack=null,openClarif
     return Object.freeze({reply:"recorded",createTask:true,initialState:"RECEIVED",taskId:null});
   }
   if (interpretation.kind === "clarify") {
+    if (packMatches && statusOf(capabilityPack) === "coming_soon") {
+      return Object.freeze({reply:"coming_soon",createTask:false,initialState:null,taskId:null});
+    }
     if (openClarification) {
       return Object.freeze({reply:"waiting",createTask:false,initialState:null,
         taskId:openClarification.taskId,capabilityLabel:openClarification.label});
     }
     if (!packMatches) return Object.freeze({reply:"model_clarification",createTask:false,initialState:null,taskId:null});
-    if (statusOf(capabilityPack) === "coming_soon") return Object.freeze({reply:"coming_soon",createTask:false,initialState:null,taskId:null});
     if (!["available","intake_only"].includes(statusOf(capabilityPack))) return Object.freeze({reply:"model_clarification",createTask:false,initialState:null,taskId:null});
     return Object.freeze({reply:"clarification",createTask:true,initialState:"CLARIFYING",taskId:null});
   }
