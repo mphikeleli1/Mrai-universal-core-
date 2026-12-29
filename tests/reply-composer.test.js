@@ -146,8 +146,8 @@ test("extensible OS and destination flow through prompt, policy and composer wit
     description:{en:"Prepare mining permit information."}};
   const catalogue=createCapabilityCatalogue([os,destination]);
   const prompt=buildPromptV3("Help with a mining permit",catalogue);
-  assert.match(prompt,/"id":"mining_os","status":"coming_soon","hint":"Mining operations and services\\."/);
-  assert.match(prompt,/"id":"mining_permits","status":"intake_only","hint":"Mining permit preparation\\."/);
+  assert.match(prompt,/"id":"mining_os","status":"coming_soon","hint":"Mining operations and services\."/);
+  assert.match(prompt,/"id":"mining_permits","status":"intake_only","hint":"Mining permit preparation\."/);
   assert.doesNotMatch(prompt,/"serves"|jurisdictions|open_scope|description/);
 
   const value=interpretation("propose",{capability_id:"mining_permits"});
@@ -159,7 +159,7 @@ test("extensible OS and destination flow through prompt, policy and composer wit
 
 test("full catalogue stays within the prompt budget and overview nests shared capabilities under their OSs",()=>{
   const prompt=buildPromptV3("What can you do?",CAPABILITY_CATALOGUE);
-  const block=prompt.match(/Capability catalogue \\(fixed, approved data\\):\\n([\\s\\S]*?)\\n\\nRules:/)?.[1];
+  const block=prompt.match(/Capability catalogue \(fixed, approved data\):\n([\s\S]*?)\n\nRules:/)?.[1];
   assert.ok(block);
   assert.ok(block.length<=2400);
   assert.match(block,/"hint":/);
