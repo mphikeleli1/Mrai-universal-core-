@@ -28,7 +28,7 @@ test("pipeline timing queries are bounded SELECT-only diagnostics", () => {
     assert.doesNotMatch(sql, /payload|ciphertext|message_text|body_text|phone_number|chat_id/i);
   }
   assert.match(LIVE_PIPELINE_TIMING_JOBS_QUERY, /LIMIT 5/);
-  assert.match(LIVE_PIPELINE_TIMING_OUTBOUND_ATTEMPTS_QUERY, /LIMIT 50/);
+  assert.match(LIVE_PIPELINE_TIMING_OUTBOUND_ATTEMPTS_QUERY, /LIMIT 51/);
   assert.match(LIVE_PIPELINE_TIMING_DELIVERY_QUERY, /LIMIT 100/);
   assert.match(LIVE_WORKPLACE_FAILURE_ATTEMPTS_QUERY, /LIMIT 11/);
   assert.doesNotMatch(LIVE_WORKPLACE_FAILURE_ATTEMPTS_QUERY, /41aa94f2e2d71808/);
@@ -126,6 +126,6 @@ test("timing report uses one bound cohort and has no hard-coded workplace job ID
   assert.match(source, /runD1Query\(LIVE_PIPELINE_TIMING_OUTBOUND_ATTEMPTS_QUERY, cohortParams\)/);
   assert.match(source, /runD1Query\(LIVE_PIPELINE_TIMING_DELIVERY_QUERY, cohortParams\)/);
   assert.match(source, /JSON\.stringify\(\{ sql, params \}\)/);
-  assert.match(source, /PASS d1_read=complete/);
+  assert.match(source, /pass\("d1_read=complete"\)/);
   assert.doesNotMatch(source, /41aa94f2e2d71808/);
 });
