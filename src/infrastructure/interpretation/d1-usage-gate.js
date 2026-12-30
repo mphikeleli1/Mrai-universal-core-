@@ -157,7 +157,7 @@ export function createD1UsageGate({
     } catch(error) {
       // Only the intentional usage_abort CHECK failure means "skip this row".
       // All other D1 errors must propagate so infrastructure failures stay visible.
-      if(/CHECK constraint failed:\\s*x\\s*=\\s*0/i.test(String(error?.message??error))) return false;
+      if(/CHECK constraint failed:\s*x\s*=\s*0/i.test(String(error?.message??error))) return false;
       throw error;
     }
   }
