@@ -8,6 +8,7 @@ import { pathToFileURL } from "node:url";
 import { createD1UsageGate } from "../../src/infrastructure/interpretation/d1-usage-gate.js";
 import { createD1InterpretationJobRepository } from "../../src/infrastructure/interpretation/job-repository.js";
 import { createInterpretationRunner } from "../../src/infrastructure/interpretation/runner.js";
+import { createInterpretationSweeper } from "../../src/infrastructure/interpretation/sweeper.js";
 import { createFakeInterpreter } from "../../src/infrastructure/interpretation/fake-interpreter.js";
 import { createD1IntakeHandler } from "../../src/infrastructure/intake/handler.js";
 import { createD1TaskRepository } from "../../src/infrastructure/d1/task-repository.js";
@@ -341,4 +342,59 @@ test("GLM reviewed SQL preserves active daily and monthly platform limits",async
     {audit_id:"live-platform-limit-day-20261229",after_hash:"7af49f13ee31dd31fad48948227ebcf3994158cd73968125b10d5dc5d3a271c1"},
     {audit_id:"live-platform-limit-month-20261229",after_hash:"ccdfc70560726b17504f68ff18562d0552aa71e4913d490fc7bbc54225e6b1a6"}
   ],"the reviewed platform-limit audit hashes match the inserted rows");
+});
+
+
+test("D1 sweep finalises user A allowance denial and still completes user B eligible job",async()=>{
+  const fixture=await makeFixture([{outcome:"ok",raw:JSON.stringify(informational)}]);
+  const ownerB="real-usage-integration-user-B-"+(++fixtureSequence);
+  const conversationB="real-usage-integration-conversation-B-"+fixtureSequence;
+  const inboundEventB="real-usage-integration-event-B-"+fixtureSequence;
+  const inboundPayloadB="real-usage-integration-payload-B-"+fixtureSequence;
+  await db.prepare("INSERT INTO identities(user_id,lookup_hash,lookup_key_id,status,created_at,updated_at) VALUES(?,?,?,'active',?,?)")
+    .bind(ownerB,"lookup-real-usage-B-"+fixtureSequence,"lookup-key",now,now).run();
+  await db.prepare("INSERT INTO conversations(conversation_id,owner_user_id,channel,status,created_at,updated_at) VALUES(?,?,'whatsapp','active',?,?)")
+    .bind(conversationB,ownerB,now,now).run();
+  const sealedB=await fixture.payloadSealer.seal({payloadId:inboundPayloadB,ownerUserId:ownerB,
+    purpose:"whatsapp-inbound",plaintext:JSON.stringify({type:"text",text:"What can you do?"}),keyId:"seal-key"});
+  await db.prepare(`INSERT INTO protected_payloads
+    (payload_id,owner_user_id,purpose,key_id,algorithm,nonce_b64,ciphertext_b64,auth_tag_b64,created_at)
+    VALUES(?,?,?,?,?,?,?,?,?)`)
+    .bind(inboundPayloadB,ownerB,"whatsapp-inbound","seal-key",sealedB.algorithm,
+      sealedB.nonceB64,sealedB.ciphertextB64,sealedB.authTagB64,now).run();
+  await db.prepare(`INSERT INTO inbound_events
+    (event_id,channel,provider_message_id,provider_event_type,provider_status,owner_user_id,
+     conversation_id,payload_id,provider_timestamp,received_at,processing_status)
+    VALUES(?,'whatsapp',?,'incomingMessageReceived',NULL,?,?,?,?,?,'RECEIVED_PENDING_INTERPRETATION')`)
+    .bind(inboundEventB,"provider-real-usage-message-B-"+fixtureSequence,ownerB,conversationB,inboundPayloadB,1798548000,now).run();
+  assert.equal(await fixture.jobRepository.createRecentJobs({limit:10}),1);
+  const gate={
+    async reserve({ownerUserId}) {
+      if(ownerUserId===owner) return {allowed:false,reason:"ALLOWANCE_EXHAUSTED"};
+      return {allowed:true,reservationId:"reservation-user-B"};
+    },
+    prepareCommit(){return [];},
+    prepareRelease(){return [];},
+    reservationGuard(){return {sql:"1=1",params:[]};}
+  };
+  const runner=createInterpretationRunner({
+    jobRepository:fixture.jobRepository,interpreterPort:fixture.interpreterPort,usageGate:gate,
+    payloadSealer:fixture.payloadSealer,activeSealKeyId:"seal-key",clock,idGenerator,
+    appEnv:"test",enforcement:"off",enabled:"on"
+  });
+  const sweeper=createInterpretationSweeper({
+    jobRepository:fixture.jobRepository,runner,usageGate:gate,enabled:"on"
+  });
+  const result=await sweeper.run();
+  assert.equal(result.processed,2,"both the definitive denial and eligible job are handled");
+  assert.equal(fixture.interpreterPort.calls,1,"only user B reaches the AI");
+  const statuses=await db.prepare(`SELECT owner_user_id,status FROM interpretation_jobs
+    WHERE inbound_event_id IN (?,?) ORDER BY owner_user_id`).bind(inboundEvent,inboundEventB).all();
+  assert.deepEqual(statuses.results,[
+    {owner_user_id:owner,status:"FAILED_FINAL"},
+    {owner_user_id:ownerB,status:"DONE"}
+  ]);
+  const deniedReservations=await db.prepare("SELECT COUNT(*) AS n FROM usage_reservations WHERE job_id=(SELECT job_id FROM interpretation_jobs WHERE inbound_event_id=?)")
+    .bind(inboundEvent).first();
+  assert.equal(deniedReservations.n,0,"user A denial creates no reservation");
 });
