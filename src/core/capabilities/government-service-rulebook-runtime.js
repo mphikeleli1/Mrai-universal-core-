@@ -55,7 +55,9 @@ function freezeData(value) {
   if (Array.isArray(value)) return Object.freeze(value.map(freezeData));
   if (value !== null && typeof value === "object") {
     const copy = {};
-    for (const key of Reflect.ownKeys(value)) copy[key] = freezeData(value[key]);
+    for (const key of Reflect.ownKeys(value)) Object.defineProperty(copy, key, {
+      value: freezeData(value[key]), enumerable: true, writable: false, configurable: false
+    });
     return Object.freeze(copy);
   }
   return value;
