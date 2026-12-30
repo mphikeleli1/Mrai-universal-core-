@@ -188,6 +188,10 @@ export function evaluateGovernmentRule({
   if (typeof evaluator !== "function") return unavailable("EVALUATOR_NOT_REGISTERED");
   const checkedDescriptor = validateGovernmentServiceDescriptor(descriptor);
   if (!checkedDescriptor.valid) return unavailable("DESCRIPTOR_INVALID");
+  if (!checkedDescriptor.value.rulebook_refs.some(ref =>
+    ref.id === rulebook.rulebook_id && ref.version === rulebook.version)) {
+    return unavailable("RULEBOOK_NOT_REFERENCED");
+  }
   if (rulebook.service_id !== checkedDescriptor.value.service_id ||
       rulebook.authority_id !== checkedDescriptor.value.authority_id ||
       rulebook.jurisdiction !== checkedDescriptor.value.jurisdiction) {
