@@ -3,11 +3,29 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
   GOVERNMENT_SERVICE_EVALUATORS,
-  resolveRulebook,
-  evaluateGovernmentRule,
-  verifyGovernmentServiceSet
+  createGovernmentRuleRuntime,
+  evaluateGovernmentRule
 } from "../src/core/capabilities/government-service-rulebook-runtime.js";
 import { validateGovernmentServiceRulebook } from "../src/core/capabilities/government-service-contract.js";
+
+const fixtureEvaluators = Object.freeze({
+  g2_test_fixture_echo: (parameters, inputs) => ({
+    parameters,
+    inputs,
+    parameters_frozen: Object.isFrozen(parameters),
+    inputs_frozen: Object.isFrozen(inputs)
+  }),
+  g2_test_fixture_throws: () => { throw new Error("private evaluator detail"); },
+  g2_test_fixture_function_output: () => ({ unsafe: () => true }),
+  g2_test_fixture_accessor_output: () => {
+    const output = {};
+    Object.defineProperty(output, "unsafe", { enumerable: true, get: () => "value" });
+    return output;
+  },
+  g2_test_fixture_oversized_output: () => ({ payload: "x".repeat(16 * 1024 + 1) })
+});
+const fixtureRuntime = createGovernmentRuleRuntime({ evaluators: fixtureEvaluators });
+
 
 const descriptor = (overrides = {}) => ({
   schema_version: "v2",
@@ -79,20 +97,20 @@ test("CURRENT rulebook evaluates and returns complete provenance", () => {
 
 test("future rulebooks are unavailable and do not evaluate", () => {
   const future = rulebook({ effective_from: "2026-05-01", reviewed_at: "2026-05-01", review_expires: "2026-12-31" });
-  assert.equal(resolveRulebook("sample_rules", [future], "2026-04-30").status, "NOT_YET_EFFECTIVE");
+  assert.equal(fixtureRuntime.resolveRulebook("sample_rules", [future], "2026-04-30").status, "NOT_YET_EFFECTIVE");
   assert.equal(evaluate({ rulebooks: [future], checkedAt: "2026-04-30" }).reason, "NOT_YET_EFFECTIVE");
 });
 
 test("review expiry is inclusive through the entire expiry day", () => {
   const expiring = rulebook({ review_expires: "2026-04-01" });
-  assert.equal(resolveRulebook("sample_rules", [expiring], "2026-04-01").status, "CURRENT");
-  assert.equal(resolveRulebook("sample_rules", [expiring], "2026-04-02").status, "REVIEW_EXPIRED");
+  assert.equal(fixtureRuntime.resolveRulebook("sample_rules", [expiring], "2026-04-01").status, "CURRENT");
+  assert.equal(fixtureRuntime.resolveRulebook("sample_rules", [expiring], "2026-04-02").status, "REVIEW_EXPIRED");
   assert.equal(evaluate({ rulebooks: [expiring], checkedAt: "2026-04-02" }).reason, "REVIEW_EXPIRED");
 });
 
 test("invalid or missing checkedAt fails closed", () => {
   for (const checkedAt of [undefined, null, "2026-02-30", "2026-04-01T12:00:00Z", "not-a-date"]) {
-    assert.equal(resolveRulebook("sample_rules", [rulebook()], checkedAt).status, "UNKNOWN");
+    assert.equal(fixtureRuntime.resolveRulebook("sample_rules", [rulebook()], checkedAt).status, "UNKNOWN");
   }
   assert.equal(evaluate({ checkedAt: undefined }).reason, "CHECKED_AT_INVALID");
 });
@@ -100,7 +118,7 @@ test("invalid or missing checkedAt fails closed", () => {
 test("latest effective version is selected and no older-version fallback occurs", () => {
   const older = rulebook({ version: "1.0", effective_from: "2026-01-01", review_expires: "2026-12-31" });
   const newer = rulebook({ version: "2.0", effective_from: "2026-06-01", reviewed_at: "2026-06-01", review_expires: "2026-06-30" });
-  const result = resolveRulebook("sample_rules", [older, newer], "2026-07-01");
+  const result = fixtureRuntime.resolveRulebook("sample_rules", [older, newer], "2026-07-01");
   assert.equal(result.status, "REVIEW_EXPIRED");
   assert.equal(result.rulebook.version, "2.0");
 });
@@ -108,7 +126,7 @@ test("latest effective version is selected and no older-version fallback occurs"
 test("same-effective-date competing versions are ambiguous and fail closed", () => {
   const first = rulebook({ version: "1.0" });
   const second = rulebook({ version: "2.0" });
-  assert.equal(resolveRulebook("sample_rules", [first, second], "2026-04-01").status, "UNKNOWN");
+  assert.equal(fixtureRuntime.resolveRulebook("sample_rules", [first, second], "2026-04-01").status, "UNKNOWN");
 });
 
 test("evaluation refuses a valid but descriptor-unreferenced rulebook", () => {
@@ -202,13 +220,27 @@ test("v2 parameters reject accessors, excess depth and oversized JSON", () => {
 test("verifyGovernmentServiceSet validates references, service, authority, jurisdiction and every evaluator", () => {
   const d = descriptor();
   const r = rulebook();
-  assert.deepEqual(verifyGovernmentServiceSet([d], [r]), { valid: true });
-  assert.equal(verifyGovernmentServiceSet([d], []).reason, "RULEBOOK_REFERENCE_UNRESOLVED");
-  assert.equal(verifyGovernmentServiceSet([d], [rulebook({ service_id: "other_service" })]).reason, "RULEBOOK_SERVICE_MISMATCH");
-  assert.equal(verifyGovernmentServiceSet([d], [rulebook({ authority_id: "other_authority" })]).reason, "RULEBOOK_AUTHORITY_MISMATCH");
-  assert.equal(verifyGovernmentServiceSet([d], [rulebook({ jurisdiction: "US" })]).reason, "RULEBOOK_JURISDICTION_MISMATCH");
-  assert.equal(verifyGovernmentServiceSet([], [rulebook({ evaluator_ids: ["not_registered"] })]).reason, "RULEBOOK_EVALUATOR_UNREGISTERED");
-  assert.equal(verifyGovernmentServiceSet([], [rulebook({ evaluator_ids: ["constructor"] })]).reason, "RULEBOOK_EVALUATOR_UNREGISTERED");
+  assert.deepEqual(fixtureRuntime.verifyGovernmentServiceSet([d], [r]), { valid: true });
+  assert.equal(fixtureRuntime.verifyGovernmentServiceSet([d], []).reason, "RULEBOOK_REFERENCE_UNRESOLVED");
+  assert.equal(fixtureRuntime.verifyGovernmentServiceSet([d], [rulebook({ service_id: "other_service" })]).reason, "RULEBOOK_SERVICE_MISMATCH");
+  assert.equal(fixtureRuntime.verifyGovernmentServiceSet([d], [rulebook({ authority_id: "other_authority" })]).reason, "RULEBOOK_AUTHORITY_MISMATCH");
+  assert.equal(fixtureRuntime.verifyGovernmentServiceSet([d], [rulebook({ jurisdiction: "US" })]).reason, "RULEBOOK_JURISDICTION_MISMATCH");
+  assert.equal(fixtureRuntime.verifyGovernmentServiceSet([], [rulebook({ evaluator_ids: ["not_registered"] })]).reason, "RULEBOOK_EVALUATOR_UNREGISTERED");
+  assert.equal(fixtureRuntime.verifyGovernmentServiceSet([], [rulebook({ evaluator_ids: ["constructor"] })]).reason, "RULEBOOK_EVALUATOR_UNREGISTERED");
+});
+
+test("production evaluator registry is frozen and empty; default runtime rejects test fixtures", () => {
+  assert.equal(Object.isFrozen(GOVERNMENT_SERVICE_EVALUATORS), true);
+  assert.deepEqual(Object.keys(GOVERNMENT_SERVICE_EVALUATORS), []);
+  const result = evaluateGovernmentRule({
+    descriptor: descriptor(),
+    rulebooks: [rulebook()],
+    rulebookId: "sample_rules",
+    evaluatorId: "g2_test_fixture_echo",
+    inputs: validInputs(),
+    checkedAt: "2026-04-01"
+  });
+  assert.deepEqual(result, { status: "UNAVAILABLE", reason: "EVALUATOR_NOT_REGISTERED" });
 });
 
 test("runtime source contains no ambient side effects, dynamic execution or infrastructure imports", () => {
