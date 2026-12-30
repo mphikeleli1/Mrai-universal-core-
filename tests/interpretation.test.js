@@ -15,7 +15,7 @@ import { PROMPT_V3, PROMPT_SHA256 as PROMPT_V3_SHA256, PROMPT_VERSION as PROMPT_
 import { PROMPT_V4, PROMPT_SHA256 as PROMPT_V4_SHA256, PROMPT_VERSION as PROMPT_V4_VERSION } from "../src/core/interpretation/prompts/v4.js";
 import { CAPABILITY_CATALOGUE } from "../src/core/capabilities/catalogue.v1.js";
 import { createFakeInterpreter } from "../src/infrastructure/interpretation/fake-interpreter.js";
-import { createInterpretationRunner, LOCAL_UNSUPPORTED_RESULT } from "../src/infrastructure/interpretation/runner.js";
+import { createInterpretationRunner, INTERPRETER_TIMEOUT_MS, LOCAL_UNSUPPORTED_RESULT } from "../src/infrastructure/interpretation/runner.js";
 import { selectUsageGate, denyAllGate, unmeteredGate, assertRealAdapterAllowed } from "../src/infrastructure/interpretation/usage-gates.js";
 import { createInterpretationSweeper } from "../src/infrastructure/interpretation/sweeper.js";
 
@@ -24,7 +24,7 @@ const valid = Object.freeze({
   capability_id:null,clarification:null,confidence:"medium",flags:[]
 });
 const encoded = value => JSON.stringify(value);
-function harness({ responses=[], body={type:"text",text:"hello"}, gate, enabled="on", contextProvider=null, interpreterPort=null }={}) {
+function harness({ responses=[], body={type:"text",text:"hello"}, gate, enabled="on", contextProvider=null, interpreterPort=null, interpreterTimeoutMs }={}) {
   let state="PENDING", calls=0, attemptNumber=0, savedResult=null, reserveCalls=0;
   const usageOperations=[];
   const now="2026-12-26T10:00:00.000Z";
@@ -53,7 +53,7 @@ function harness({ responses=[], body={type:"text",text:"hello"}, gate, enabled=
   const runner=createInterpretationRunner({
     jobRepository,interpreterPort:port,usageGate,payloadSealer,activeSealKeyId:"seal-1",
     clock:{now:()=>now},idGenerator:{next:(()=>{let n=0;return()=> "id-"+(++n);})()},
-    appEnv:"test",enforcement:"off",enabled,contextProvider
+    appEnv:"test",enforcement:"off",enabled,contextProvider,interpreterTimeoutMs
   });
   return {runner,port,jobRepository,usageOperations,get state(){return state;},get savedResult(){return savedResult;},get attemptNumber(){return attemptNumber;},get reserveCalls(){return reserveCalls;}};
 }
