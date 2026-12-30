@@ -243,7 +243,9 @@ test("disabled and missing-gate runners do not claim or process jobs",async()=>{
   assert.equal(disabled.state,"PENDING");
   const candidateRepo={findNextPending:async()=>({job_id:"j",owner_user_id:"u",generation:0}),claim:async()=>{throw new Error("must not claim");},loadInbound:async()=>null,complete:async()=>{},failFinal:async()=>{}};
   const noGate=createInterpretationRunner({jobRepository:candidateRepo,payloadSealer:{open:async()=>"",seal:async()=>{}},activeSealKeyId:"k",clock:{now:()=> "2026-01-01T00:00:00.000Z"},idGenerator:{next:()=>"id"},enabled:"on"});
-  assert.equal((await noGate.runOne()).reason,"GATE_DENIED");
+  const noGateResult=await noGate.runOne();
+  assert.equal(noGateResult.status,"deferred");
+  assert.equal(noGateResult.reason,"USAGE_GATE_UNAVAILABLE");
 });
 
 test("allowance denial finalises only that pending job without an AI call",async()=>{
