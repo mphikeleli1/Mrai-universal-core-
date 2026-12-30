@@ -543,3 +543,10 @@ test("wrapped and multiple JSON objects are classified without logging their con
     assert.ok(lines.every(line=>!line.includes("model note")&&!line.includes(valid.summary)));
   } finally { console.warn=original; }
 });
+
+test("three interpreter timeouts plus 20 seconds of overhead stay within the 120-second job lease", () => {
+  assert.ok(
+    3 * INTERPRETER_TIMEOUT_MS + 20_000 <= 120_000,
+    "three attempts plus 20 seconds of overhead must not exceed the 120-second job lease"
+  );
+});
