@@ -98,7 +98,7 @@ globalThis.fetch = async (input, init = {}) => {
     const request = JSON.parse(init.body || "{}");
     const sql = typeof request.sql === "string" ? request.sql.trim() : "";
     const params = Array.isArray(request.params) ? request.params : [];
-    if (!/^(SELECT|WITH)\\b/i.test(sql)) return jsonResponse(null, 400);
+    if (!/^(SELECT|WITH)\b/i.test(sql)) return jsonResponse(null, 400);
     if (process.env.FAKE_FAIL_TIMING_QUERY === "1" && sql.includes("first_attempted_at")) {
       return jsonResponse(null, 503);
     }
