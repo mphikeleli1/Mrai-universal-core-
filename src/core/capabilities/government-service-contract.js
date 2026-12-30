@@ -42,10 +42,21 @@ const VERIFICATION_KINDS = new Set([
 const ID = /^[a-z][a-z0-9._-]{0,79}$/u;
 const RULEBOOK_VERSION = /^[1-9][0-9]*\.[0-9]+(?:\.[0-9]+)?$/u;
 const hasOwn = (value, key) => Object.hasOwn(value, key);
+// Contract inputs must be inert data. Inspect property descriptors without
+// reading properties, so getters cannot execute during validation or copying.
+const hasOnlyDataProperties = value => {
+  if (value === null || (typeof value !== "object" && typeof value !== "function")) return false;
+  return Reflect.ownKeys(value).every(key => {
+    const descriptor = Object.getOwnPropertyDescriptor(value, key);
+    return descriptor !== undefined && hasOwn(descriptor, "value") &&
+      !hasOwn(descriptor, "get") && !hasOwn(descriptor, "set");
+  });
+};
 const isRecord = value => value !== null && typeof value === "object" &&
-  !Array.isArray(value) && Object.getPrototypeOf(value) === Object.prototype;
+  !Array.isArray(value) && Object.getPrototypeOf(value) === Object.prototype &&
+  hasOnlyDataProperties(value);
 const exactKeys = (value, keys) => isRecord(value) &&
-  Object.keys(value).every(key => keys.includes(key)) &&
+  Reflect.ownKeys(value).every(key => typeof key === "string" && keys.includes(key)) &&
   keys.every(key => hasOwn(value, key));
 const uniqueList = (value, predicate, max = 40) => Array.isArray(value) &&
   value.length <= max && value.every(predicate) && new Set(value).size === value.length;
