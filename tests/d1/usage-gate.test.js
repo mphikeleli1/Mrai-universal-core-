@@ -838,6 +838,8 @@ test("20261228 testing limits keep platform ceilings out of the way of Cloudflar
 // database created by this file's before() hook; they never use remote bindings.
 async function seedUncertainSettlementFixture({owner,jobId,reconciliation=false}={}) {
   await seedCostConfig();
+  // Keep unrelated UNCERTAIN fixtures out of this test's sweep cohort.
+  await db.prepare("UPDATE usage_reservations SET updated_at='2099-01-01T00:00:00.000Z' WHERE status='UNCERTAIN'").run();
   await seedJob(owner,jobId);
   const usage=gate();
   const reservation=await reserve(owner,jobId,usage);
@@ -898,16 +900,20 @@ for(const loop of ["upper-bound","reconciliation"]) {
       if(loop==="upper-bound") clockValue="2026-12-28T21:04:00.000Z";
       await gate().sweep();
       const status=await db.prepare("SELECT status FROM usage_reservations WHERE reservation_id=?").bind(reservation.reservationId).first();
-      assert.equal(status.status,"UNCERTAIN","failed window update must roll back reservation status");
       const ledgerKind=loop==="upper-bound"?"COST_SETTLED_UPPER_BOUND":"COST_RECONCILED";
-      assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM usage_ledger WHERE reservation_id=? AND kind=?")
-        .bind(reservation.reservationId,ledgerKind).first()).n,0,"failed window update must not write a settlement ledger entry");
+      const ledgerCount=(await db.prepare("SELECT COUNT(*) AS n FROM usage_ledger WHERE reservation_id=? AND kind=?")
+        .bind(reservation.reservationId,ledgerKind).first()).n;
+      const windows={};
       for(const kind of ["day","month"]) {
         const start=kind==="day"?"2026-12-26T00:00:00.000Z":"2026-12-01T00:00:00.000Z";
-        const window=await db.prepare("SELECT reserved_cost_micro_zar,actual_cost_micro_zar FROM platform_cost_windows WHERE kind=? AND window_start=?")
+        windows[kind]=await db.prepare("SELECT reserved_cost_micro_zar,actual_cost_micro_zar FROM platform_cost_windows WHERE kind=? AND window_start=?")
           .bind(kind,start).first();
-        assert.deepEqual(window,{reserved_cost_micro_zar:kind===brokenWindow?0:3,actual_cost_micro_zar:0});
       }
+      assert.deepEqual({status:status.status,ledgerCount,windows},
+        {status:"UNCERTAIN",ledgerCount:0,windows:{
+          day:{reserved_cost_micro_zar:brokenWindow==="day"?0:3,actual_cost_micro_zar:0},
+          month:{reserved_cost_micro_zar:brokenWindow==="month"?0:3,actual_cost_micro_zar:0}
+        }},"both window updates, reservation status and ledger must roll back together");
     });
   }
 }
