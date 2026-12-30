@@ -41,9 +41,10 @@ function isPlainDataRecord(value) {
   });
 }
 function isBoundedData(value, depth = 0, ancestors = new Set()) {
+  if (depth > MAX_OUTPUT_DEPTH) return false;
   if (value === null || typeof value === "string" || typeof value === "boolean") return true;
   if (typeof value === "number") return Number.isFinite(value);
-  if (typeof value !== "object" || depth > MAX_OUTPUT_DEPTH || ancestors.has(value)) return false;
+  if (typeof value !== "object" || ancestors.has(value)) return false;
   if (Array.isArray(value) ? !isSafeArray(value) : !isPlainDataRecord(value)) return false;
   ancestors.add(value);
   const values = Array.isArray(value) ? value : Reflect.ownKeys(value).map(key => value[key]);
