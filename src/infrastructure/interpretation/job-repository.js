@@ -50,7 +50,7 @@ export function createD1InterpretationJobRepository(db, { clock, idGenerator, le
       return items.length;
     },
     async findNextPending({ excluded = [] } = {}) {
-      if (!Array.isArray(excluded) || excluded.length > 5 ||
+      if (!Array.isArray(excluded) || excluded.length > 10 ||
           excluded.some(item => !item || typeof item.jobId !== "string" ||
             !Number.isSafeInteger(item.generation) || item.generation < 0)) {
         throw new TypeError("Invalid excluded interpretation jobs");
@@ -114,9 +114,10 @@ export function createD1InterpretationJobRepository(db, { clock, idGenerator, le
         JOIN inbound_events i ON i.event_id=j.inbound_event_id
           AND i.owner_user_id=j.owner_user_id
         LEFT JOIN outbound_messages o ON o.idempotency_key='jobfail:'||j.job_id
-        WHERE j.status='FAILED_FINAL' AND j.updated_at>=? AND o.outbound_message_id IS NULL
+        WHERE j.status='FAILED_FINAL' AND j.updated_at>=?
+          AND i.received_at>=? AND o.outbound_message_id IS NULL
         ORDER BY j.updated_at,j.job_id LIMIT ?
-      `).bind(cutoff,limit).all();
+      `).bind(finalisedCutoff,inboundCutoff,limit).all();
       return Object.freeze((rows.results||[]).map(row=>Object.freeze(row)));
     },
     async claim({ jobId, generation, reservationId, fencingToken }) {
