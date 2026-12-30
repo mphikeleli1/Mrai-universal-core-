@@ -7,6 +7,8 @@ import { CAPABILITY_CATALOGUE } from "../../core/capabilities/catalogue.v1.js";
 import { isReasonCode } from "../../core/interpretation/reason-codes.js";
 import { MIN_INTERPRETATION_OUTPUT_TOKENS } from "../../core/usage/cost-constants.js";
 
+export const INTERPRETER_TIMEOUT_MS = 30_000;
+
 export const LOCAL_UNSUPPORTED_RESULT = Object.freeze({
   v:1,kind:"unsupported",language:"und",summary:"Unsupported content type",
   capability_id:null,clarification:null,confidence:"high",flags:Object.freeze([])
@@ -141,13 +143,15 @@ function timeoutCall(promise, ms) {
 
 export function createInterpretationRunner({
   jobRepository, interpreterPort, usageGate, payloadSealer, activeSealKeyId,
-  clock, idGenerator, contextProvider=null, capabilityRegistry=CAPABILITY_CATALOGUE, appEnv="production", enforcement="enforce", enabled
+  clock, idGenerator, contextProvider=null, capabilityRegistry=CAPABILITY_CATALOGUE, appEnv="production", enforcement="enforce", enabled,
+  interpreterTimeoutMs=INTERPRETER_TIMEOUT_MS
 }) {
   if (!jobRepository || typeof jobRepository.findNextPending!=="function" ||
       typeof jobRepository.claim!=="function" || typeof jobRepository.loadInbound!=="function" ||
       typeof jobRepository.complete!=="function" || typeof jobRepository.failFinal!=="function") {
     throw new TypeError("Interpretation job repository is incomplete");
   }
+  if (!Number.isSafeInteger(interpreterTimeoutMs) || interpreterTimeoutMs < 1) throw new TypeError("Interpreter timeout must be a positive integer");
   if (!payloadSealer || typeof payloadSealer.open!=="function" || typeof payloadSealer.seal!=="function" ||
       typeof clock?.now!=="function" || typeof idGenerator?.next!=="function" ||
       typeof activeSealKeyId!=="string" || !activeSealKeyId) throw new TypeError("Sealer, key ID, clock and ID generator are required");
@@ -260,8 +264,8 @@ export function createInterpretationRunner({
           const attemptStartedAt=Date.now();
           try {
             response=await timeoutCall(interpreterPort.interpret({
-              prompt:makePrompt(measured.text),modelRole:role,maxOutputTokens:MIN_INTERPRETATION_OUTPUT_TOKENS,timeoutMs:20000,reservation
-            }),20000);
+              prompt:makePrompt(measured.text),modelRole:role,maxOutputTokens:MIN_INTERPRETATION_OUTPUT_TOKENS,timeoutMs:interpreterTimeoutMs,reservation
+            }),interpreterTimeoutMs);
           } catch { response={outcome:"error",reason:"TRANSPORT"}; }
           durationMs=Math.min(600000,Math.max(0,Math.trunc(Date.now()-attemptStartedAt)));
           logModelDiagnostic(response,role);

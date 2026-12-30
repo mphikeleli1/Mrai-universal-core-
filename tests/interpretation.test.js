@@ -15,7 +15,7 @@ import { PROMPT_V3, PROMPT_SHA256 as PROMPT_V3_SHA256, PROMPT_VERSION as PROMPT_
 import { PROMPT_V4, PROMPT_SHA256 as PROMPT_V4_SHA256, PROMPT_VERSION as PROMPT_V4_VERSION } from "../src/core/interpretation/prompts/v4.js";
 import { CAPABILITY_CATALOGUE } from "../src/core/capabilities/catalogue.v1.js";
 import { createFakeInterpreter } from "../src/infrastructure/interpretation/fake-interpreter.js";
-import { createInterpretationRunner, LOCAL_UNSUPPORTED_RESULT } from "../src/infrastructure/interpretation/runner.js";
+import { createInterpretationRunner, INTERPRETER_TIMEOUT_MS, LOCAL_UNSUPPORTED_RESULT } from "../src/infrastructure/interpretation/runner.js";
 import { selectUsageGate, denyAllGate, unmeteredGate, assertRealAdapterAllowed } from "../src/infrastructure/interpretation/usage-gates.js";
 import { createInterpretationSweeper } from "../src/infrastructure/interpretation/sweeper.js";
 
@@ -24,7 +24,7 @@ const valid = Object.freeze({
   capability_id:null,clarification:null,confidence:"medium",flags:[]
 });
 const encoded = value => JSON.stringify(value);
-function harness({ responses=[], body={type:"text",text:"hello"}, gate, enabled="on", contextProvider=null, interpreterPort=null }={}) {
+function harness({ responses=[], body={type:"text",text:"hello"}, gate, enabled="on", contextProvider=null, interpreterPort=null, interpreterTimeoutMs }={}) {
   let state="PENDING", calls=0, attemptNumber=0, savedResult=null, reserveCalls=0;
   const usageOperations=[];
   const now="2026-12-26T10:00:00.000Z";
@@ -53,7 +53,7 @@ function harness({ responses=[], body={type:"text",text:"hello"}, gate, enabled=
   const runner=createInterpretationRunner({
     jobRepository,interpreterPort:port,usageGate,payloadSealer,activeSealKeyId:"seal-1",
     clock:{now:()=>now},idGenerator:{next:(()=>{let n=0;return()=> "id-"+(++n);})()},
-    appEnv:"test",enforcement:"off",enabled,contextProvider
+    appEnv:"test",enforcement:"off",enabled,contextProvider,interpreterTimeoutMs
   });
   return {runner,port,jobRepository,usageOperations,get state(){return state;},get savedResult(){return savedResult;},get attemptNumber(){return attemptNumber;},get reserveCalls(){return reserveCalls;}};
 }
@@ -280,6 +280,35 @@ test("INTERPRETER_ENABLED off makes the sweeper perform no job creation, expiry 
   assert.equal(calls,0);
 });
 
+
+test("runner uses one 30-second bound for both its wait and interpreter-port parameter", async () => {
+  assert.equal(INTERPRETER_TIMEOUT_MS,30_000);
+  const seen=[];
+  const port={modelId:"timeout-bound-test",async interpret(input){
+    seen.push(input.timeoutMs);
+    return {outcome:"ok",raw:encoded(valid),modelId:"timeout-bound-test"};
+  }};
+  const h=harness({interpreterPort:port});
+  assert.equal((await h.runner.runOne()).status,"done");
+  assert.deepEqual(seen,[30_000]);
+});
+
+test("runner retries only after its configured bounded wait expires", async () => {
+  const seen=[];
+  let calls=0;
+  const port={modelId:"timeout-behaviour-test",async interpret(input){
+    seen.push(input.timeoutMs);
+    calls++;
+    if (calls===1) return new Promise(()=>{});
+    return {outcome:"ok",raw:encoded(valid),modelId:"timeout-behaviour-test"};
+  }};
+  const h=harness({interpreterPort:port,interpreterTimeoutMs:20});
+  assert.equal((await h.runner.runOne()).status,"done");
+  assert.deepEqual(seen,[20,20]);
+  assert.deepEqual(h.jobRepository.attempts.map(attempt=>attempt.modelRole),["primary","primary_retry"]);
+  assert.equal(h.reserveCalls,1);
+  assert.equal(h.jobRepository.attempts.length,2);
+});
 
 test("runner passes its held reservation to every model call and records the returned model ID", async () => {
   const seen = [];
@@ -513,4 +542,11 @@ test("wrapped and multiple JSON objects are classified without logging their con
     assert.match(lines[1],/^AI_OUTPUT_INVALID class=other reason=SCHEMA_INVALID sub=multiple_objects /);
     assert.ok(lines.every(line=>!line.includes("model note")&&!line.includes(valid.summary)));
   } finally { console.warn=original; }
+});
+
+test("three interpreter timeouts plus 20 seconds of overhead stay within the 120-second job lease", () => {
+  assert.ok(
+    3 * INTERPRETER_TIMEOUT_MS + 20_000 <= 120_000,
+    "three attempts plus 20 seconds of overhead must not exceed the 120-second job lease"
+  );
 });
