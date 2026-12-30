@@ -25,7 +25,7 @@ const base = {
 const fixture = workflow_kind => ({ ...base, workflow_kind });
 
 test("G1 contract is versioned and workflow kinds are Core-owned and closed", () => {
-  assert.equal(GOVERNMENT_SERVICE_CONTRACT_VERSION, "2.1");
+  assert.equal(GOVERNMENT_SERVICE_CONTRACT_VERSION, "2.2");
   assert.deepEqual(Object.keys(GOVERNMENT_SERVICE_FIELD_VALIDATORS), ["choice", "date", "integer", "free_text"]);
   assert.deepEqual(GOVERNMENT_SERVICE_WORKFLOW_KINDS, [
     "guidance_only",
@@ -317,4 +317,54 @@ test("contract source has no dynamic execution, dynamic RegExp or infrastructure
   assert.equal(source.includes("new Function"), false);
   assert.equal(source.includes("new RegExp"), false);
   assert.equal(source.includes('from "../infrastructure'), false);
+});
+
+const v2Rulebook = parameters => ({
+  schema_version: "v2",
+  rulebook_id: "sample_rules",
+  service_id: "sample_service",
+  authority_id: "sample_authority",
+  jurisdiction: "ZA",
+  version: "2.0",
+  source_url: "https://authority.example/rules",
+  source_authority: "Sample Authority",
+  effective_from: "2026-01-01",
+  reviewed_at: "2026-01-02",
+  review_expires: "2026-12-31",
+  evaluator_ids: [],
+  parameters
+});
+test("rulebook v2 accepts bounded JSON parameters and preserves frozen data", () => {
+  const checked = validateGovernmentServiceRulebook(v2Rulebook({
+    windows: [15, 30],
+    enabled: true,
+    metadata: { ground: "appeal", threshold: null }
+  }));
+  assert.equal(checked.valid, true);
+  assert.deepEqual(checked.value.parameters, {
+    windows: [15, 30], enabled: true, metadata: { ground: "appeal", threshold: null }
+  });
+  assert.equal(Object.isFrozen(checked.value.parameters), true);
+  assert.equal(Object.isFrozen(checked.value.parameters.windows), true);
+});
+test("rulebook v2 rejects accessor, over-deep, oversized, non-finite and non-JSON parameters", () => {
+  let getterRuns = 0;
+  const accessor = {};
+  Object.defineProperty(accessor, "secret", { enumerable: true, get() {
+    getterRuns += 1;
+    return "value";
+  } });
+  const deep = { a: { b: { c: { d: { e: { f: true } } } } } };
+  const huge = { value: "x".repeat(17 * 1024) };
+  for (const parameters of [accessor, deep, huge, { value: Infinity }, { value: () => true }]) {
+    assert.equal(validateGovernmentServiceRulebook(v2Rulebook(parameters)).valid, false);
+  }
+  assert.equal(getterRuns, 0);
+});
+test("rulebook v2 requires parameters and rejects unknown contract keys", () => {
+  const { parameters, ...missing } = v2Rulebook({});
+  assert.equal(validateGovernmentServiceRulebook(missing).valid, false);
+  assert.equal(validateGovernmentServiceRulebook({
+    ...v2Rulebook({}), executable: "not-allowed"
+  }).valid, false);
 });
