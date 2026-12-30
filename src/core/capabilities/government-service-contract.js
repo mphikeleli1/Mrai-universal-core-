@@ -78,7 +78,7 @@ function validateRequiredDetails(value) {
         if (!exactKeys(option, ["id", "label"]) || typeof option.id !== "string" ||
             !OPTION_ID.test(option.id) || ids.has(option.id) || typeof option.label !== "string" ||
             option.label.length < 1 || option.label.length > 24 ||
-            /[\\u0000-\\u001f\\u007f-\\u009f]/u.test(option.label)) return false;
+            /[\u0000-\u001f\u007f-\u009f]/u.test(option.label)) return false;
         ids.add(option.id);
       }
     } else if (field.type === "date") {
