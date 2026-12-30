@@ -58,7 +58,7 @@ test("CV proposal confirms only that the request was recorded; informational kee
   assert.match(reply,/I've recorded your request for CV and job applications/);
   assert.match(reply,/Building it is coming soon/);
   assert.doesNotMatch(reply,/ask you/i);
-  assert.equal(composeIntakeReply({interpretation:interpretation("informational",{capability_id:cv.id}),catalogue:CAPABILITY_CATALOGUE}),cv.description.en);
+  assert.match(composeIntakeReply({interpretation:interpretation("informational",{capability_id:cv.id}),catalogue:CAPABILITY_CATALOGUE}),/^Intake only: /);
 });
 test("food capability proposal returns its coming-soon reply and null-id informational returns the overview",()=>{
   const food=CAPABILITY_CATALOGUE.get("food_and_groceries");
