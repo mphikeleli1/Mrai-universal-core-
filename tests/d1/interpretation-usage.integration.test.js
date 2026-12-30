@@ -205,11 +205,19 @@ test("allowance denial finalises with a recoverable outbox reply and creates no 
     outboxRepository:createD1ChannelOutboxRepository(db),
     payloadSealer:fixture.payloadSealer,activeSealKeyId:"seal-key",clock,idGenerator
   });
+  await db.prepare("UPDATE interpretation_jobs SET updated_at=? WHERE job_id=?")
+    .bind(new Date(Date.parse(now)-2*60*60*1000).toISOString(),job.job_id).run();
+  assert.deepEqual(await failureReplies.enqueuePendingFinalFailures(),{examined:0,enqueued:0},
+    "a failure older than the one-hour notification window is never messaged");
+  await db.prepare("UPDATE interpretation_jobs SET updated_at=? WHERE job_id=?").bind(now,job.job_id).run();
   assert.deepEqual(await failureReplies.enqueuePendingFinalFailures(),{examined:1,enqueued:1});
-  assert.deepEqual(await failureReplies.enqueuePendingFinalFailures(),{examined:0,enqueued:0});
+  await db.prepare("UPDATE outbound_messages SET status='UNKNOWN' WHERE idempotency_key=?")
+    .bind("jobfail:"+job.job_id).run();
+  assert.deepEqual(await failureReplies.enqueuePendingFinalFailures(),{examined:0,enqueued:0},
+    "an existing UNKNOWN outbox row must never cause a second enqueue");
   const reply=await db.prepare("SELECT idempotency_key,status FROM outbound_messages WHERE idempotency_key=?")
     .bind("jobfail:"+job.job_id).first();
-  assert.equal(reply.status,"PENDING");
+  assert.equal(reply.status,"UNKNOWN");
 });
 
 test("overlapping interpretation runs produce one AI execution and one committed reservation",async()=>{
