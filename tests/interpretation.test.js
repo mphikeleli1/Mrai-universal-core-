@@ -281,6 +281,35 @@ test("INTERPRETER_ENABLED off makes the sweeper perform no job creation, expiry 
 });
 
 
+test("runner uses one 30-second bound for both its wait and interpreter-port parameter", async () => {
+  assert.equal(INTERPRETER_TIMEOUT_MS,30_000);
+  const seen=[];
+  const port={modelId:"timeout-bound-test",async interpret(input){
+    seen.push(input.timeoutMs);
+    return {outcome:"ok",raw:encoded(valid),modelId:"timeout-bound-test"};
+  }};
+  const h=harness({interpreterPort:port});
+  assert.equal((await h.runner.runOne()).status,"done");
+  assert.deepEqual(seen,[30_000]);
+});
+
+test("runner retries only after its configured bounded wait expires", async () => {
+  const seen=[];
+  let calls=0;
+  const port={modelId:"timeout-behaviour-test",async interpret(input){
+    seen.push(input.timeoutMs);
+    calls++;
+    if (calls===1) return new Promise(()=>{});
+    return {outcome:"ok",raw:encoded(valid),modelId:"timeout-behaviour-test"};
+  }};
+  const h=harness({interpreterPort:port,interpreterTimeoutMs:20});
+  assert.equal((await h.runner.runOne()).status,"done");
+  assert.deepEqual(seen,[20,20]);
+  assert.deepEqual(h.jobRepository.attempts.map(attempt=>attempt.modelRole),["primary","primary_retry"]);
+  assert.equal(h.reserveCalls,1);
+  assert.equal(h.jobRepository.attempts.length,2);
+});
+
 test("runner passes its held reservation to every model call and records the returned model ID", async () => {
   const seen = [];
   const port = {
