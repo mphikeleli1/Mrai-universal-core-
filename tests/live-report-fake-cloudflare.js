@@ -68,6 +68,12 @@ function jsonResponse(result, status = 200) {
   });
 }
 
+const fakeRequestCounts = { olderWithoutParams: 0, cohortWithFiveParams: 0 };
+process.on("exit", () => {
+  process.stderr.write("FAKE_REQUEST_ASSERTIONS older_params_absent=" + fakeRequestCounts.olderWithoutParams +
+    " cohort_params_five=" + fakeRequestCounts.cohortWithFiveParams + "\\n");
+});
+
 globalThis.fetch = async (input, init = {}) => {
   const url = typeof input === "string" ? input : input.url;
   if (url.endsWith("/health")) return new Response("ok", { status: 200 });
@@ -98,6 +104,16 @@ globalThis.fetch = async (input, init = {}) => {
     const request = JSON.parse(init.body || "{}");
     const sql = typeof request.sql === "string" ? request.sql.trim() : "";
     const params = Array.isArray(request.params) ? request.params : [];
+    const isCohortQuery = /IN \\(\\?1,\\?2,\\?3,\\?4,\\?5\\)/.test(sql);
+    if (isCohortQuery) {
+      if (!Object.prototype.hasOwnProperty.call(request, "params") || params.length !== 5) {
+        return jsonResponse(null, 400);
+      }
+      fakeRequestCounts.cohortWithFiveParams++;
+    } else {
+      if (Object.prototype.hasOwnProperty.call(request, "params")) return jsonResponse(null, 400);
+      fakeRequestCounts.olderWithoutParams++;
+    }
     if (!/^(SELECT|WITH)\b/i.test(sql)) return jsonResponse(null, 400);
     if (process.env.FAKE_FAIL_TIMING_QUERY === "1" && sql.includes("first_attempted_at")) {
       return jsonResponse(null, 503);
