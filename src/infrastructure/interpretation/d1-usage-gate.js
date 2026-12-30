@@ -34,6 +34,17 @@ function actualCostExpression() {
       AND a.model_role IN ('primary','primary_retry','fallback'))`;
 }
 
+export function isUsageSettlementSentinelError(error) {
+  const seen=new Set();
+  let current=error;
+  while(current && (typeof current==="object" || typeof current==="function") && !seen.has(current)) {
+    seen.add(current);
+    if(/CHECK constraint failed:\\s*x\\s*=\\s*0/i.test(String(current.message??""))) return true;
+    current=current.cause;
+  }
+  return false;
+}
+
 export function createD1UsageGate({
   db,clock,idGenerator,outboxRepository=null,payloadSealer=null,
   activeSealKeyId=null,warningsEnabled="off"
@@ -153,12 +164,14 @@ export function createD1UsageGate({
       if(results.length!==5 || results.slice(1).some(item=>changes(item)!==1)) {
         throw new Error("Usage cost settlement batch did not apply every guarded statement");
       }
-      return true;
+      return "settled";
     } catch(error) {
-      // Only the intentional usage_abort CHECK failure means "skip this row".
-      // All other D1 errors must propagate so infrastructure failures stay visible.
-      if(/CHECK constraint failed:\s*x\s*=\s*0/i.test(String(error?.message??error))) return false;
-      throw error;
+      // Only the intentional usage_abort CHECK failure is a safe skip.
+      // Inspecting status is diagnostic only; a failed read must remain visible.
+      if(!isUsageSettlementSentinelError(error)) throw error;
+      const reservation=await db.prepare("SELECT status FROM usage_reservations WHERE reservation_id=?")
+        .bind(reservationId).first();
+      return reservation?.status==="UNCERTAIN_SETTLED" ? "race" : "blocked";
     }
   }
 
@@ -349,7 +362,7 @@ export function createD1UsageGate({
       const reconciliations=await db.prepare(`SELECT r.reservation_id,r.est_cost_micro_zar,r.created_at,c.reconciled_actual_micro_zar
         FROM usage_reservations r JOIN usage_cost_reconciliations c ON c.reservation_id=r.reservation_id
         WHERE r.status='UNCERTAIN' LIMIT 100`).all();
-      let reconciled=0,settleSkipped=0;
+      let reconciled=0,settleRaceSkipped=0,settleBlocked=0;
       for(const row of reconciliations.results||[]) {
         const win=utcWindows(row.created_at);
         const applied=await runSettlementBatch({
@@ -372,8 +385,9 @@ export function createD1UsageGate({
               .bind(idGenerator.next(),row.reconciled_actual_micro_zar,at,row.reservation_id)
           ]
         });
-        if(applied) reconciled++;
-        else settleSkipped++;
+        if(applied==="settled") reconciled++;
+        else if(applied==="race") settleRaceSkipped++;
+        else settleBlocked++;
       }
       const pending=await db.prepare(`SELECT reservation_id,est_cost_micro_zar,created_at
         FROM usage_reservations WHERE status='UNCERTAIN' AND updated_at<=? LIMIT 100`).bind(old).all();
@@ -397,11 +411,14 @@ export function createD1UsageGate({
               .bind(idGenerator.next(),at,row.reservation_id)
           ]
         });
-        if(applied) settled++;
-        else settleSkipped++;
+        if(applied==="settled") settled++;
+        else if(applied==="race") settleRaceSkipped++;
+        else settleBlocked++;
       }
       const warnings=await sendWarnings(at);
-      return Object.freeze({expired,reconciled,settled,settle_skipped:settleSkipped,warnings});
+      const settleSkipped=settleRaceSkipped+settleBlocked;
+      return Object.freeze({expired,reconciled,settled,settle_skipped:settleSkipped,
+        settle_race_skipped:settleRaceSkipped,settle_blocked:settleBlocked,warnings});
     }
   });
 }
