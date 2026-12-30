@@ -131,11 +131,12 @@ export function formatPipelineTimingJobRows(rows) {
   });
 }
 
-export function formatOutboundTimingAttemptRows(rows) {
-  if (!Array.isArray(rows) || rows.length > 50) invalid("Invalid outbound timing attempt cohort");
+export function formatOutboundTimingAttemptRows(rows, jobRows = []) {
+  if (!Array.isArray(rows) || rows.length > 50 || !Array.isArray(jobRows) || jobRows.length > 5) invalid("Invalid outbound timing attempt cohort");
+  const known = new Set(jobRows.map(row => row.job_id));
   const seen = new Set();
   return rows.map(row => {
-    if (!row || typeof row.job_id !== "string" || !row.job_id ||
+    if (!row || typeof row.job_id !== "string" || !row.job_id || (jobRows.length && !known.has(row.job_id)) ||
         !Number.isSafeInteger(Number(row.attempt_number)) || Number(row.attempt_number) < 1 ||
         Number(row.attempt_number) > 10000 || !OUTBOUND_OUTCOMES.has(row.outcome)) {
       invalid("Invalid outbound timing attempt row");
@@ -166,7 +167,7 @@ export function formatDeliveryTimingRows(rows, jobRows = []) {
     return "DELIVERY_EVIDENCE id=" + known.get(row.job_id) +
       " provider_status=" + (PROVIDER_STATUSES.has(row.provider_status) ? row.provider_status : "other") +
       " received_at=" + timestamp +
-      " matched=" + (Number(row.matched) === 1 ? "yes" : "no");
+      " matched_at_report_time=" + (Number(row.matched) === 1 ? "yes" : "no");
   });
   const withEvidence = new Set(rows.map(row => row.job_id));
   for (const row of jobRows) {
