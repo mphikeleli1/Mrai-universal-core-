@@ -320,7 +320,12 @@ test("interpretation sweeper skips denied and lost-claim job versions and contin
       async createRecentJobs(){return 0;},async expireOldPending(){return 0;},
       async recoverExpiredRunning(){return 0;}
     },
-    runner:{async runOne({excluded}){calls.push(excluded.map(item=>({...item})));return outcomes.shift();}},
+    runner:{async runOne({excluded}) {
+      calls.push(excluded.map(item=>({...item})));
+      const next=outcomes.shift();
+      if(next.jobId) excluded.push({jobId:next.jobId,generation:next.generation});
+      return {status:next.status};
+    }},
     usageGate:denyAllGate,enabled:"on"
   });
   const result=await sweeper.run();
