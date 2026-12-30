@@ -189,7 +189,8 @@ export function evaluateGovernmentRule({
     return unavailable("RULEBOOK_DESCRIPTOR_MISMATCH");
   }
   if (!rulebook.evaluator_ids.includes(evaluatorId)) return unavailable("EVALUATOR_NOT_DECLARED");
-  const evaluator = GOVERNMENT_SERVICE_EVALUATORS[evaluatorId];
+  const evaluator = hasOwn(GOVERNMENT_SERVICE_EVALUATORS, evaluatorId)
+    ? GOVERNMENT_SERVICE_EVALUATORS[evaluatorId] : undefined;
   if (typeof evaluator !== "function") return unavailable("EVALUATOR_NOT_REGISTERED");
   const safeInputs = validateRuleInputs(checkedDescriptor.value, inputs);
   if (safeInputs === null) return unavailable("RULE_INPUTS_INVALID");
@@ -223,7 +224,7 @@ export function verifyGovernmentServiceSet(descriptors, rulebooks) {
     return Object.freeze({ valid: false, reason: "GOVERNMENT_SERVICE_SET_INVALID" });
   }
   if (safeRulebookSet.some(rulebook =>
-    rulebook.evaluator_ids.some(id => typeof GOVERNMENT_SERVICE_EVALUATORS[id] !== "function"))) {
+    rulebook.evaluator_ids.some(id => (!hasOwn(GOVERNMENT_SERVICE_EVALUATORS, id) || typeof GOVERNMENT_SERVICE_EVALUATORS[id] !== "function")))) {
     return Object.freeze({ valid: false, reason: "RULEBOOK_EVALUATOR_UNREGISTERED" });
   }
   for (const descriptor of safeDescriptorSet) {
