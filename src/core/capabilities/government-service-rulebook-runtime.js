@@ -145,46 +145,25 @@ function validateRuleInputs(descriptor, inputs) {
   return freezeData(inputs);
 }
 
-/*
- * This inert evaluator is a contract fixture only. No destination rulebook
- * references it. Real evaluators are added by reviewed Core code changes.
+/**
+ * Production contains no destination evaluators until reviewed Core code
+ * explicitly supplies them through createGovernmentRuleRuntime.
  */
-const fixtureEcho = (parameters, inputs) => ({
-  parameters,
-  inputs,
-  parameters_frozen: Object.isFrozen(parameters),
-  inputs_frozen: Object.isFrozen(inputs)
-});
-const fixtureThrows = () => { throw new Error("private evaluator detail"); };
-const fixtureReturnsFunction = () => ({ unsafe: () => true });
-const fixtureReturnsAccessor = () => {
-  const output = {};
-  Object.defineProperty(output, "unsafe", { enumerable: true, get: () => "value" });
-  return output;
-};
-const fixtureReturnsOversized = () => ({ payload: "x".repeat(MAX_OUTPUT_BYTES + 1) });
-export const GOVERNMENT_SERVICE_EVALUATORS = Object.freeze({
-  g2_test_fixture_echo: fixtureEcho,
-  g2_test_fixture_throws: fixtureThrows,
-  g2_test_fixture_function_output: fixtureReturnsFunction,
-  g2_test_fixture_accessor_output: fixtureReturnsAccessor,
-  g2_test_fixture_oversized_output: fixtureReturnsOversized
-});
+export const GOVERNMENT_SERVICE_EVALUATORS = Object.freeze({});
 
-export function evaluateGovernmentRule({
+function evaluateWithRegistry({
   descriptor,
   rulebooks,
   rulebookId,
   evaluatorId,
   inputs,
   checkedAt
-} = {}) {
+} = {}, evaluators) {
   const resolution = resolveRulebook(rulebookId, rulebooks, checkedAt);
   if (resolution.status !== "CURRENT") return unavailable(resolution.reason);
   const rulebook = resolution.rulebook;
   if (!rulebook.evaluator_ids.includes(evaluatorId)) return unavailable("EVALUATOR_NOT_DECLARED");
-  const evaluator = hasOwn(GOVERNMENT_SERVICE_EVALUATORS, evaluatorId)
-    ? GOVERNMENT_SERVICE_EVALUATORS[evaluatorId] : undefined;
+  const evaluator = hasOwn(evaluators, evaluatorId) ? evaluators[evaluatorId] : undefined;
   if (typeof evaluator !== "function") return unavailable("EVALUATOR_NOT_REGISTERED");
   const checkedDescriptor = validateGovernmentServiceDescriptor(descriptor);
   if (!checkedDescriptor.valid) return unavailable("DESCRIPTOR_INVALID");
@@ -220,7 +199,11 @@ export function evaluateGovernmentRule({
   }
 }
 
-export function verifyGovernmentServiceSet(descriptors, rulebooks) {
+export function evaluateGovernmentRule(args = {}) {
+  return evaluateWithRegistry(args, GOVERNMENT_SERVICE_EVALUATORS);
+}
+
+function verifyServiceSetWithRegistry(descriptors, rulebooks, evaluators) {
   const safeDescriptorSet = safeDescriptors(descriptors);
   const safeRulebookSet = safeRulebooks(rulebooks);
   if (!safeDescriptorSet || !safeRulebookSet ||
@@ -229,7 +212,7 @@ export function verifyGovernmentServiceSet(descriptors, rulebooks) {
     return Object.freeze({ valid: false, reason: "GOVERNMENT_SERVICE_SET_INVALID" });
   }
   if (safeRulebookSet.some(rulebook =>
-    rulebook.evaluator_ids.some(id => (!hasOwn(GOVERNMENT_SERVICE_EVALUATORS, id) || typeof GOVERNMENT_SERVICE_EVALUATORS[id] !== "function")))) {
+    rulebook.evaluator_ids.some(id => (!hasOwn(evaluators, id) || typeof evaluators[id] !== "function")))) {
     return Object.freeze({ valid: false, reason: "RULEBOOK_EVALUATOR_UNREGISTERED" });
   }
   for (const descriptor of safeDescriptorSet) {
@@ -247,10 +230,36 @@ export function verifyGovernmentServiceSet(descriptors, rulebooks) {
       if (rulebook.jurisdiction !== descriptor.jurisdiction) {
         return Object.freeze({ valid: false, reason: "RULEBOOK_JURISDICTION_MISMATCH" });
       }
-      if (rulebook.evaluator_ids.some(id => typeof GOVERNMENT_SERVICE_EVALUATORS[id] !== "function")) {
+      if (rulebook.evaluator_ids.some(id => typeof evaluators[id] !== "function")) {
         return Object.freeze({ valid: false, reason: "RULEBOOK_EVALUATOR_UNREGISTERED" });
       }
     }
   }
   return Object.freeze({ valid: true });
+}
+
+export function verifyGovernmentServiceSet(descriptors, rulebooks) {
+  return verifyServiceSetWithRegistry(descriptors, rulebooks, GOVERNMENT_SERVICE_EVALUATORS);
+}
+
+/**
+ * Creates an isolated Core runtime with an explicitly supplied, frozen
+ * evaluator table. Production's default runtime is bound to the empty table.
+ */
+export function createGovernmentRuleRuntime({ evaluators = {} } = {}) {
+  if (!isPlainDataRecord(evaluators) ||
+      Reflect.ownKeys(evaluators).some(key =>
+        typeof key !== "string" ||
+        typeof Object.getOwnPropertyDescriptor(evaluators, key)?.value !== "function")) {
+    throw new TypeError("Evaluator registry must be a plain record of functions");
+  }
+  const registry = Object.freeze(Object.fromEntries(
+    Reflect.ownKeys(evaluators).map(key => [key, evaluators[key]])
+  ));
+  return Object.freeze({
+    resolveRulebook,
+    evaluateGovernmentRule: args => evaluateWithRegistry(args, registry),
+    verifyGovernmentServiceSet: (descriptors, rulebooks) =>
+      verifyServiceSetWithRegistry(descriptors, rulebooks, registry)
+  });
 }
