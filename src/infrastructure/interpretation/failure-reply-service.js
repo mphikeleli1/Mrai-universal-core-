@@ -23,7 +23,19 @@ export function createInterpretationFailureReplyService({
     if(reason==="JOB_EXPIRED") {
       return "I couldn't process your request before it expired. Nothing has been started or changed. Please send it again if you still need help.";
     }
-    return "I couldn't process your request because the interpretation service failed. Nothing has been started or changed. Please try again.";
+    if(reason==="ATTEMPTS_EXHAUSTED") {
+      return "I couldn't reliably understand your message after several attempts. Nothing has been started or changed. Please try again with a clearer or shorter message.";
+    }
+    if(reason==="PROVIDER_TIMEOUT") {
+      return "The interpretation service took too long to respond. Nothing has been started or changed. Please try again.";
+    }
+    if(reason==="PROVIDER_ERROR") {
+      return "The interpretation service could not process your message. Nothing has been started or changed. Please try again.";
+    }
+    if(reason==="PAYLOAD_INVALID") {
+      return "I couldn't safely read your message. Nothing has been started or changed. Please send it again.";
+    }
+    return "I couldn't process your request because a required check failed. Nothing has been started or changed. Please try again.";
   }
 
   async function enqueue({ownerUserId,conversationId,jobId,idempotencyKey,text}) {
