@@ -399,6 +399,19 @@ export function inspectAiConfiguration(bindings) {
   });
 }
 
+export async function runIsolatedTimingDiagnostic(run, { write, pass: markPass }) {
+  try {
+    await run();
+    markPass("d1_query=pipeline_timing");
+    return true;
+  } catch (error) {
+    const category = safeD1FailureCategory(error);
+    const providerCode = safeD1ProviderCode(error);
+    write("FAIL TIMING_DIAGNOSTIC unavailable reason=" + category +
+      (providerCode === null ? "" : " provider_code=" + providerCode));
+    return false;
+  }
+}
 function fail(label) {
   process.stdout.write("FAIL " + label + "\n");
   process.exitCode = 1;
@@ -664,7 +677,7 @@ async function main() {
         (providerCode === null ? "" : " provider_code=" + providerCode));
       throw error;
     }
-    try {
+    await runIsolatedTimingDiagnostic(async () => {
       const timingJobs = await runD1Query(LIVE_PIPELINE_TIMING_JOBS_QUERY);
       if (!Array.isArray(timingJobs) || timingJobs.length > 5) {
         const error = new Error("Invalid pipeline timing cohort"); error.code = "D1_ROW_INVALID"; throw error;
@@ -687,13 +700,7 @@ async function main() {
       for (const line of formatDeliveryTimingRows(deliveryRows, timingJobs)) process.stdout.write(line + "\n");
       for (const line of formatWorkplaceFailureAttemptRows(workplaceAttempts)) process.stdout.write(line + "\n");
       process.stdout.write("TIMING_NOTE unmatched can be historical until reconciliation runs\n");
-      pass("d1_query=pipeline_timing");
-    } catch (error) {
-      const category = safeD1FailureCategory(error);
-      const providerCode = safeD1ProviderCode(error);
-      fail("TIMING_DIAGNOSTIC unavailable reason=" + category +
-        (providerCode === null ? "" : " provider_code=" + providerCode));
-    }
+    }, { write: value => process.stdout.write(value + "\n"), pass }); 
     pass("d1_read=complete");
   } catch (error) {
     const category = safeD1FailureCategory(error);
