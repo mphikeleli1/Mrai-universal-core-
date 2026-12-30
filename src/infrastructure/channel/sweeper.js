@@ -60,6 +60,28 @@ export function createChannelSweeper({
         intake,
         usage
       });
+    },
+
+    // Runs only the existing steps a freshly stored message needs, using the same
+    // interpretation sweeper, intake sweeper and outbox drain as the scheduled sweep.
+    // It adds no second interpreter and no new execution path. Usage settlement,
+    // outbox expiry and status reconciliation stay exclusively in the scheduled sweep.
+    async runInboundFastPath() {
+      const interpretations = interpretationSweeper
+        ? await interpretationSweeper.run()
+        : Object.freeze({ created: 0, recovered: 0, expired: 0, processed: 0, disabled: true });
+      const intake = intakeSweeper
+        ? await intakeSweeper.run()
+        : Object.freeze({ handled: 0, expired: 0, disabled: true });
+      const drained = outboundEnabled === "on"
+        ? await drain(10)
+        : Object.freeze({ processed: 0, disabled: true });
+      return Object.freeze({
+        interpretations,
+        intake,
+        drained: drained.processed,
+        outboundDisabled: outboundEnabled !== "on"
+      });
     }
   });
 }

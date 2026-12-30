@@ -133,6 +133,13 @@ async function handleWebhook(request, env, ctx) {
         }
       }
       if (runtime.outboundEnabled === "on") ctx.waitUntil(runtime.drain(5));
+      // Start work now instead of waiting for the next scheduled sweep. The response below
+      // is still returned immediately; the scheduled sweep remains the backstop.
+      if (env.INTERPRETER_ENABLED === "on" && typeof ctx?.waitUntil === "function") {
+        ctx.waitUntil(runtime.sweeper.runInboundFastPath().catch(() => {
+          console.warn("INBOUND_FAST_PATH_FAILED");
+        }));
+      }
     }
     return response(200);
   } catch {
