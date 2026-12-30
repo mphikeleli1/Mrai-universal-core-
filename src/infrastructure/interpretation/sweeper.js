@@ -18,11 +18,7 @@ export function createInterpretationSweeper({ jobRepository, runner, usageGate, 
           processed++;
           continue;
         }
-        if((result.status==="deferred" || result.status==="claim_lost" || result.status==="denied") &&
-          typeof result.jobId==="string" && Number.isSafeInteger(result.generation)) {
-          excluded.push({jobId:result.jobId,generation:result.generation});
-          continue;
-        }
+        if(result.status==="deferred" || result.status==="claim_lost" || result.status==="denied") continue;
         break;
       }
       try {
