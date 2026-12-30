@@ -1,5 +1,6 @@
 import { createGreenApiChannelPort } from "./infrastructure/channel/green-api.js";
 import { createChannelRuntime } from "./infrastructure/channel/runtime.js";
+import { createSweepTelemetry, observeSweep } from "./infrastructure/observability/sweep-telemetry.js";
 
 const MAX_WEBHOOK_BODY_BYTES = 256 * 1024;
 
@@ -52,6 +53,22 @@ function providerPort(env) {
       apiUrl: env.GREEN_API_BASE_URL
     }
   });
+}
+
+function startSweepTelemetry() {
+  try { return createSweepTelemetry(); } catch { return null; }
+}
+
+function observedRuntimeInputs(env, telemetry) {
+  if (!telemetry) return { env, options: undefined, telemetry: null };
+  try {
+    const observedEnv = telemetry.wrapEnv(env);
+    if (observedEnv === env) return { env, options: undefined, telemetry: null };
+    return { env: observedEnv, options: { fetchImpl: telemetry.countingFetch(fetch), telemetry }, telemetry };
+  } catch {
+    // If the environment cannot be observed, run the sweep unobserved and emit no telemetry line for this run.
+    return { env, options: undefined, telemetry: null };
+  }
 }
 
 async function handleWebhook(request, env, ctx) {
@@ -136,10 +153,15 @@ export default {
     return response(404);
   },
 
-  async scheduled(_controller, env, ctx) {
+  async scheduled(controller, env, ctx) {
+    const telemetry = startSweepTelemetry();
+    const scheduledTimeMs = typeof controller?.scheduledTime === "number" ? controller.scheduledTime : null;
     try {
-      const runtime = createChannelRuntime(env);
-      ctx.waitUntil(runtime.sweeper.run().catch(() => console.error("CHANNEL_SWEEPER_FAILED")));
+      const inputs = observedRuntimeInputs(env, telemetry);
+      const runtime = createChannelRuntime(inputs.env, inputs.options);
+      ctx.waitUntil(observeSweep(runtime.sweeper.run(), {
+        telemetry: inputs.telemetry, scheduledTimeMs, onFailure: () => console.error("CHANNEL_SWEEPER_FAILED")
+      }));
     } catch {
       console.error("CHANNEL_SWEEPER_CONFIGURATION_FAILED");
     }

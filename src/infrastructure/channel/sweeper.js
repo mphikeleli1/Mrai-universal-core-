@@ -1,7 +1,7 @@
 export function createChannelSweeper({
   outboxRepository, inboundRepository, acknowledgementService, drain, clock, idGenerator,
   acknowledgementEnabled, interpretationSweeper, intakeSweeper, usageGate,
-  outboundEnabled = "off"
+  outboundEnabled = "off", telemetry = null
 }) {
   for (const [name, target, methods] of [
     ["outboxRepository", outboxRepository, ["markExpiredSendingUnknown"]],
@@ -23,28 +23,32 @@ export function createChannelSweeper({
   if (intakeSweeper && typeof intakeSweeper.run !== "function") {
     throw new TypeError("Intake sweeper is incomplete");
   }
+  // Observation only: timing is recorded around each existing step; the step itself is unchanged.
+  const timed = (name, work) => telemetry && typeof telemetry.phase === "function"
+    ? telemetry.phase(name, work)
+    : work();
 
   return Object.freeze({
     async run() {
       const now = clock.now();
-      const expired = await outboxRepository.markExpiredSendingUnknown(now, idGenerator);
-      const reconciledStatuses = await inboundRepository.reconcileUnmatchedStatuses({
+      const expired = await timed("outbox_expiry", () => outboxRepository.markExpiredSendingUnknown(now, idGenerator));
+      const reconciledStatuses = await timed("status_reconcile", () => inboundRepository.reconcileUnmatchedStatuses({
         limit: 10, matchedAt: now, idGenerator
-      });
+      }));
       const acknowledgements = acknowledgementEnabled && outboundEnabled === "on"
-        ? await acknowledgementService.enqueuePending({ limit: 10 })
+        ? await timed("acknowledgements", () => acknowledgementService.enqueuePending({ limit: 10 }))
         : Object.freeze({ examined: 0, enqueued: 0 });
       const interpretations = interpretationSweeper
-        ? await interpretationSweeper.run()
+        ? await timed("interpretation", () => interpretationSweeper.run())
         : Object.freeze({ created: 0, recovered: 0, expired: 0, processed: 0, disabled: true });
       const intake = intakeSweeper
-        ? await intakeSweeper.run()
+        ? await timed("intake", () => intakeSweeper.run())
         : Object.freeze({ handled: 0, expired: 0, disabled: true });
       const usage = typeof usageGate?.sweep === "function"
-        ? await usageGate.sweep()
+        ? await timed("usage", () => usageGate.sweep())
         : Object.freeze({ expired: 0, reconciled: 0, settled: 0, warnings: 0 });
       const drained = outboundEnabled === "on"
-        ? await drain(10)
+        ? await timed("drain", () => drain(10))
         : Object.freeze({ processed: 0, disabled: true });
       return Object.freeze({
         expired,
