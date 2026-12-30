@@ -896,35 +896,6 @@ async function breakSettlementWindow(kind,reservationId) {
 
 for(const loop of ["upper-bound","reconciliation"]) {
   for(const brokenWindow of ["day","month"]) {
-    test(`D1 characterisation: ${loop} settlement commits status and ledger when ${brokenWindow} window changes zero rows`,async()=>withIsolatedUsageD1(async()=>{
-      const owner=`char-${loop}-${brokenWindow}`,jobId=`char-job-${loop}-${brokenWindow}`;
-      const {reservation}=await seedUncertainSettlementFixture({owner,jobId,reconciliation:loop==="reconciliation"});
-      await assertSettlementStartingState(reservation.reservationId);
-      const brokenStart=await breakSettlementWindow(brokenWindow,reservation.reservationId);
-      if(loop==="upper-bound") clockValue="2026-12-28T21:04:00.000Z";
-      const beforeOther=await db.prepare("SELECT reserved_cost_micro_zar,actual_cost_micro_zar FROM platform_cost_windows WHERE kind=? AND window_start=?")
-        .bind(brokenWindow==="day"?"month":"day",brokenWindow==="day"?"2026-12-01T00:00:00.000Z":"2026-12-26T00:00:00.000Z").first();
-      const result=await gate().sweep();
-      const status=await db.prepare("SELECT status FROM usage_reservations WHERE reservation_id=?").bind(reservation.reservationId).first();
-      assert.equal(status.status,"UNCERTAIN_SETTLED");
-      const ledgerKind=loop==="upper-bound"?"COST_SETTLED_UPPER_BOUND":"COST_RECONCILED";
-      assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM usage_ledger WHERE reservation_id=? AND kind=?")
-        .bind(reservation.reservationId,ledgerKind).first()).n,1);
-      assert.equal(result[loop==="upper-bound"?"settled":"reconciled"],0);
-      if(loop==="upper-bound") assert.equal(result.reconciled,0,"upper-bound fixture must not trigger reconciliation");
-      const broken=await db.prepare("SELECT reserved_cost_micro_zar,actual_cost_micro_zar FROM platform_cost_windows WHERE kind=? AND window_start=?")
-        .bind(brokenWindow,brokenStart).first();
-      assert.deepEqual(broken,{reserved_cost_micro_zar:0,actual_cost_micro_zar:0});
-      const other=await db.prepare("SELECT reserved_cost_micro_zar,actual_cost_micro_zar FROM platform_cost_windows WHERE kind=? AND window_start=?")
-        .bind(brokenWindow==="day"?"month":"day",brokenWindow==="day"?"2026-12-01T00:00:00.000Z":"2026-12-26T00:00:00.000Z").first();
-      assert.equal(other.reserved_cost_micro_zar,beforeOther.reserved_cost_micro_zar-3);
-      assert.equal(other.actual_cost_micro_zar,beforeOther.actual_cost_micro_zar+(loop==="upper-bound"?3:1));
-    }));
-  }
-}
-
-for(const loop of ["upper-bound","reconciliation"]) {
-  for(const brokenWindow of ["day","month"]) {
     test(`D1 desired behaviour (expected red before fix): ${loop} settlement rolls back when ${brokenWindow} window changes zero rows`,async()=>withIsolatedUsageD1(async()=>{
       const owner=`desired-${loop}-${brokenWindow}`,jobId=`desired-job-${loop}-${brokenWindow}`;
       const {reservation}=await seedUncertainSettlementFixture({owner,jobId,reconciliation:loop==="reconciliation"});
@@ -949,6 +920,70 @@ for(const loop of ["upper-bound","reconciliation"]) {
     }));
   }
 }
+
+
+
+test("a blocked settlement does not stop a healthy reservation settling in the same sweep",async()=>withIsolatedUsageD1(async()=>{
+  const broken=await seedUncertainSettlementFixture({owner:"mixed-broken-owner",jobId:"mixed-broken-job"});
+  await assertSettlementStartingState(broken.reservation.reservationId);
+  await breakSettlementWindow("day",broken.reservation.reservationId);
+
+  clockValue="2026-12-27T21:00:00.000Z";
+  await seedJob("mixed-healthy-owner","mixed-healthy-job");
+  const healthyGate=gate();
+  const healthy=await reserve("mixed-healthy-owner","mixed-healthy-job",healthyGate);
+  assert.equal(healthy.allowed,true);
+  await claim("mixed-healthy-job",healthy.reservationId);
+  clockValue="2026-12-27T21:03:00.000Z";
+  await db.batch(healthyGate.prepareRelease(healthy));
+  assert.equal((await db.prepare("SELECT status FROM usage_reservations WHERE reservation_id=?")
+    .bind(healthy.reservationId).first()).status,"UNCERTAIN");
+
+  clockValue="2026-12-28T21:04:00.000Z";
+  const result=await gate().sweep();
+  assert.equal(result.skipped,1,"the broken reservation must be counted as skipped");
+  assert.equal(result.settled,1,"the healthy reservation must still settle in the same sweep");
+  assert.equal((await db.prepare("SELECT status FROM usage_reservations WHERE reservation_id=?")
+    .bind(broken.reservation.reservationId).first()).status,"UNCERTAIN");
+  assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM usage_ledger WHERE reservation_id=? AND kind='COST_SETTLED_UPPER_BOUND'")
+    .bind(broken.reservation.reservationId).first()).n,0);
+  assert.equal((await db.prepare("SELECT status FROM usage_reservations WHERE reservation_id=?")
+    .bind(healthy.reservationId).first()).status,"UNCERTAIN_SETTLED");
+  assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM usage_ledger WHERE reservation_id=? AND kind='COST_SETTLED_UPPER_BOUND'")
+    .bind(healthy.reservationId).first()).n,1);
+  assert.deepEqual(await db.prepare("SELECT reserved_cost_micro_zar,actual_cost_micro_zar FROM platform_cost_windows WHERE kind='day' AND window_start='2026-12-27T00:00:00.000Z'").first(),
+    {reserved_cost_micro_zar:0,actual_cost_micro_zar:3});
+}));
+
+
+test("two overlapping UsageGate sweeps settle once and count the other row as skipped",async()=>withIsolatedUsageD1(async()=>{
+  const {reservation}=await seedUncertainSettlementFixture({owner:"settlement-race-owner",jobId:"settlement-race-job"});
+  await assertSettlementStartingState(reservation.reservationId);
+  clockValue="2026-12-28T21:04:00.000Z";
+  let batches=0,releaseBatches;
+  const bothBatches=new Promise(resolve=>{releaseBatches=resolve;});
+  const baseDb=db;
+  const interleavedDb={
+    prepare(...args){return baseDb.prepare(...args);},
+    async batch(statements){
+      if(statements.length===5) {
+        batches++;
+        if(batches===2) releaseBatches();
+        await bothBatches;
+      }
+      return baseDb.batch(statements);
+    }
+  };
+  const usage=createD1UsageGate({db:interleavedDb,clock,idGenerator:ids});
+  const results=await Promise.all([usage.sweep(),usage.sweep()]);
+  assert.equal(batches,2,"both sweepers must reach the atomic settlement batch");
+  assert.equal(results.reduce((sum,item)=>sum+item.settled,0),1);
+  assert.equal(results.reduce((sum,item)=>sum+item.skipped,0),1);
+  assert.equal((await db.prepare("SELECT status FROM usage_reservations WHERE reservation_id=?")
+    .bind(reservation.reservationId).first()).status,"UNCERTAIN_SETTLED");
+  assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM usage_ledger WHERE reservation_id=? AND kind='COST_SETTLED_UPPER_BOUND'")
+    .bind(reservation.reservationId).first()).n,1);
+}));
 
 
 test("two overlapping expired-job recoveries release one reservation and advance one generation",async()=>{
