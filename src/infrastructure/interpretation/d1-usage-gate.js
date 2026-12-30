@@ -248,9 +248,9 @@ export function createD1UsageGate({
           const m=await db.prepare("SELECT actual_cost_micro_zar+reserved_cost_micro_zar AS total FROM platform_cost_windows WHERE kind='month' AND window_start=?").bind(win.month).first();
           if(Number(d?.total??0)+total>dayLimit || Number(m?.total??0)+total>monthLimit) return deny("COST_CEILING_REACHED");
           if(retryCount===0) return await this.reserve({...args,[RESERVE_RETRY]:1});
-          return deny("GATE_DENIED");
+          return deny("USAGE_GATE_UNAVAILABLE");
         }
-      } catch { return deny("GATE_DENIED"); }
+      } catch { return deny("USAGE_GATE_UNAVAILABLE"); }
     },
 
     reservationGuard,
