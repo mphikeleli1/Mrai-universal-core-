@@ -15,6 +15,7 @@ import { createInterpretationRunner } from "../interpretation/runner.js";
 import { createFakeInterpreter } from "../interpretation/fake-interpreter.js";
 import { createCloudflareAiInterpreter } from "../interpretation/cloudflare-ai-interpreter.js";
 import { createInterpretationSweeper } from "../interpretation/sweeper.js";
+import { createInterpretationFailureReplyService } from "../interpretation/failure-reply-service.js";
 import { selectUsageGate } from "../interpretation/usage-gates.js";
 import { createD1UsageGate } from "../interpretation/d1-usage-gate.js";
 import { createD1TaskRepository } from "../d1/task-repository.js";
@@ -78,10 +79,13 @@ export function createChannelRuntime(env, { fetchImpl = fetch, telemetry = null 
   const interpreterPort = realInterpreterConfigured
     ? createCloudflareAiInterpreter({ env, usageGate, enforcement: env.USAGE_ENFORCEMENT })
     : createFakeInterpreter();
+  const failureReplyService=createInterpretationFailureReplyService({
+    jobRepository:interpretationJobs,outboxRepository,payloadSealer,activeSealKeyId,clock,idGenerator
+  });
   const interpretationRunner = createInterpretationRunner({
     jobRepository:interpretationJobs,interpreterPort,usageGate,payloadSealer,
-    activeSealKeyId,clock,idGenerator,contextProvider,capabilityRegistry,appEnv:env.APP_ENV,
-    enforcement:env.USAGE_ENFORCEMENT,enabled:env.INTERPRETER_ENABLED
+    activeSealKeyId,clock,idGenerator,contextProvider,capabilityRegistry,failureReplyService,
+    appEnv:env.APP_ENV,enforcement:env.USAGE_ENFORCEMENT,enabled:env.INTERPRETER_ENABLED
   });
   const intakeHandler = createD1IntakeHandler({
     db:env.DB,taskRepository,payloadSealer,activeSealKeyId,clock,idGenerator,
@@ -92,7 +96,7 @@ export function createChannelRuntime(env, { fetchImpl = fetch, telemetry = null 
     enabled:intakeEnabled?"on":"off"
   });
   const interpretationSweeper = createInterpretationSweeper({
-    jobRepository:interpretationJobs,runner:interpretationRunner,usageGate,
+    jobRepository:interpretationJobs,runner:interpretationRunner,usageGate,failureReplyService,
     enabled:env.INTERPRETER_ENABLED
   });
   const sweeper = createChannelSweeper({

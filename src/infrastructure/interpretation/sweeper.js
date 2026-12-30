@@ -1,4 +1,4 @@
-export function createInterpretationSweeper({ jobRepository, runner, usageGate, enabled }) {
+export function createInterpretationSweeper({ jobRepository, runner, usageGate, failureReplyService=null, enabled }) {
   if (!jobRepository || typeof jobRepository.createRecentJobs!=="function" ||
       typeof jobRepository.expireOldPending!=="function" ||
       typeof jobRepository.recoverExpiredRunning!=="function" ||
@@ -10,10 +10,23 @@ export function createInterpretationSweeper({ jobRepository, runner, usageGate, 
       const expired=await jobRepository.expireOldPending();
       const created=await jobRepository.createRecentJobs({limit:10});
       let processed=0;
-      for(let index=0;index<5;index++){
-        const result=await runner.runOne();
-        if(result.status==="empty" || result.status==="disabled" || result.status==="denied" || result.status==="claim_lost") break;
-        processed+=result.status==="done" || result.status==="failed" ? 1 : 0;
+      let skipped=0;
+      const excluded=[];
+      for(let index=0;index<10 && processed<5 && skipped<=5;index++){
+        const result=await runner.runOne({excluded});
+        if(result.status==="empty" || result.status==="disabled") break;
+        if(result.status==="done" || result.status==="failed") {
+          processed++;
+          continue;
+        }
+        // Known transient outcomes and any future non-terminal runner status
+        // consume only the separate skip budget, never the five-run budget.
+        skipped++;
+      }
+      try {
+        await failureReplyService?.enqueuePendingFinalFailures?.({limit:10});
+      } catch {
+        console.warn("INTERPRETATION_FAILURE_REPLY_SWEEP_UNAVAILABLE");
       }
       return Object.freeze({created,recovered,expired,processed,disabled:false});
     }

@@ -18,13 +18,14 @@ import { createFakeInterpreter } from "../src/infrastructure/interpretation/fake
 import { createInterpretationRunner, LOCAL_UNSUPPORTED_RESULT } from "../src/infrastructure/interpretation/runner.js";
 import { selectUsageGate, denyAllGate, unmeteredGate, assertRealAdapterAllowed } from "../src/infrastructure/interpretation/usage-gates.js";
 import { createInterpretationSweeper } from "../src/infrastructure/interpretation/sweeper.js";
+import { createInterpretationFailureReplyService } from "../src/infrastructure/interpretation/failure-reply-service.js";
 
 const valid = Object.freeze({
   v:1,kind:"informational",language:"en",summary:"A safe summary",
   capability_id:null,clarification:null,confidence:"medium",flags:[]
 });
 const encoded = value => JSON.stringify(value);
-function harness({ responses=[], body={type:"text",text:"hello"}, gate, enabled="on", contextProvider=null, interpreterPort=null }={}) {
+function harness({ responses=[], body={type:"text",text:"hello"}, gate, enabled="on", contextProvider=null, interpreterPort=null, failureReplyService=null }={}) {
   let state="PENDING", calls=0, attemptNumber=0, savedResult=null, reserveCalls=0;
   const usageOperations=[];
   const now="2026-12-26T10:00:00.000Z";
@@ -37,7 +38,8 @@ function harness({ responses=[], body={type:"text",text:"hello"}, gate, enabled=
     attempts:[],
     async releaseReservation(){},
     async complete({result,reservation,gate,operationType}){gate.prepareCommit(reservation,operationType);state="DONE";savedResult=result;return {status:"done"};},
-    async failFinal({reason,reservation,gate,operationType}){gate.prepareRelease(reservation,operationType);state="FAILED_FINAL";return {status:"failed",reason};}
+    async failFinal({reason,reservation,gate,operationType}){gate.prepareRelease(reservation,operationType);state="FAILED_FINAL";return {status:"failed",reason};},
+    async failPendingFinal({reason}){state="FAILED_FINAL";return {status:"failed",reason};}
   };
   const port=interpreterPort || createFakeInterpreter({responses});
   const usageGate=gate || {
@@ -53,7 +55,7 @@ function harness({ responses=[], body={type:"text",text:"hello"}, gate, enabled=
   const runner=createInterpretationRunner({
     jobRepository,interpreterPort:port,usageGate,payloadSealer,activeSealKeyId:"seal-1",
     clock:{now:()=>now},idGenerator:{next:(()=>{let n=0;return()=> "id-"+(++n);})()},
-    appEnv:"test",enforcement:"off",enabled,contextProvider
+    appEnv:"test",enforcement:"off",enabled,contextProvider,failureReplyService
   });
   return {runner,port,jobRepository,usageOperations,get state(){return state;},get savedResult(){return savedResult;},get attemptNumber(){return attemptNumber;},get reserveCalls(){return reserveCalls;}};
 }
@@ -241,7 +243,140 @@ test("disabled and missing-gate runners do not claim or process jobs",async()=>{
   assert.equal(disabled.state,"PENDING");
   const candidateRepo={findNextPending:async()=>({job_id:"j",owner_user_id:"u",generation:0}),claim:async()=>{throw new Error("must not claim");},loadInbound:async()=>null,complete:async()=>{},failFinal:async()=>{}};
   const noGate=createInterpretationRunner({jobRepository:candidateRepo,payloadSealer:{open:async()=>"",seal:async()=>{}},activeSealKeyId:"k",clock:{now:()=> "2026-01-01T00:00:00.000Z"},idGenerator:{next:()=>"id"},enabled:"on"});
-  assert.equal((await noGate.runOne()).reason,"GATE_DENIED");
+  const noGateResult=await noGate.runOne();
+  assert.equal(noGateResult.status,"deferred");
+  assert.equal(noGateResult.reason,"USAGE_GATE_UNAVAILABLE");
+});
+
+test("allowance denial finalises only that pending job without an AI call",async()=>{
+  const gate={
+    async reserve(){return {allowed:false,reason:"ALLOWANCE_EXHAUSTED"};},
+    prepareCommit(){return [];},prepareRelease(){return [];},reservationGuard(){return {sql:"1=1",params:[]};}
+  };
+  const h=harness({gate});
+  const result=await h.runner.runOne();
+  assert.equal(result.status,"failed");
+  assert.equal(result.reason,"ALLOWANCE_EXHAUSTED");
+  assert.equal(h.state,"FAILED_FINAL");
+  assert.equal(h.port.calls,0);
+  assert.deepEqual(h.usageOperations,[]);
+});
+
+test("temporary cost ceiling defers with one safe reply and does not claim or call AI",async()=>{
+  const gate={
+    async reserve(){return {allowed:false,reason:"COST_CEILING_REACHED"};},
+    prepareCommit(){return [];},prepareRelease(){return [];},reservationGuard(){return {sql:"1=1",params:[]};}
+  };
+  const deferred=[];
+  const h=harness({gate,failureReplyService:{async enqueueDeferred(value){deferred.push(value);}}});
+  const result=await h.runner.runOne();
+  assert.equal(result.status,"deferred");
+  assert.equal(result.reason,"COST_CEILING_REACHED");
+  assert.equal(h.state,"PENDING");
+  assert.equal(h.port.calls,0);
+  assert.equal(deferred.length,1);
+  assert.equal(deferred[0].candidate.job_id,"job-1");
+});
+
+test("uncertain allowance finalisation does not send a misleading deferred reply",async()=>{
+  const gate={
+    async reserve(){return {allowed:false,reason:"ALLOWANCE_EXHAUSTED"};},
+    prepareCommit(){return [];},prepareRelease(){return [];},reservationGuard(){return {sql:"1=1",params:[]};}
+  };
+  const deferred=[];
+  const h=harness({gate,failureReplyService:{async enqueueDeferred(value){deferred.push(value);}}});
+  h.jobRepository.failPendingFinal=async()=>{throw new Error("ambiguous D1 outcome");};
+  const result=await h.runner.runOne();
+  assert.equal(result.status,"deferred");
+  assert.equal(result.reason,"USAGE_GATE_UNAVAILABLE");
+  assert.equal(deferred.length,0,"a possibly-final job must not receive a message saying it remains queued");
+});
+
+test("usage-gate database exceptions remain distinct and defer safely",async()=>{
+  const gate={
+    async reserve(){throw new Error("database unavailable");},
+    prepareCommit(){return [];},prepareRelease(){return [];},reservationGuard(){return {sql:"1=1",params:[]};}
+  };
+  const deferred=[];
+  const h=harness({gate,failureReplyService:{async enqueueDeferred(value){deferred.push(value);}}});
+  const result=await h.runner.runOne();
+  assert.equal(result.status,"deferred");
+  assert.equal(result.reason,"USAGE_GATE_UNAVAILABLE");
+  assert.equal(h.state,"PENDING");
+  assert.equal(h.port.calls,0);
+  assert.equal(deferred[0].reason,"USAGE_GATE_UNAVAILABLE");
+});
+
+test("interpretation sweeper skips denied and lost-claim job versions and continues within its existing limit",async()=>{
+  const calls=[];
+  const outcomes=[
+    {status:"deferred",jobId:"job-a",generation:0},
+    {status:"claim_lost",jobId:"job-b",generation:2},
+    {status:"done"},
+    {status:"empty"}
+  ];
+  const sweeper=createInterpretationSweeper({
+    jobRepository:{
+      async createRecentJobs(){return 0;},async expireOldPending(){return 0;},
+      async recoverExpiredRunning(){return 0;}
+    },
+    runner:{async runOne({excluded}) {
+      calls.push(excluded.map(item=>({...item})));
+      const next=outcomes.shift();
+      if(next.jobId) excluded.push({jobId:next.jobId,generation:next.generation});
+      return {status:next.status};
+    }},
+    usageGate:denyAllGate,enabled:"on"
+  });
+  const result=await sweeper.run();
+  assert.equal(result.processed,1);
+  assert.equal(calls.length,4);
+  assert.deepEqual(calls[0],[]);
+  assert.deepEqual(calls[1],[{jobId:"job-a",generation:0}]);
+  assert.deepEqual(calls[2],[{jobId:"job-a",generation:0},{jobId:"job-b",generation:2}]);
+});
+
+test("final failure replies are recovered and deduplicated through the outbox",async()=>{
+  const sent=new Map();
+  const row={job_id:"job-final",owner_user_id:"user-final",conversation_id:"conversation-final",reason_code:"ALLOWANCE_EXHAUSTED"};
+  const service=createInterpretationFailureReplyService({
+    jobRepository:{async listPendingFailureNotifications(){
+      return sent.has("jobfail:"+row.job_id)?[]:[row];
+    }},
+    outboxRepository:{async enqueue({message,sealed}){
+      if(sent.has(message.idempotencyKey)) return {queued:false,duplicate:true};
+      sent.set(message.idempotencyKey,{message,sealed});
+      return {queued:true};
+    }},
+    payloadSealer:{async seal(value){return {...value,algorithm:"AES-256-GCM",nonceB64:"n",ciphertextB64:"c",authTagB64:"t"};}},
+    activeSealKeyId:"seal-1",clock:{now:()=>"2026-12-26T10:00:00.000Z"},
+    idGenerator:{next:(()=>{let n=0;return()=>"failure-"+(++n);})()}
+  });
+  assert.deepEqual(await service.enqueuePendingFinalFailures(),{examined:1,enqueued:1});
+  assert.deepEqual(await service.enqueuePendingFinalFailures(),{examined:0,enqueued:0});
+  const queued=sent.get("jobfail:job-final");
+  assert.equal(queued.message.deliveryClass,"session");
+  assert.match(JSON.parse(queued.sealed.plaintext).text,/allowance has been used/i);
+});
+
+test("deferred reply uses one stable job idempotency key",async()=>{
+  const sent=new Map();
+  const service=createInterpretationFailureReplyService({
+    jobRepository:{async listPendingFailureNotifications(){return[];}},
+    outboxRepository:{async enqueue({message,sealed}){
+      if(sent.has(message.idempotencyKey)) return {queued:false,duplicate:true};
+      sent.set(message.idempotencyKey,{message,sealed});return {queued:true};
+    }},
+    payloadSealer:{async seal(value){return {...value,algorithm:"AES-256-GCM",nonceB64:"n",ciphertextB64:"c",authTagB64:"t"};}},
+    activeSealKeyId:"seal-1",clock:{now:()=>"2026-12-26T10:00:00.000Z"},
+    idGenerator:{next:(()=>{let n=0;return()=>"deferred-"+(++n);})()}
+  });
+  const candidate={job_id:"job-pending",owner_user_id:"user-pending",conversation_id:"conversation-pending"};
+  await service.enqueueDeferred({candidate,reason:"COST_CEILING_REACHED"});
+  await service.enqueueDeferred({candidate,reason:"COST_CEILING_REACHED"});
+  assert.equal(sent.size,1);
+  assert.equal(sent.get("jobdefer:job-pending").message.idempotencyKey,"jobdefer:job-pending");
+  assert.match(JSON.parse(sent.get("jobdefer:job-pending").sealed.plaintext).text,/send it again/i);
 });
 
 test("usage gates fail closed and real adapters require enforce mode",async()=>{
@@ -513,4 +648,35 @@ test("wrapped and multiple JSON objects are classified without logging their con
     assert.match(lines[1],/^AI_OUTPUT_INVALID class=other reason=SCHEMA_INVALID sub=multiple_objects /);
     assert.ok(lines.every(line=>!line.includes("model note")&&!line.includes(valid.summary)));
   } finally { console.warn=original; }
+});
+
+
+test("interpretation sweeper has a separate five-skip budget and continues past unknown statuses",async()=>{
+  const calls=[];
+  const outcomes=[
+    {status:"unexpected_future_status"},
+    {status:"deferred"},
+    {status:"claim_lost"},
+    {status:"denied"},
+    {status:"deferred"},
+    {status:"done"},
+    {status:"done"},
+    {status:"done"},
+    {status:"done"},
+    {status:"done"}
+  ];
+  const sweeper=createInterpretationSweeper({
+    jobRepository:{
+      async createRecentJobs(){return 0;},async expireOldPending(){return 0;},
+      async recoverExpiredRunning(){return 0;}
+    },
+    runner:{async runOne({excluded}) {
+      calls.push(excluded.length);
+      return outcomes.shift();
+    }},
+    usageGate:denyAllGate,enabled:"on"
+  });
+  const result=await sweeper.run();
+  assert.equal(result.processed,5);
+  assert.equal(calls.length,10,"five skips must not consume the five successful-run slots");
 });

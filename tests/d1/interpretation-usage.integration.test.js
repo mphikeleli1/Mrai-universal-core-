@@ -8,9 +8,12 @@ import { pathToFileURL } from "node:url";
 import { createD1UsageGate } from "../../src/infrastructure/interpretation/d1-usage-gate.js";
 import { createD1InterpretationJobRepository } from "../../src/infrastructure/interpretation/job-repository.js";
 import { createInterpretationRunner } from "../../src/infrastructure/interpretation/runner.js";
+import { createInterpretationSweeper } from "../../src/infrastructure/interpretation/sweeper.js";
 import { createFakeInterpreter } from "../../src/infrastructure/interpretation/fake-interpreter.js";
 import { createD1IntakeHandler } from "../../src/infrastructure/intake/handler.js";
 import { createD1TaskRepository } from "../../src/infrastructure/d1/task-repository.js";
+import { createD1ChannelOutboxRepository } from "../../src/infrastructure/d1/channel-outbox-repository.js";
+import { createInterpretationFailureReplyService } from "../../src/infrastructure/interpretation/failure-reply-service.js";
 import { createCapabilityRegistry } from "../../src/core/capabilities/registry.js";
 
 function findWrangler() {
@@ -132,7 +135,7 @@ async function makeFixture(responses) {
     db,taskRepository,payloadSealer,activeSealKeyId:"seal-key",clock,idGenerator,
     capabilityRegistry:createCapabilityRegistry([]),enabled:"on"
   });
-  return {jobRepository,usageGate,interpreterPort,runner,intakeHandler};
+  return {jobRepository,usageGate,interpreterPort,runner,intakeHandler,payloadSealer};
 }
 
 async function assertUsageConfigurationLoaded() {
@@ -169,6 +172,71 @@ async function costWindows() {
     month:await db.prepare("SELECT reserved_cost_micro_zar,actual_cost_micro_zar FROM platform_cost_windows WHERE kind='month' AND window_start=?").bind(month).first()
   };
 }
+
+test("allowance denial finalises with a recoverable outbox reply and creates no reservation or ledger entry",async()=>{
+  const fixture=await makeFixture([{outcome:"ok",raw:JSON.stringify(informational)}]);
+  const policy=await db.prepare("SELECT policy_version_id,period_utc_offset_minutes FROM usage_policy_versions WHERE effective_from<=? ORDER BY effective_from DESC LIMIT 1")
+    .bind(now).first();
+  const offset=Number(policy.period_utc_offset_minutes);
+  const shifted=new Date(Date.parse(now)+offset*60000);
+  const periodStart=new Date(Date.UTC(shifted.getUTCFullYear(),shifted.getUTCMonth(),1)-offset*60000).toISOString();
+  const periodEnd=new Date(Date.UTC(shifted.getUTCFullYear(),shifted.getUTCMonth()+1,1)-offset*60000).toISOString();
+  await db.prepare(`INSERT INTO usage_periods
+    (period_id,user_id,period_start,period_end,policy_version_id,included_milli,used_milli,reserved_milli)
+    VALUES(?,?,? ,?, ?,0,0,0)`)
+    .bind(idGenerator.next(),owner,periodStart,periodEnd,policy.policy_version_id).run();
+
+  const result=await fixture.runner.runOne();
+  assert.equal(result.status,"failed");
+  assert.equal(result.reason,"ALLOWANCE_EXHAUSTED");
+  assert.equal(fixture.interpreterPort.calls,0,"denied work never calls the AI");
+  const job=await db.prepare("SELECT job_id,status FROM interpretation_jobs WHERE inbound_event_id=?")
+    .bind(inboundEvent).first();
+  assert.equal(job.status,"FAILED_FINAL");
+  const reservationCount=await db.prepare("SELECT COUNT(*) AS count FROM usage_reservations WHERE job_id=?")
+    .bind(job.job_id).first();
+  assert.equal(reservationCount.count,0,"denial creates no reservation");
+  const ledgerCount=await db.prepare("SELECT COUNT(*) AS count FROM usage_ledger WHERE user_id=?")
+    .bind(owner).first();
+  assert.equal(ledgerCount.count,0,"denial creates no ledger entry");
+
+  const failureReplies=createInterpretationFailureReplyService({
+    jobRepository:fixture.jobRepository,
+    outboxRepository:createD1ChannelOutboxRepository(db),
+    payloadSealer:fixture.payloadSealer,activeSealKeyId:"seal-key",clock,idGenerator
+  });
+  await db.prepare("UPDATE interpretation_jobs SET updated_at=? WHERE job_id=?")
+    .bind(new Date(Date.parse(now)-2*60*60*1000).toISOString(),job.job_id).run();
+  assert.deepEqual(await failureReplies.enqueuePendingFinalFailures(),{examined:0,enqueued:0},
+    "a failure older than the one-hour notification window is never messaged");
+  await db.prepare("UPDATE interpretation_jobs SET updated_at=? WHERE job_id=?").bind(now,job.job_id).run();
+  assert.deepEqual(await failureReplies.enqueuePendingFinalFailures(),{examined:1,enqueued:1});
+  await db.prepare("UPDATE outbound_messages SET status='UNKNOWN' WHERE idempotency_key=?")
+    .bind("jobfail:"+job.job_id).run();
+  assert.deepEqual(await failureReplies.enqueuePendingFinalFailures(),{examined:0,enqueued:0},
+    "an existing UNKNOWN outbox row must never cause a second enqueue");
+  const reply=await db.prepare("SELECT idempotency_key,status FROM outbound_messages WHERE idempotency_key=?")
+    .bind("jobfail:"+job.job_id).first();
+  assert.equal(reply.status,"UNKNOWN");
+});
+
+test("overlapping interpretation runs produce one AI execution and one committed reservation",async()=>{
+  const fixture=await makeFixture([{outcome:"ok",raw:JSON.stringify(informational)}]);
+  const results=await Promise.all([fixture.runner.runOne(),fixture.runner.runOne()]);
+  assert.equal(results.filter(result=>result.status==="done").length,1);
+  assert.equal(fixture.interpreterPort.calls,1,"only the winning claim may call the AI");
+  const job=await db.prepare("SELECT job_id,status FROM interpretation_jobs WHERE inbound_event_id=?")
+    .bind(inboundEvent).first();
+  assert.equal(job.status,"DONE");
+  const reservations=await db.prepare("SELECT reservation_id,status FROM usage_reservations WHERE job_id=?")
+    .bind(job.job_id).all();
+  assert.equal(reservations.results.length,1);
+  assert.equal(reservations.results[0].status,"COMMITTED");
+  const ledger=await db.prepare("SELECT kind FROM usage_ledger WHERE reservation_id=? ORDER BY rowid")
+    .bind(reservations.results[0].reservation_id).all();
+  assert.deepEqual(ledger.results.map(row=>row.kind),["RESERVE","COMMIT"],
+    "the losing concurrent claim must not release the winner's reservation");
+});
 
 test("real UsageGate commits a plain or fenced interpretation from inbound event through Core outbox",async()=>{
   await assertUsageConfigurationLoaded();
@@ -282,4 +350,59 @@ test("GLM reviewed SQL preserves active daily and monthly platform limits",async
     {audit_id:"live-platform-limit-day-20261229",after_hash:"7af49f13ee31dd31fad48948227ebcf3994158cd73968125b10d5dc5d3a271c1"},
     {audit_id:"live-platform-limit-month-20261229",after_hash:"ccdfc70560726b17504f68ff18562d0552aa71e4913d490fc7bbc54225e6b1a6"}
   ],"the reviewed platform-limit audit hashes match the inserted rows");
+});
+
+
+test("D1 sweep finalises user A allowance denial and still completes user B eligible job",async()=>{
+  const fixture=await makeFixture([{outcome:"ok",raw:JSON.stringify(informational)}]);
+  const ownerB="real-usage-integration-user-B-"+(++fixtureSequence);
+  const conversationB="real-usage-integration-conversation-B-"+fixtureSequence;
+  const inboundEventB="real-usage-integration-event-B-"+fixtureSequence;
+  const inboundPayloadB="real-usage-integration-payload-B-"+fixtureSequence;
+  await db.prepare("INSERT INTO identities(user_id,lookup_hash,lookup_key_id,status,created_at,updated_at) VALUES(?,?,?,'active',?,?)")
+    .bind(ownerB,"lookup-real-usage-B-"+fixtureSequence,"lookup-key",now,now).run();
+  await db.prepare("INSERT INTO conversations(conversation_id,owner_user_id,channel,status,created_at,updated_at) VALUES(?,?,'whatsapp','active',?,?)")
+    .bind(conversationB,ownerB,now,now).run();
+  const sealedB=await fixture.payloadSealer.seal({payloadId:inboundPayloadB,ownerUserId:ownerB,
+    purpose:"whatsapp-inbound",plaintext:JSON.stringify({type:"text",text:"What can you do?"}),keyId:"seal-key"});
+  await db.prepare(`INSERT INTO protected_payloads
+    (payload_id,owner_user_id,purpose,key_id,algorithm,nonce_b64,ciphertext_b64,auth_tag_b64,created_at)
+    VALUES(?,?,?,?,?,?,?,?,?)`)
+    .bind(inboundPayloadB,ownerB,"whatsapp-inbound","seal-key",sealedB.algorithm,
+      sealedB.nonceB64,sealedB.ciphertextB64,sealedB.authTagB64,now).run();
+  await db.prepare(`INSERT INTO inbound_events
+    (event_id,channel,provider_message_id,provider_event_type,provider_status,owner_user_id,
+     conversation_id,payload_id,provider_timestamp,received_at,processing_status)
+    VALUES(?,'whatsapp',?,'incomingMessageReceived',NULL,?,?,?,?,?,'RECEIVED_PENDING_INTERPRETATION')`)
+    .bind(inboundEventB,"provider-real-usage-message-B-"+fixtureSequence,ownerB,conversationB,inboundPayloadB,1798548000,now).run();
+  assert.equal(await fixture.jobRepository.createRecentJobs({limit:10}),1);
+  const gate={
+    async reserve({ownerUserId}) {
+      if(ownerUserId===owner) return {allowed:false,reason:"ALLOWANCE_EXHAUSTED"};
+      return {allowed:true,reservationId:"reservation-user-B"};
+    },
+    prepareCommit(){return [];},
+    prepareRelease(){return [];},
+    reservationGuard(){return {sql:"1=1",params:[]};}
+  };
+  const runner=createInterpretationRunner({
+    jobRepository:fixture.jobRepository,interpreterPort:fixture.interpreterPort,usageGate:gate,
+    payloadSealer:fixture.payloadSealer,activeSealKeyId:"seal-key",clock,idGenerator,
+    appEnv:"test",enforcement:"off",enabled:"on"
+  });
+  const sweeper=createInterpretationSweeper({
+    jobRepository:fixture.jobRepository,runner,usageGate:gate,enabled:"on"
+  });
+  const result=await sweeper.run();
+  assert.equal(result.processed,2,"both the definitive denial and eligible job are handled");
+  assert.equal(fixture.interpreterPort.calls,1,"only user B reaches the AI");
+  const statuses=await db.prepare(`SELECT owner_user_id,status FROM interpretation_jobs
+    WHERE inbound_event_id IN (?,?) ORDER BY owner_user_id`).bind(inboundEvent,inboundEventB).all();
+  assert.deepEqual(statuses.results,[
+    {owner_user_id:owner,status:"FAILED_FINAL"},
+    {owner_user_id:ownerB,status:"DONE"}
+  ]);
+  const deniedReservations=await db.prepare("SELECT COUNT(*) AS n FROM usage_reservations WHERE job_id=(SELECT job_id FROM interpretation_jobs WHERE inbound_event_id=?)")
+    .bind(inboundEvent).first();
+  assert.equal(deniedReservations.n,0,"user A denial creates no reservation");
 });
