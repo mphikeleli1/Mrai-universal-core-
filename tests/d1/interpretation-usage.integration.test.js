@@ -174,13 +174,16 @@ async function costWindows() {
 
 test("allowance denial finalises with a recoverable outbox reply and creates no reservation or ledger entry",async()=>{
   const fixture=await makeFixture([{outcome:"ok",raw:JSON.stringify(informational)}]);
-  const policy=await db.prepare("SELECT policy_version_id FROM usage_policy_versions WHERE effective_from<=? ORDER BY effective_from DESC LIMIT 1")
+  const policy=await db.prepare("SELECT policy_version_id,period_utc_offset_minutes FROM usage_policy_versions WHERE effective_from<=? ORDER BY effective_from DESC LIMIT 1")
     .bind(now).first();
+  const offset=Number(policy.period_utc_offset_minutes);
+  const shifted=new Date(Date.parse(now)+offset*60000);
+  const periodStart=new Date(Date.UTC(shifted.getUTCFullYear(),shifted.getUTCMonth(),1)-offset*60000).toISOString();
+  const periodEnd=new Date(Date.UTC(shifted.getUTCFullYear(),shifted.getUTCMonth()+1,1)-offset*60000).toISOString();
   await db.prepare(`INSERT INTO usage_periods
     (period_id,user_id,period_start,period_end,policy_version_id,included_milli,used_milli,reserved_milli)
     VALUES(?,?,? ,?, ?,0,0,0)`)
-    .bind(idGenerator.next(),owner,"2026-12-01T00:00:00.000Z","2027-01-01T00:00:00.000Z",
-      policy.policy_version_id).run();
+    .bind(idGenerator.next(),owner,periodStart,periodEnd,policy.policy_version_id).run();
 
   const result=await fixture.runner.runOne();
   assert.equal(result.status,"failed");
