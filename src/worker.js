@@ -1,6 +1,7 @@
 import { createGreenApiChannelPort } from "./infrastructure/channel/green-api.js";
 import { createChannelRuntime } from "./infrastructure/channel/runtime.js";
 import { createSweepTelemetry, observeSweep } from "./infrastructure/observability/sweep-telemetry.js";
+import { keepTyping } from "./infrastructure/channel/typing.js";
 
 const MAX_WEBHOOK_BODY_BYTES = 256 * 1024;
 
@@ -133,6 +134,15 @@ async function handleWebhook(request, env, ctx) {
         }
       }
       if (runtime.outboundEnabled === "on") ctx.waitUntil(runtime.drain(5));
+      // Cosmetic typing dots for an approved sender whose reply is on its way. Best effort only:
+      // it never throws and never delays or changes the reply path.
+      if (env.INTERPRETER_ENABLED === "on" && runtime.outboundEnabled === "on" &&
+          inspection.event.kind === "message" && typeof ctx?.waitUntil === "function") {
+        ctx.waitUntil(keepTyping({
+          config: { instanceId: env.GREEN_API_INSTANCE_ID, apiToken: env.GREEN_API_API_TOKEN, apiUrl: env.GREEN_API_BASE_URL },
+          chatId: inspection.event.senderChatId
+        }).catch(() => {}));
+      }
       // Start work now instead of waiting for the next scheduled sweep. The response below
       // is still returned immediately; the scheduled sweep remains the backstop.
       if (env.INTERPRETER_ENABLED === "on" && typeof ctx?.waitUntil === "function") {
