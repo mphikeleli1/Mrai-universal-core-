@@ -104,6 +104,7 @@ export function createD1InterpretationJobRepository(db, { clock, idGenerator, le
     },
     async listPendingFailureNotifications({limit=10}={}) {
       if(!Number.isSafeInteger(limit) || limit<1 || limit>50) throw new TypeError("Invalid failure notification limit");
+      const cutoff=new Date(Date.parse(nowUtc())-48*60*60*1000).toISOString();
       const rows=await db.prepare(`
         SELECT j.job_id,j.owner_user_id,i.conversation_id,
           (SELECT a.reason_code FROM interpretation_attempts a
@@ -112,9 +113,9 @@ export function createD1InterpretationJobRepository(db, { clock, idGenerator, le
         JOIN inbound_events i ON i.event_id=j.inbound_event_id
           AND i.owner_user_id=j.owner_user_id
         LEFT JOIN outbound_messages o ON o.idempotency_key='jobfail:'||j.job_id
-        WHERE j.status='FAILED_FINAL' AND o.outbound_message_id IS NULL
+        WHERE j.status='FAILED_FINAL' AND j.updated_at>=? AND o.outbound_message_id IS NULL
         ORDER BY j.updated_at,j.job_id LIMIT ?
-      `).bind(limit).all();
+      `).bind(cutoff,limit).all();
       return Object.freeze((rows.results||[]).map(row=>Object.freeze(row)));
     },
     async claim({ jobId, generation, reservationId, fencingToken }) {
