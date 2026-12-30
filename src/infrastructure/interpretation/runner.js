@@ -227,7 +227,11 @@ export function createInterpretationRunner({
               status:"claim_lost",jobId:candidate.job_id,generation:candidate.generation
             });
           } catch {
-            return await deferCandidate(candidate,"USAGE_GATE_UNAVAILABLE");
+            console.warn("INTERPRETATION_FINALIZATION_UNCERTAIN");
+            return Object.freeze({
+              status:"deferred",reason:"USAGE_GATE_UNAVAILABLE",
+              jobId:candidate.job_id,generation:candidate.generation
+            });
           }
         }
         if(reason==="STALE_GENERATION") return Object.freeze({
