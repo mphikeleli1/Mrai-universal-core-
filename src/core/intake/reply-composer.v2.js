@@ -82,7 +82,13 @@ export function composeIntakeReply({interpretation,catalogue=[],decision=null}={
     reply = REPLY_TEMPLATES_V2.coming_soon.replace("{{capability_label}}",entry.label);
   } else if (interpretation.kind === "clarify") reply = interpretation.clarification || REPLY_TEMPLATES_V2.unsupported;
   else if (interpretation.kind === "informational") {
-    reply = entry ? descriptionFor(entry,interpretation.language) : overview(entries);
+    if (!entry) reply = overview(entries);
+    else {
+      const description = descriptionFor(entry,interpretation.language);
+      if (entry.status === "coming_soon") reply = description + " It is coming soon and isn't available yet.";
+      else if (entry.status === "intake_only") reply = "Intake only: " + description;
+      else reply = description;
+    }
   } else if (interpretation.kind === "unsupported") {
     reply = REPLY_TEMPLATES_V2.unsupported + (entries.length ? "\n\n" + overview(entries) : "");
   } else if (!entry) {
