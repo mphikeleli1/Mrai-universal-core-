@@ -10,16 +10,18 @@ export function createInterpretationSweeper({ jobRepository, runner, usageGate, 
       const expired=await jobRepository.expireOldPending();
       const created=await jobRepository.createRecentJobs({limit:10});
       let processed=0;
+      let skipped=0;
       const excluded=[];
-      for(let index=0;index<5;index++){
+      for(let index=0;index<10 && processed<5 && skipped<5;index++){
         const result=await runner.runOne({excluded});
         if(result.status==="empty" || result.status==="disabled") break;
         if(result.status==="done" || result.status==="failed") {
           processed++;
           continue;
         }
-        if(result.status==="deferred" || result.status==="claim_lost" || result.status==="denied") continue;
-        break;
+        // Known transient outcomes and any future non-terminal runner status
+        // consume only the separate skip budget, never the five-run budget.
+        skipped++;
       }
       try {
         await failureReplyService?.enqueuePendingFinalFailures?.({limit:10});
