@@ -1,5 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { runIsolatedTimingDiagnostic } from "../scripts/report-live-pipeline-state.js";
 import {
   LIVE_PIPELINE_TIMING_JOBS_QUERY,
   LIVE_PIPELINE_TIMING_OUTBOUND_ATTEMPTS_QUERY,
@@ -104,4 +106,26 @@ test("workplace failure formatter reports every stored attempt and validates cou
   assert.match(formatWorkplaceFailureAttemptRows(rows.slice(0,3))[0], /unavailable reason=attempt_count_mismatch/);
   const invalidOutcomeRows = rows.map((row,index) => index === 0 ? {...row,outcome:"private"} : row);
   assert.throws(() => formatWorkplaceFailureAttemptRows(invalidOutcomeRows), /Invalid workplace failure attempt row/);
+});
+
+test("timing diagnostic failure is labelled but does not fail the main report", async () => {
+  const output = [];
+  const passed = [];
+  const ok = await runIsolatedTimingDiagnostic(async () => {
+    const error = new Error("injected diagnostic failure");
+    error.code = "D1_ROW_INVALID";
+    throw error;
+  }, { write: value => output.push(value), pass: value => passed.push(value) });
+  assert.equal(ok, false);
+  assert.deepEqual(output, ["FAIL TIMING_DIAGNOSTIC unavailable reason=D1_ROW_INVALID"]);
+  assert.deepEqual(passed, []);
+});
+
+test("timing report uses one bound cohort and has no hard-coded workplace job ID", async () => {
+  const source = await readFile(new URL("../scripts/report-live-pipeline-state.js", import.meta.url), "utf8");
+  assert.match(source, /runD1Query\(LIVE_PIPELINE_TIMING_OUTBOUND_ATTEMPTS_QUERY, cohortParams\)/);
+  assert.match(source, /runD1Query\(LIVE_PIPELINE_TIMING_DELIVERY_QUERY, cohortParams\)/);
+  assert.match(source, /JSON\.stringify\(\{ sql, params \}\)/);
+  assert.match(source, /PASS d1_read=complete/);
+  assert.doesNotMatch(source, /41aa94f2e2d71808/);
 });
