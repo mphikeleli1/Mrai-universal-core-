@@ -37,7 +37,12 @@ function actualCostExpression() {
 export function isUsageSettlementSentinelError(error) {
   const seen=new Set();
   let current=error;
-  while(current && (typeof current==="object" || typeof current==="function") && !seen.has(current)) {
+  while(current!==null && current!==undefined) {
+    if(typeof current==="string") {
+      if(/CHECK constraint failed:\s*x\s*=\s*0/i.test(current)) return true;
+      break;
+    }
+    if((typeof current!=="object" && typeof current!=="function") || seen.has(current)) break;
     seen.add(current);
     if(/CHECK constraint failed:\s*x\s*=\s*0/i.test(String(current.message??""))) return true;
     current=current.cause;
