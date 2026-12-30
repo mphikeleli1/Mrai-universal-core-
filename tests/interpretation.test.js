@@ -649,3 +649,34 @@ test("wrapped and multiple JSON objects are classified without logging their con
     assert.ok(lines.every(line=>!line.includes("model note")&&!line.includes(valid.summary)));
   } finally { console.warn=original; }
 });
+
+
+test("interpretation sweeper has a separate five-skip budget and continues past unknown statuses",async()=>{
+  const calls=[];
+  const outcomes=[
+    {status:"unexpected_future_status"},
+    {status:"deferred"},
+    {status:"claim_lost"},
+    {status:"denied"},
+    {status:"deferred"},
+    {status:"done"},
+    {status:"done"},
+    {status:"done"},
+    {status:"done"},
+    {status:"done"}
+  ];
+  const sweeper=createInterpretationSweeper({
+    jobRepository:{
+      async createRecentJobs(){return 0;},async expireOldPending(){return 0;},
+      async recoverExpiredRunning(){return 0;}
+    },
+    runner:{async runOne({excluded}) {
+      calls.push(excluded.length);
+      return outcomes.shift();
+    }},
+    usageGate:denyAllGate,enabled:"on"
+  });
+  const result=await sweeper.run();
+  assert.equal(result.processed,5);
+  assert.equal(calls.length,10,"five skips must not consume the five successful-run slots");
+});
