@@ -840,12 +840,36 @@ test("20261228 testing limits keep platform ceilings out of the way of Cloudflar
 });
 
 
+// Each settlement case gets a fresh local D1 database.
+async function withIsolatedSettlementD1(run) {
+  const sharedDb=db, sharedClock=clockValue, isolatedPersistPath=mkdtempSync(join(localDir,"d1-settlement-"));
+  let isolatedProxy;
+  try {
+    execFileSync("wrangler",["d1","migrations","apply","mrai-core-local-tests","--local","--config",configPath,"--persist-to",isolatedPersistPath],
+      {cwd:root,stdio:"inherit",env:{...process.env,CLOUDFLARE_SEND_METRICS:"false"}});
+    isolatedProxy=await wrangler.getPlatformProxy({configPath,persist:{path:join(isolatedPersistPath,"v3")},remoteBindings:false});
+    db=isolatedProxy.env.DB; clockValue="2026-12-26T21:00:00.000Z";
+    return await run();
+  } finally {
+    db=sharedDb; clockValue=sharedClock;
+    await isolatedProxy?.dispose?.(); rmSync(isolatedPersistPath,{recursive:true,force:true});
+  }
+}
+async function assertSettlementStartingState(reservationId) {
+  const reservation=await db.prepare("SELECT status FROM usage_reservations WHERE reservation_id=?").bind(reservationId).first();
+  assert.equal(reservation.status,"UNCERTAIN","fixture reservation must start UNCERTAIN");
+  for(const [kind,start] of [["day","2026-12-26T00:00:00.000Z"],["month","2026-12-01T00:00:00.000Z"]]) {
+    const window=await db.prepare("SELECT reserved_cost_micro_zar FROM platform_cost_windows WHERE kind=? AND window_start=?").bind(kind,start).first();
+    assert.equal(window.reserved_cost_micro_zar,3,kind+" window must start with full reservation");
+  }
+  assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM usage_ledger WHERE reservation_id=? AND kind IN ('COST_SETTLED_UPPER_BOUND','COST_RECONCILED')")
+    .bind(reservationId).first()).n,0,"fixture must have no settlement ledger before sweep");
+}
+
 // Settlement atomicity regression coverage. These fixtures use the local D1
 // database created by this file's before() hook; they never use remote bindings.
 async function seedUncertainSettlementFixture({owner,jobId,reconciliation=false}={}) {
   await seedCostConfig();
-  // Keep unrelated UNCERTAIN fixtures out of this test's sweep cohort.
-  await db.prepare("UPDATE usage_reservations SET updated_at='2099-01-01T00:00:00.000Z' WHERE status='UNCERTAIN'").run();
   await seedJob(owner,jobId);
   const usage=gate();
   const reservation=await reserve(owner,jobId,usage);
@@ -872,11 +896,12 @@ async function breakSettlementWindow(kind,reservationId) {
 
 for(const loop of ["upper-bound","reconciliation"]) {
   for(const brokenWindow of ["day","month"]) {
-    test(`D1 characterisation: ${loop} settlement commits status and ledger when ${brokenWindow} window changes zero rows`,async()=>{
+    test(`D1 characterisation: ${loop} settlement commits status and ledger when ${brokenWindow} window changes zero rows`,async()=>withIsolatedSettlementD1(async()=>{
       const owner=`char-${loop}-${brokenWindow}`,jobId=`char-job-${loop}-${brokenWindow}`;
       const {reservation}=await seedUncertainSettlementFixture({owner,jobId,reconciliation:loop==="reconciliation"});
       const brokenStart=await breakSettlementWindow(brokenWindow,reservation.reservationId);
       if(loop==="upper-bound") clockValue="2026-12-28T21:04:00.000Z";
+      await assertSettlementStartingState(reservation.reservationId);
       const beforeOther=await db.prepare("SELECT reserved_cost_micro_zar,actual_cost_micro_zar FROM platform_cost_windows WHERE kind=? AND window_start=?")
         .bind(brokenWindow==="day"?"month":"day",brokenWindow==="day"?"2026-12-01T00:00:00.000Z":"2026-12-26T00:00:00.000Z").first();
       const result=await gate().sweep();
@@ -886,6 +911,7 @@ for(const loop of ["upper-bound","reconciliation"]) {
       assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM usage_ledger WHERE reservation_id=? AND kind=?")
         .bind(reservation.reservationId,ledgerKind).first()).n,1);
       assert.equal(result[loop==="upper-bound"?"settled":"reconciled"],0);
+      if(loop==="upper-bound") assert.equal(result.reconciled,0,"upper-bound fixture must not trigger reconciliation");
       const broken=await db.prepare("SELECT reserved_cost_micro_zar,actual_cost_micro_zar FROM platform_cost_windows WHERE kind=? AND window_start=?")
         .bind(brokenWindow,brokenStart).first();
       assert.deepEqual(broken,{reserved_cost_micro_zar:0,actual_cost_micro_zar:0});
@@ -893,18 +919,19 @@ for(const loop of ["upper-bound","reconciliation"]) {
         .bind(brokenWindow==="day"?"month":"day",brokenWindow==="day"?"2026-12-01T00:00:00.000Z":"2026-12-26T00:00:00.000Z").first();
       assert.equal(other.reserved_cost_micro_zar,beforeOther.reserved_cost_micro_zar-3);
       assert.equal(other.actual_cost_micro_zar,beforeOther.actual_cost_micro_zar+(loop==="upper-bound"?3:1));
-    });
+    }));
   }
 }
 
 for(const loop of ["upper-bound","reconciliation"]) {
   for(const brokenWindow of ["day","month"]) {
-    test(`D1 desired behaviour (expected red before fix): ${loop} settlement rolls back when ${brokenWindow} window changes zero rows`,async()=>{
+    test(`D1 desired behaviour (expected red before fix): ${loop} settlement rolls back when ${brokenWindow} window changes zero rows`,async()=>withIsolatedSettlementD1(async()=>{
       const owner=`desired-${loop}-${brokenWindow}`,jobId=`desired-job-${loop}-${brokenWindow}`;
       const {reservation}=await seedUncertainSettlementFixture({owner,jobId,reconciliation:loop==="reconciliation"});
       await breakSettlementWindow(brokenWindow,reservation.reservationId);
       if(loop==="upper-bound") clockValue="2026-12-28T21:04:00.000Z";
-      await gate().sweep();
+      await assertSettlementStartingState(reservation.reservationId);
+      await assert.doesNotReject(() => gate().sweep(),"settlement sweep must not throw");
       const status=await db.prepare("SELECT status FROM usage_reservations WHERE reservation_id=?").bind(reservation.reservationId).first();
       const ledgerKind=loop==="upper-bound"?"COST_SETTLED_UPPER_BOUND":"COST_RECONCILED";
       const ledgerCount=(await db.prepare("SELECT COUNT(*) AS n FROM usage_ledger WHERE reservation_id=? AND kind=?")
@@ -915,12 +942,11 @@ for(const loop of ["upper-bound","reconciliation"]) {
         windows[kind]=await db.prepare("SELECT reserved_cost_micro_zar,actual_cost_micro_zar FROM platform_cost_windows WHERE kind=? AND window_start=?")
           .bind(kind,start).first();
       }
-      assert.deepEqual({status:status.status,ledgerCount,windows},
-        {status:"UNCERTAIN",ledgerCount:0,windows:{
-          day:{reserved_cost_micro_zar:brokenWindow==="day"?0:3,actual_cost_micro_zar:0},
-          month:{reserved_cost_micro_zar:brokenWindow==="month"?0:3,actual_cost_micro_zar:0}
-        }},"both window updates, reservation status and ledger must roll back together");
-    });
+      assert.equal(status.status,"UNCERTAIN","reservation status must roll back (actual: "+status.status+")");
+      assert.equal(ledgerCount,0,"settlement ledger must not be written (actual count: "+ledgerCount+")");
+      assert.deepEqual(windows.day,{reserved_cost_micro_zar:brokenWindow==="day"?0:3,actual_cost_micro_zar:0},"day window must roll back");
+      assert.deepEqual(windows.month,{reserved_cost_micro_zar:brokenWindow==="month"?0:3,actual_cost_micro_zar:0},"month window must roll back");
+    }));
   }
 }
 
@@ -978,48 +1004,47 @@ test("two overlapping expired-job recoveries release one reservation and advance
 
 
 test("stale recovery cannot reset a job after another worker reclaims it with a new reservation",async()=>{
-  await seedCostConfig();
-  await seedJob("reclaim-owner","reclaim-job");
+  await seedCostConfig(); await seedJob("reclaim-owner","reclaim-job");
   const usage=gate(),oldReservation=await reserve("reclaim-owner","reclaim-job",usage);
   assert.equal(oldReservation.allowed,true);
   await claim("reclaim-job",oldReservation.reservationId,"2026-12-26T21:02:00.000Z");
   clockValue="2026-12-26T21:03:00.000Z";
-  let replacementReservation=null;
-  let interleaved=false;
+  let replacementReservation=null,interleaved=false;
   const interleavingDb={
     prepare(...args){return db.prepare(...args);},
     async batch(statements){
       if(!interleaved){
         interleaved=true;
-        // Model another recovery/runner winning after the stale SELECT but before its batch.
-        await db.prepare(`UPDATE interpretation_jobs SET status='PENDING',lease_expires_at=NULL,
-          fencing_token=NULL,current_reservation_id=NULL,generation=1,updated_at=?
-          WHERE job_id='reclaim-job' AND status='RUNNING'`).bind(clockValue).run();
-        replacementReservation=await usage.reserve({
-          jobId:"reclaim-job",generation:1,ownerUserId:"reclaim-owner",
-          idempotencyKey:"interp:reclaim-job:1"
-        });
-        assert.equal(replacementReservation.allowed,true);
-        await db.prepare(`UPDATE interpretation_jobs SET status='RUNNING',lease_expires_at=?,
+        const competingRepository=createD1InterpretationJobRepository(db,{clock,idGenerator:ids});
+        assert.equal(await competingRepository.recoverExpiredRunning({gate:usage}),1);
+        const oldRow=await db.prepare("SELECT status FROM usage_reservations WHERE reservation_id=?").bind(oldReservation.reservationId).first();
+        const oldAllocation=await db.prepare("SELECT status FROM usage_reservation_allocations WHERE reservation_id=?").bind(oldReservation.reservationId).first();
+        assert.equal(oldRow.status,"UNCERTAIN"); assert.equal(oldAllocation.status,"RELEASED");
+        assert.deepEqual(await db.prepare("SELECT status,generation FROM interpretation_jobs WHERE job_id='reclaim-job'").first(),{status:"PENDING",generation:1});
+        replacementReservation=await usage.reserve({jobId:"reclaim-job",generation:1,ownerUserId:"reclaim-owner",idempotencyKey:"interp:reclaim-job:1"});
+        assert.equal(replacementReservation.allowed,true,"replacement reservation denied: "+replacementReservation.reason);
+        const claimed=await db.prepare(`UPDATE interpretation_jobs SET status='RUNNING',lease_expires_at=?,
           fencing_token='new-worker-fence',current_reservation_id=?,updated_at=?
           WHERE job_id='reclaim-job' AND status='PENDING' AND generation=1`)
           .bind("2026-12-26T21:05:00.000Z",replacementReservation.reservationId,clockValue).run();
+        assert.equal(Number(claimed.meta?.changes??claimed.changes??0),1);
       }
       return db.batch(statements);
     }
   };
   const repository=createD1InterpretationJobRepository(interleavingDb,{clock,idGenerator:ids});
   assert.equal(await repository.recoverExpiredRunning({gate:usage}),0);
-  const job=await db.prepare("SELECT status,generation,current_reservation_id,fencing_token FROM interpretation_jobs WHERE job_id='reclaim-job'").first();
-  assert.deepEqual(job,{status:"RUNNING",generation:1,current_reservation_id:replacementReservation.reservationId,fencing_token:"new-worker-fence"});
+  assert.deepEqual(await db.prepare("SELECT status,generation,current_reservation_id,fencing_token FROM interpretation_jobs WHERE job_id='reclaim-job'").first(),
+    {status:"RUNNING",generation:1,current_reservation_id:replacementReservation.reservationId,fencing_token:"new-worker-fence"});
   const oldRow=await db.prepare("SELECT status FROM usage_reservations WHERE reservation_id=?").bind(oldReservation.reservationId).first();
   const oldAllocation=await db.prepare("SELECT status FROM usage_reservation_allocations WHERE reservation_id=?").bind(oldReservation.reservationId).first();
-  assert.equal(oldRow.status,"UNCERTAIN");
-  assert.equal(oldAllocation.status,"RELEASED");
+  assert.equal(oldRow.status,"UNCERTAIN"); assert.equal(oldAllocation.status,"RELEASED");
   const newRow=await db.prepare("SELECT status FROM usage_reservations WHERE reservation_id=?").bind(replacementReservation.reservationId).first();
   const newAllocation=await db.prepare("SELECT status FROM usage_reservation_allocations WHERE reservation_id=?").bind(replacementReservation.reservationId).first();
-  assert.equal(newRow.status,"HELD");
-  assert.equal(newAllocation.status,"HELD");
-  assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM usage_ledger WHERE reservation_id=? AND kind='HOLD_UNCERTAIN'")
-    .bind(oldReservation.reservationId).first()).n,1);
-});
+  assert.equal(newRow.status,"HELD"); assert.equal(newAllocation.status,"HELD");
+  assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM usage_ledger WHERE reservation_id=? AND kind='HOLD_UNCERTAIN'").bind(oldReservation.reservationId).first()).n,1);
+  assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM usage_ledger WHERE reservation_id=? AND kind='RELEASE'").bind(oldReservation.reservationId).first()).n,0);
+  const windows=await db.prepare("SELECT kind,reserved_cost_micro_zar FROM platform_cost_windows ORDER BY kind").all();
+  assert.deepEqual(windows.results.map(row=>row.reserved_cost_micro_zar),[6,6]);
+  assert.equal((await db.prepare("SELECT reserved_milli FROM usage_periods WHERE user_id='reclaim-owner'").first()).reserved_milli,1000);
+});;
