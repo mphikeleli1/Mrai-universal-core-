@@ -12,7 +12,7 @@ export function createInterpretationSweeper({ jobRepository, runner, usageGate, 
       let processed=0;
       let skipped=0;
       const excluded=[];
-      for(let index=0;index<10 && processed<5 && skipped<5;index++){
+      for(let index=0;index<10 && processed<5 && skipped<=5;index++){
         const result=await runner.runOne({excluded});
         if(result.status==="empty" || result.status==="disabled") break;
         if(result.status==="done" || result.status==="failed") {
