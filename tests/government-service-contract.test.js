@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   GOVERNMENT_SERVICE_CONTRACT_VERSION,
   GOVERNMENT_SERVICE_WORKFLOW_KINDS,
+  GOVERNMENT_SERVICE_FIELD_VALIDATORS,
   validateGovernmentServiceDescriptor,
   validateGovernmentServiceRulebook
 } from "../src/core/capabilities/government-service-contract.js";
@@ -25,6 +26,7 @@ const fixture = workflow_kind => ({ ...base, workflow_kind });
 
 test("G1 contract is versioned and workflow kinds are Core-owned and closed", () => {
   assert.equal(GOVERNMENT_SERVICE_CONTRACT_VERSION, "2.1");
+  assert.deepEqual(Object.keys(GOVERNMENT_SERVICE_FIELD_VALIDATORS), ["choice", "date", "integer", "free_text"]);
   assert.deepEqual(GOVERNMENT_SERVICE_WORKFLOW_KINDS, [
     "guidance_only",
     "prepare_and_self_submit",
@@ -117,11 +119,11 @@ test("v1 descriptors remain valid under contract v2.1 and cannot imply official 
 test("required detail fields use only the closed field type set", () => {
   assert.equal(validateGovernmentServiceDescriptor({
     ...base,
-    required_details: [{ key: "appeal_reason", type: "free_text", required: true }]
+    required_details: [{ key: "appeal_reason", type: "free_text", required: true, rule_input: false, max_length: 500 }]
   }).valid, true);
   assert.equal(validateGovernmentServiceDescriptor({
     ...base,
-    required_details: [{ key: "appeal_reason", type: "model_extracted", required: true }]
+    required_details: [{ key: "appeal_reason", type: "model_extracted", required: true, rule_input: false }]
   }).reason, "GOV_SERVICE_REQUIRED_DETAILS_INVALID");
 });
 
@@ -164,4 +166,67 @@ test("rulebook contract requires HTTPS provenance and ordered review dates", () 
     ...rulebook,
     evaluator_ids: ["not valid"]
   }).reason, "GOV_SERVICE_RULEBOOK_EVALUATORS_INVALID");
+});
+
+import { readFileSync } from "node:fs";
+const validField = (type, extra = {}) => ({ key: "field_" + type, type, required: true, rule_input: type !== "free_text", ...extra });
+test("all field types validate with bounded parameters", () => {
+  const d = { ...base, required_details: [
+    validField("choice", { options: [{ id: "yes", label: "Yes" }] }),
+    validField("date", { min: "2026-01-01", max: "2026-12-31" }),
+    validField("integer", { min: 0, max: 99 }),
+    validField("free_text", { rule_input: false, max_length: 500 })
+  ] };
+  assert.equal(validateGovernmentServiceDescriptor(d).valid, true);
+});
+test("unknown validator and executable keys fail closed", () => {
+  for (const key of ["validator", "pattern", "regex", "fn", "code", "accepts", "text_fallback"])
+    assert.equal(validateGovernmentServiceDescriptor({ ...base, required_details: [
+      validField("integer", { min: 1, [key]: "x" })
+    ] }).valid, false, key);
+});
+test("choice options enforce count, unique ids, id format and label bounds", () => {
+  const f = validField("choice", { options: [{ id: "a", label: "A" }] });
+  const bad = [
+    { ...f, options: [] },
+    { ...f, options: Array.from({ length: 11 }, (_, i) => ({ id: "id_" + i, label: "x" })) },
+    { ...f, options: [{ id: "a", label: "A" }, { id: "a", label: "B" }] },
+    { ...f, options: [{ id: "Bad-ID", label: "A" }] },
+    { ...f, options: [{ id: "a", label: "x".repeat(25) }] }
+  ];
+  for (const field of bad) assert.equal(validateGovernmentServiceDescriptor({ ...base, required_details: [field] }).valid, false);
+});
+test("free text cannot be a rule input", () => {
+  assert.equal(validateGovernmentServiceDescriptor({ ...base, required_details: [
+    validField("free_text", { rule_input: true, max_length: 200 })
+  ] }).valid, false);
+});
+test("date and integer bounds reject invalid or inverted ranges", () => {
+  for (const field of [
+    validField("date", { min: "2026-02-30" }),
+    validField("date", { min: "2026-12-31", max: "2026-01-01" }),
+    validField("integer", { min: 1.5 }),
+    validField("integer", { min: 10, max: 1 }),
+    validField("integer", { max: Number.MAX_SAFE_INTEGER + 1 })
+  ]) assert.equal(validateGovernmentServiceDescriptor({ ...base, required_details: [field] }).valid, false);
+});
+test("duplicate field keys within one service are rejected", () => {
+  assert.equal(validateGovernmentServiceDescriptor({ ...base, required_details: [
+    validField("integer", { key: "same" }), validField("date", { key: "same" })
+  ] }).valid, false);
+});
+test("descriptor functions and RegExp values are rejected", () => {
+  assert.equal(validateGovernmentServiceDescriptor({ ...base, required_details: [
+    validField("integer", { validator: () => true })
+  ] }).valid, false);
+  assert.equal(validateGovernmentServiceDescriptor({ ...base, required_details: [
+    validField("integer", { pattern: /x/ })
+  ] }).valid, false);
+});
+test("contract source has no dynamic execution, dynamic RegExp or infrastructure import", () => {
+  const source = readFileSync(new URL("../src/core/capabilities/government-service-contract.js", import.meta.url), "utf8");
+  assert.doesNotMatch(source, /\\beval\\s*\\(/u);
+  assert.doesNotMatch(source, /new\\s+Function/u);
+  assert.doesNotMatch(source, /new\\s+RegExp/u);
+  assert.doesNotMatch(source, /from\\s+["'][^"']*infrastructure/u);
 });
