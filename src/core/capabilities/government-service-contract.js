@@ -41,7 +41,6 @@ const VERIFICATION_KINDS = new Set([
 ]);
 const ID = /^[a-z][a-z0-9._-]{0,79}$/u;
 const RULEBOOK_VERSION = /^[1-9][0-9]*\.[0-9]+(?:\.[0-9]+)?$/u;
-const FIELD_KEY = /^[a-z][a-z0-9_]{0,63}$/u;
 const hasOwn = (value, key) => Object.hasOwn(value, key);
 const isRecord = value => value !== null && typeof value === "object" &&
   !Array.isArray(value) && Object.getPrototypeOf(value) === Object.prototype;
