@@ -611,6 +611,12 @@ test("expired-job recovery preserves uncertain provider cost through UsageGate S
   assert.equal(job.current_reservation_id,null);
   const reservation=await db.prepare("SELECT status FROM usage_reservations WHERE reservation_id=?").bind(result.reservationId).first();
   assert.equal(reservation.status,"UNCERTAIN");
+  const allocation=await db.prepare("SELECT status FROM usage_reservation_allocations WHERE reservation_id=?")
+    .bind(result.reservationId).first();
+  assert.equal(allocation.status,"RELEASED");
+  assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM usage_reservations WHERE job_id='recovery-job' AND status='HELD'").first()).n,0);
+  assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM usage_ledger WHERE reservation_id=? AND kind='HOLD_UNCERTAIN'")
+    .bind(result.reservationId).first()).n,1);
   assert.equal((await snapshot("recovery-owner")).reserved_milli,0);
   assert.equal((await costWindow()).reserved_cost_micro_zar,3);
   assert.equal(await repository.recoverExpiredRunning({gate:usage}),0);
