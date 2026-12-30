@@ -134,6 +134,34 @@ export function createD1UsageGate({
     return count;
   }
 
+  async function runSettlementBatch({day,month,cost,reservationId,statements}) {
+    // D1 batches are transactional. This first statement deliberately violates
+    // usage_abort's CHECK only when either cost window cannot release the full
+    // reservation, or the reservation is no longer UNCERTAIN. The batch then
+    // rolls back without partially settling either window.
+    const guard=db.prepare(`INSERT INTO usage_abort(x)
+      SELECT 1 WHERE
+        NOT EXISTS(SELECT 1 FROM platform_cost_windows
+          WHERE kind='day' AND window_start=? AND reserved_cost_micro_zar>=?) OR
+        NOT EXISTS(SELECT 1 FROM platform_cost_windows
+          WHERE kind='month' AND window_start=? AND reserved_cost_micro_zar>=?) OR
+        NOT EXISTS(SELECT 1 FROM usage_reservations
+          WHERE reservation_id=? AND status='UNCERTAIN')`)
+      .bind(day,cost,month,cost,reservationId);
+    try {
+      const results=await db.batch([guard,...statements]);
+      if(results.length!==5 || results.slice(1).some(item=>changes(item)!==1)) {
+        throw new Error("Usage cost settlement batch did not apply every guarded statement");
+      }
+      return true;
+    } catch(error) {
+      // Only the intentional usage_abort CHECK failure means "skip this row".
+      // All other D1 errors must propagate so infrastructure failures stay visible.
+      if(/CHECK constraint failed:\\s*x\\s*=\\s*0/i.test(String(error?.message??error))) return false;
+      throw error;
+    }
+  }
+
   return Object.freeze({
     async reserve(args) {
       const {jobId,generation,ownerUserId,idempotencyKey}=args||{};
@@ -321,51 +349,59 @@ export function createD1UsageGate({
       const reconciliations=await db.prepare(`SELECT r.reservation_id,r.est_cost_micro_zar,r.created_at,c.reconciled_actual_micro_zar
         FROM usage_reservations r JOIN usage_cost_reconciliations c ON c.reservation_id=r.reservation_id
         WHERE r.status='UNCERTAIN' LIMIT 100`).all();
-      let reconciled=0;
+      let reconciled=0,settleSkipped=0;
       for(const row of reconciliations.results||[]) {
         const win=utcWindows(row.created_at);
-        const results=await db.batch([
-          db.prepare(`UPDATE platform_cost_windows SET reserved_cost_micro_zar=reserved_cost_micro_zar-?,
-            actual_cost_micro_zar=actual_cost_micro_zar+? WHERE kind='day' AND window_start=?
-            AND reserved_cost_micro_zar>=? AND EXISTS(SELECT 1 FROM usage_reservations WHERE reservation_id=? AND status='UNCERTAIN')`)
-            .bind(row.est_cost_micro_zar,row.reconciled_actual_micro_zar,win.day,row.est_cost_micro_zar,row.reservation_id),
-          db.prepare(`UPDATE platform_cost_windows SET reserved_cost_micro_zar=reserved_cost_micro_zar-?,
-            actual_cost_micro_zar=actual_cost_micro_zar+? WHERE kind='month' AND window_start=?
-            AND reserved_cost_micro_zar>=? AND EXISTS(SELECT 1 FROM usage_reservations WHERE reservation_id=? AND status='UNCERTAIN')`)
-            .bind(row.est_cost_micro_zar,row.reconciled_actual_micro_zar,win.month,row.est_cost_micro_zar,row.reservation_id),
-          db.prepare("UPDATE usage_reservations SET status='UNCERTAIN_SETTLED',updated_at=? WHERE reservation_id=? AND status='UNCERTAIN'")
-            .bind(at,row.reservation_id),
-          db.prepare(`INSERT INTO usage_ledger
-            (entry_id,reservation_id,generation,user_id,period_id,kind,units_milli,op_type,cost_micro_zar,idempotency_key,created_at)
-            SELECT ?,reservation_id,generation,user_id,period_id,'COST_RECONCILED',0,op_type,?,'reconciled:'||reservation_id,?
-            FROM usage_reservations WHERE reservation_id=? AND status='UNCERTAIN_SETTLED'`)
-            .bind(idGenerator.next(),row.reconciled_actual_micro_zar,at,row.reservation_id)
-        ]);
-        if(results.length===4 && results.every(item=>changes(item)===1)) reconciled++;
+        const applied=await runSettlementBatch({
+          day:win.day,month:win.month,cost:row.est_cost_micro_zar,reservationId:row.reservation_id,
+          statements:[
+            db.prepare(`UPDATE platform_cost_windows SET reserved_cost_micro_zar=reserved_cost_micro_zar-?,
+              actual_cost_micro_zar=actual_cost_micro_zar+? WHERE kind='day' AND window_start=?
+              AND reserved_cost_micro_zar>=? AND EXISTS(SELECT 1 FROM usage_reservations WHERE reservation_id=? AND status='UNCERTAIN')`)
+              .bind(row.est_cost_micro_zar,row.reconciled_actual_micro_zar,win.day,row.est_cost_micro_zar,row.reservation_id),
+            db.prepare(`UPDATE platform_cost_windows SET reserved_cost_micro_zar=reserved_cost_micro_zar-?,
+              actual_cost_micro_zar=actual_cost_micro_zar+? WHERE kind='month' AND window_start=?
+              AND reserved_cost_micro_zar>=? AND EXISTS(SELECT 1 FROM usage_reservations WHERE reservation_id=? AND status='UNCERTAIN')`)
+              .bind(row.est_cost_micro_zar,row.reconciled_actual_micro_zar,win.month,row.est_cost_micro_zar,row.reservation_id),
+            db.prepare("UPDATE usage_reservations SET status='UNCERTAIN_SETTLED',updated_at=? WHERE reservation_id=? AND status='UNCERTAIN'")
+              .bind(at,row.reservation_id),
+            db.prepare(`INSERT INTO usage_ledger
+              (entry_id,reservation_id,generation,user_id,period_id,kind,units_milli,op_type,cost_micro_zar,idempotency_key,created_at)
+              SELECT ?,reservation_id,generation,user_id,period_id,'COST_RECONCILED',0,op_type,?,'reconciled:'||reservation_id,?
+              FROM usage_reservations WHERE reservation_id=? AND status='UNCERTAIN_SETTLED'`)
+              .bind(idGenerator.next(),row.reconciled_actual_micro_zar,at,row.reservation_id)
+          ]
+        });
+        if(applied) reconciled++;
+        else settleSkipped++;
       }
       const pending=await db.prepare(`SELECT reservation_id,est_cost_micro_zar,created_at
         FROM usage_reservations WHERE status='UNCERTAIN' AND updated_at<=? LIMIT 100`).bind(old).all();
       let settled=0;
       for(const row of pending.results||[]) {
         const win=utcWindows(row.created_at);
-        const results=await db.batch([
-          db.prepare("UPDATE platform_cost_windows SET reserved_cost_micro_zar=reserved_cost_micro_zar-?,actual_cost_micro_zar=actual_cost_micro_zar+? WHERE kind='day' AND window_start=? AND reserved_cost_micro_zar>=? AND EXISTS(SELECT 1 FROM usage_reservations WHERE reservation_id=? AND status='UNCERTAIN')")
-            .bind(row.est_cost_micro_zar,row.est_cost_micro_zar,win.day,row.est_cost_micro_zar,row.reservation_id),
-          db.prepare("UPDATE platform_cost_windows SET reserved_cost_micro_zar=reserved_cost_micro_zar-?,actual_cost_micro_zar=actual_cost_micro_zar+? WHERE kind='month' AND window_start=? AND reserved_cost_micro_zar>=? AND EXISTS(SELECT 1 FROM usage_reservations WHERE reservation_id=? AND status='UNCERTAIN')")
-            .bind(row.est_cost_micro_zar,row.est_cost_micro_zar,win.month,row.est_cost_micro_zar,row.reservation_id),
-          db.prepare("UPDATE usage_reservations SET status='UNCERTAIN_SETTLED',updated_at=? WHERE reservation_id=? AND status='UNCERTAIN'")
-            .bind(at,row.reservation_id),
-          db.prepare(`INSERT INTO usage_ledger
-            (entry_id,reservation_id,generation,user_id,period_id,kind,units_milli,op_type,cost_micro_zar,idempotency_key,created_at)
-            SELECT ?,reservation_id,generation,user_id,period_id,'COST_SETTLED_UPPER_BOUND',0,op_type,est_cost_micro_zar,
-              'upper-bound:'||reservation_id,? FROM usage_reservations
-            WHERE reservation_id=? AND status='UNCERTAIN_SETTLED'`)
-            .bind(idGenerator.next(),at,row.reservation_id)
-        ]);
-        if(results.length===4 && results.every(item=>changes(item)===1)) settled++;
+        const applied=await runSettlementBatch({
+          day:win.day,month:win.month,cost:row.est_cost_micro_zar,reservationId:row.reservation_id,
+          statements:[
+            db.prepare("UPDATE platform_cost_windows SET reserved_cost_micro_zar=reserved_cost_micro_zar-?,actual_cost_micro_zar=actual_cost_micro_zar+? WHERE kind='day' AND window_start=? AND reserved_cost_micro_zar>=? AND EXISTS(SELECT 1 FROM usage_reservations WHERE reservation_id=? AND status='UNCERTAIN')")
+              .bind(row.est_cost_micro_zar,row.est_cost_micro_zar,win.day,row.est_cost_micro_zar,row.reservation_id),
+            db.prepare("UPDATE platform_cost_windows SET reserved_cost_micro_zar=reserved_cost_micro_zar-?,actual_cost_micro_zar=actual_cost_micro_zar+? WHERE kind='month' AND window_start=? AND reserved_cost_micro_zar>=? AND EXISTS(SELECT 1 FROM usage_reservations WHERE reservation_id=? AND status='UNCERTAIN')")
+              .bind(row.est_cost_micro_zar,row.est_cost_micro_zar,win.month,row.est_cost_micro_zar,row.reservation_id),
+            db.prepare("UPDATE usage_reservations SET status='UNCERTAIN_SETTLED',updated_at=? WHERE reservation_id=? AND status='UNCERTAIN'")
+              .bind(at,row.reservation_id),
+            db.prepare(`INSERT INTO usage_ledger
+              (entry_id,reservation_id,generation,user_id,period_id,kind,units_milli,op_type,cost_micro_zar,idempotency_key,created_at)
+              SELECT ?,reservation_id,generation,user_id,period_id,'COST_SETTLED_UPPER_BOUND',0,op_type,est_cost_micro_zar,
+                'upper-bound:'||reservation_id,? FROM usage_reservations
+              WHERE reservation_id=? AND status='UNCERTAIN_SETTLED'`)
+              .bind(idGenerator.next(),at,row.reservation_id)
+          ]
+        });
+        if(applied) settled++;
+        else settleSkipped++;
       }
       const warnings=await sendWarnings(at);
-      return Object.freeze({expired,reconciled,settled,warnings});
+      return Object.freeze({expired,reconciled,settled,settle_skipped:settleSkipped,warnings});
     }
   });
 }
