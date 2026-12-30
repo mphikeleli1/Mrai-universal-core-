@@ -189,10 +189,12 @@ test("allowance denial finalises with a recoverable outbox reply and creates no 
   const job=await db.prepare("SELECT job_id,status FROM interpretation_jobs WHERE inbound_event_id=?")
     .bind(inboundEvent).first();
   assert.equal(job.status,"FAILED_FINAL");
-  assert.equal(await db.prepare("SELECT COUNT(*) AS count FROM usage_reservations WHERE job_id=?")
-    .bind(job.job_id).then(row=>row.count),0,"denial creates no reservation");
-  assert.equal(await db.prepare("SELECT COUNT(*) AS count FROM usage_ledger WHERE user_id=?")
-    .bind(owner).then(row=>row.count),0,"denial creates no ledger entry");
+  const reservationCount=await db.prepare("SELECT COUNT(*) AS count FROM usage_reservations WHERE job_id=?")
+    .bind(job.job_id).first();
+  assert.equal(reservationCount.count,0,"denial creates no reservation");
+  const ledgerCount=await db.prepare("SELECT COUNT(*) AS count FROM usage_ledger WHERE user_id=?")
+    .bind(owner).first();
+  assert.equal(ledgerCount.count,0,"denial creates no ledger entry");
 
   const failureReplies=createInterpretationFailureReplyService({
     jobRepository:fixture.jobRepository,
