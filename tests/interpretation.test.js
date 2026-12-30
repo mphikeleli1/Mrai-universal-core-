@@ -376,7 +376,7 @@ test("deferred reply uses one stable job idempotency key",async()=>{
   await service.enqueueDeferred({candidate,reason:"COST_CEILING_REACHED"});
   assert.equal(sent.size,1);
   assert.equal(sent.get("jobdefer:job-pending").message.idempotencyKey,"jobdefer:job-pending");
-  assert.match(JSON.parse(sent.get("jobdefer:job-pending").sealed.plaintext).text,/remains queued/i);
+  assert.match(JSON.parse(sent.get("jobdefer:job-pending").sealed.plaintext).text,/send it again/i);
 });
 
 test("usage gates fail closed and real adapters require enforce mode",async()=>{
