@@ -203,6 +203,10 @@ export function verifyGovernmentServiceSet(descriptors, rulebooks) {
       safeRulebookSet.some(item => item === null)) {
     return Object.freeze({ valid: false, reason: "GOVERNMENT_SERVICE_SET_INVALID" });
   }
+  if (safeRulebookSet.some(rulebook =>
+    rulebook.evaluator_ids.some(id => typeof GOVERNMENT_SERVICE_EVALUATORS[id] !== "function"))) {
+    return Object.freeze({ valid: false, reason: "RULEBOOK_EVALUATOR_UNREGISTERED" });
+  }
   for (const descriptor of safeDescriptorSet) {
     for (const ref of descriptor.rulebook_refs) {
       const matches = safeRulebookSet.filter(item =>
