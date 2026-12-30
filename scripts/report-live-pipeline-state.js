@@ -599,7 +599,7 @@ async function main() {
       const result = await cloudflareJson(queryPath, token, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ sql, params })
+        body: JSON.stringify(params.length ? { sql, params } : { sql })
       });
       return rowsFromD1(result);
     };
