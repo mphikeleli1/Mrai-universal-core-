@@ -146,9 +146,26 @@ function validateRuleInputs(descriptor, inputs) {
  * This inert evaluator is a contract fixture only. No destination rulebook
  * references it. Real evaluators are added by reviewed Core code changes.
  */
-const fixtureEcho = (parameters, inputs) => ({ parameters, inputs });
+const fixtureEcho = (parameters, inputs) => ({
+  parameters,
+  inputs,
+  parameters_frozen: Object.isFrozen(parameters),
+  inputs_frozen: Object.isFrozen(inputs)
+});
+const fixtureThrows = () => { throw new Error("private evaluator detail"); };
+const fixtureReturnsFunction = () => ({ unsafe: () => true });
+const fixtureReturnsAccessor = () => {
+  const output = {};
+  Object.defineProperty(output, "unsafe", { enumerable: true, get: () => "value" });
+  return output;
+};
+const fixtureReturnsOversized = () => ({ payload: "x".repeat(MAX_OUTPUT_BYTES + 1) });
 export const GOVERNMENT_SERVICE_EVALUATORS = Object.freeze({
-  g2_test_fixture_echo: fixtureEcho
+  g2_test_fixture_echo: fixtureEcho,
+  g2_test_fixture_throws: fixtureThrows,
+  g2_test_fixture_function_output: fixtureReturnsFunction,
+  g2_test_fixture_accessor_output: fixtureReturnsAccessor,
+  g2_test_fixture_oversized_output: fixtureReturnsOversized
 });
 
 export function evaluateGovernmentRule({
