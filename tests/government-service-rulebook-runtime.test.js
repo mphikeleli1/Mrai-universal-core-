@@ -69,7 +69,7 @@ const validInputs = () => ({
   submitted_on: "2026-03-10",
   days_waited: 15
 });
-const evaluate = (overrides = {}) => evaluateGovernmentRule({
+const evaluate = (overrides = {}) => fixtureRuntime.evaluateGovernmentRule({
   descriptor: descriptor(),
   rulebooks: [rulebook()],
   rulebookId: "sample_rules",
