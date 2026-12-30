@@ -150,7 +150,7 @@ test("timing report uses one bound cohort and has no hard-coded workplace job ID
   const source = await readFile(new URL("../scripts/report-live-pipeline-state.js", import.meta.url), "utf8");
   assert.match(source, /runD1Query\(LIVE_PIPELINE_TIMING_OUTBOUND_ATTEMPTS_QUERY, cohortParams\)/);
   assert.match(source, /runD1Query\(LIVE_PIPELINE_TIMING_DELIVERY_QUERY, cohortParams\)/);
-  assert.match(source, /JSON\.stringify\(\{ sql, params \}\)/);
+  assert.match(source, /JSON\.stringify\(params\.length \? \{ sql, params \} : \{ sql \}\)/);
   assert.match(source, /pass\("d1_read=complete"\)/);
   assert.doesNotMatch(source, /41aa94f2e2d71808/);
 });
