@@ -840,7 +840,7 @@ test("20261228 testing limits keep platform ceilings out of the way of Cloudflar
 });
 
 
-// Each settlement case gets a fresh local D1 database.
+// Each isolated regression case gets a fresh local D1 database.
 async function withIsolatedUsageD1(run) {
   const sharedDb=db, sharedClock=clockValue, isolatedPersistPath=mkdtempSync(join(localDir,"d1-settlement-"));
   let isolatedProxy;
@@ -866,8 +866,8 @@ async function assertSettlementStartingState(reservationId) {
     .bind(reservationId).first()).n,0,"fixture must have no settlement ledger before sweep");
 }
 
-// Settlement atomicity regression coverage. These fixtures use the local D1
-// database created by this file's before() hook; they never use remote bindings.
+// Settlement atomicity regression coverage. Each case uses a private local D1
+// database and never uses remote bindings.
 async function seedUncertainSettlementFixture({owner,jobId,reconciliation=false}={}) {
   await seedCostConfig();
   await seedJob(owner,jobId);
