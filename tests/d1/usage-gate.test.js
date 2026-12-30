@@ -68,6 +68,7 @@ after(async()=>{
 test("UsageGate sentinel detection accepts direct and nested D1 error details only",()=>{
   assert.equal(isUsageSettlementSentinelError(new Error("CHECK constraint failed: x = 0")),true);
   assert.equal(isUsageSettlementSentinelError({message:"D1_ERROR",cause:{message:"CHECK constraint failed: x = 0"}}),true);
+  assert.equal(isUsageSettlementSentinelError({message:"D1_ERROR",cause:"CHECK constraint failed: x = 0"}),true);
   assert.equal(isUsageSettlementSentinelError({message:"D1_ERROR",cause:{message:"network unavailable"}}),false);
   assert.equal(isUsageSettlementSentinelError(new Error("CHECK constraint failed: y = 0")),false);
 });
@@ -958,7 +959,10 @@ test("a non-sentinel ledger error aborts and rolls back the complete settlement 
     WHEN NEW.kind='COST_SETTLED_UPPER_BOUND'
     BEGIN SELECT RAISE(ABORT,'intentional non-sentinel ledger failure'); END`).run();
   clockValue="2026-12-28T21:04:00.000Z";
-  await assert.rejects(()=>gate().sweep(),/intentional non-sentinel ledger failure/);
+  await assert.rejects(()=>gate().sweep(),error=>{
+    assert.equal(isUsageSettlementSentinelError(error),false,"the trigger error must not be mistaken for the intentional CHECK sentinel");
+    return true;
+  });
   assert.equal((await db.prepare("SELECT status FROM usage_reservations WHERE reservation_id=?").bind(reservation.reservationId).first()).status,"UNCERTAIN");
   for(const [kind,start] of [["day","2026-12-26T00:00:00.000Z"],["month","2026-12-01T00:00:00.000Z"]]) {
     assert.deepEqual(await db.prepare("SELECT reserved_cost_micro_zar,actual_cost_micro_zar FROM platform_cost_windows WHERE kind=? AND window_start=?")
