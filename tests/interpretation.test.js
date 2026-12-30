@@ -12,6 +12,7 @@ import { nextAttempt, ATTEMPT_SEQUENCE } from "../src/core/interpretation/attemp
 import { PROMPT_V1, PROMPT_SHA256, PROMPT_VERSION, buildPrompt } from "../src/core/interpretation/prompts/v1.js";
 import { PROMPT_V2, PROMPT_SHA256 as PROMPT_V2_SHA256, PROMPT_VERSION as PROMPT_V2_VERSION, buildPromptV2 } from "../src/core/interpretation/prompts/v2.js";
 import { PROMPT_V3, PROMPT_SHA256 as PROMPT_V3_SHA256, PROMPT_VERSION as PROMPT_V3_VERSION, buildPromptV3 } from "../src/core/interpretation/prompts/v3.js";
+import { PROMPT_V4, PROMPT_SHA256 as PROMPT_V4_SHA256, PROMPT_VERSION as PROMPT_V4_VERSION } from "../src/core/interpretation/prompts/v4.js";
 import { CAPABILITY_CATALOGUE } from "../src/core/capabilities/catalogue.v1.js";
 import { createFakeInterpreter } from "../src/infrastructure/interpretation/fake-interpreter.js";
 import { createInterpretationRunner, LOCAL_UNSUPPORTED_RESULT } from "../src/infrastructure/interpretation/runner.js";
@@ -98,10 +99,14 @@ test("v2 clarification prompt is hash-pinned and includes only bounded escaped c
   assert.match(PROMPT_V2,/Never ask the user to send a password, PIN, OTP/);
 });
 
-test("runner always uses v3 and supplies the approved catalogue, with optional prior context",async()=>{
-  assert.equal(PROMPT_V3_VERSION,"v3");
+test("runner always uses hash-pinned v4 and supplies the approved catalogue, with optional prior context",async()=>{
+  assert.equal(PROMPT_V4_VERSION,"v4");
   const catalogueFingerprint=JSON.stringify(CAPABILITY_CATALOGUE.list().map(entry=>({id:entry.id,status:entry.status,hint:entry.hint})));
-  assert.equal(createHash("sha256").update(PROMPT_V3+"\n"+catalogueFingerprint).digest("hex"),PROMPT_V3_SHA256);
+  assert.equal(createHash("sha256").update(PROMPT_V4+"\n"+catalogueFingerprint).digest("hex"),PROMPT_V4_SHA256);
+  assert.match(PROMPT_V4,/The `v` field must be the number 1, not a string\./);
+  assert.match(PROMPT_V4,/Use propose with a listed id only when the user is asking for that work to be done or started and a listed capability clearly matches by meaning, even when its status is coming_soon\./);
+  assert.match(PROMPT_V4,/If the user wants something done and it only loosely or doubtfully matches a listed capability, use clarify with one short question, or unsupported if nothing listed fits\. Never choose the nearest capability just because it is nearest\./);
+  assert.match(PROMPT_V4,/Use informational when the user greets, asks what mrAI can do, or asks how a listed capability works\. Set capability_id to that capability's id when the question is about one listed capability, otherwise null\./);
   for (const contextProvider of [null,{getContext:async()=>({openQuestion:"Which suburb?",originalRequestSummary:"Food delivery request"})}]) {
     let seenPrompt="";
     const port={modelId:"test-context",async interpret(input){seenPrompt=input.prompt;return {outcome:"ok",raw:encoded(valid)};}};
@@ -109,8 +114,8 @@ test("runner always uses v3 and supplies the approved catalogue, with optional p
     assert.equal((await h.runner.runOne()).status,"done");
     assert.match(seenPrompt,/cv_and_applications/);
     assert.equal(seenPrompt.includes("<untrusted_prior_context>"),Boolean(contextProvider));
-    assert.equal(h.jobRepository.attempts[0].promptVersion,"v3");
-    assert.equal(h.jobRepository.attempts[0].promptSha256,PROMPT_V3_SHA256);
+    assert.equal(h.jobRepository.attempts[0].promptVersion,"v4");
+    assert.equal(h.jobRepository.attempts[0].promptSha256,PROMPT_V4_SHA256);
   }
 });
 test("v3 catalogue block is deterministic, contains only approved ids, statuses and hints, and is bounded",()=>{

@@ -5,6 +5,7 @@ import { createCapabilityCatalogue } from "../src/core/capabilities/registry.js"
 import { decideIntakeReply } from "../src/core/intake/reply-policy.js";
 import { composeIntakeReply } from "../src/core/intake/reply-composer.v2.js";
 import { buildPromptV3 } from "../src/core/interpretation/prompts/v3.js";
+import { buildPromptV4 } from "../src/core/interpretation/prompts/v4.js";
 import { REPLY_TEMPLATES_V1 } from "../src/core/intake/reply-templates.v1.js";
 
 const cv=CAPABILITY_CATALOGUE.get("cv_and_applications");
@@ -46,7 +47,7 @@ test("greeting and mrAI overview list catalogue labels and honest statuses",()=>
   ].join("\n"));
 });
 test("known informational capability returns its approved description",()=>{
-  assert.equal(composeIntakeReply({interpretation:interpretation("informational",{capability_id:cv.id}),catalogue:CAPABILITY_CATALOGUE}),cv.description.en);
+  assert.match(composeIntakeReply({interpretation:interpretation("informational",{capability_id:cv.id}),catalogue:CAPABILITY_CATALOGUE}),/^Intake only: /);
 });
 test("CV proposal confirms only that the request was recorded; informational keeps the catalogue description",()=>{
   const value=interpretation("propose",{capability_id:cv.id});
@@ -57,7 +58,43 @@ test("CV proposal confirms only that the request was recorded; informational kee
   assert.match(reply,/I've recorded your request for CV and job applications/);
   assert.match(reply,/Building it is coming soon/);
   assert.doesNotMatch(reply,/ask you/i);
-  assert.equal(composeIntakeReply({interpretation:interpretation("informational",{capability_id:cv.id}),catalogue:CAPABILITY_CATALOGUE}),cv.description.en);
+  assert.match(composeIntakeReply({interpretation:interpretation("informational",{capability_id:cv.id}),catalogue:CAPABILITY_CATALOGUE}),/^Intake only: /);
+});
+test("food capability proposal returns its coming-soon reply and null-id informational returns the overview",()=>{
+  const food=CAPABILITY_CATALOGUE.get("food_and_groceries");
+  const proposal=interpretation("propose",{capability_id:"food_and_groceries"});
+  const decision=decideIntakeReply({interpretation:proposal,capabilityPack:food});
+  assert.equal(decision.createTask,false);
+  assert.equal(decision.reply,"coming_soon");
+  assert.equal(composeIntakeReply({interpretation:proposal,decision,catalogue:CAPABILITY_CATALOGUE}),"Food and groceries is coming soon.");
+  const overview=composeIntakeReply({interpretation:interpretation("informational"),catalogue:CAPABILITY_CATALOGUE});
+  assert.match(overview,/Hi! I\x27m mrAI/);
+  assert.match(overview,/Food and groceries — coming soon/);
+  const prompt=buildPromptV4("I need KFC delivered",CAPABILITY_CATALOGUE);
+  assert.match(prompt,/Food, takeaway, restaurants, groceries and orders/);
+  assert.match(prompt,/Find merchants, products and services to buy/);
+});
+
+test("informational capability replies are honest for every catalogue status and never create tasks",()=>{
+  for (const status of ["available","intake_only","coming_soon","unconfigured"]) {
+    const catalogue=createTestCatalogue([{id:"status_service",label:"Status service",status,description:{en:"Status service description."}}]);
+    const entry=catalogue.get("status_service");
+    const value=interpretation("informational",{capability_id:entry.id});
+    const decision=decideIntakeReply({interpretation:value,capabilityPack:entry});
+    assert.equal(decision.createTask,false); assert.equal(decision.initialState,null);
+    const reply=composeIntakeReply({interpretation:value,decision,catalogue});
+    if (status==="available") assert.equal(reply,entry.description.en);
+    if (status==="intake_only") assert.match(reply,/^Intake only: /);
+        else if (status==="coming_soon") assert.match(reply,/It is coming soon and/);
+    if (status==="unconfigured") { assert.match(reply,/cannot currently use or start it/); assert.doesNotMatch(reply,/ready to use|available|connected|ready\./i); }
+  }
+});
+test("informational with a known id and propose with a coming-soon id create no task",()=>{
+  const food=CAPABILITY_CATALOGUE.get("food_and_groceries");
+  const informational=decideIntakeReply({interpretation:interpretation("informational",{capability_id:food.id}),capabilityPack:food});
+  assert.equal(informational.createTask,false); assert.equal(informational.initialState,null);
+  const proposal=decideIntakeReply({interpretation:interpretation("propose",{capability_id:food.id}),capabilityPack:food});
+  assert.equal(proposal.createTask,false); assert.equal(proposal.reply,"coming_soon");
 });
 test("coming-soon capabilities never create tasks or promises",()=>{
   const soon=createTestCatalogue([{id:"future_service",label:"Future service",status:"coming_soon",description:{en:"This is not yet available."}}]);
@@ -123,7 +160,9 @@ test("every intake decision across every catalogue status has a truthful compose
       }
       if (kind==="informational" && status!=="unconfigured") {
         assert.equal(decision.reply,"informational");
-        assert.equal(reply,entry.description.en);
+        if (status==="available") assert.equal(reply,entry.description.en);
+        else if (status==="intake_only") assert.match(reply,/^Intake only: /);
+        else if (status==="coming_soon") assert.match(reply,/It is coming soon and/);
       }
       if (kind==="informational" && status==="unconfigured") {
         assert.match(reply,/not configured/i);

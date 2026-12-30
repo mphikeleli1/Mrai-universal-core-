@@ -35,7 +35,7 @@ export const CAPABILITY_CATALOGUE_ENTRIES = Object.freeze([
   Object.freeze({
     id:"marketplace_os", kind:"os", jurisdictions:Object.freeze(["ZA"]),
     label:"Marketplace OS", status:"coming_soon",
-    hint:"Discover merchants, goods and services.",
+    hint:"Find merchants, products and services to buy.",
     description:Object.freeze({en:"Discover merchants and compare goods or services across food, groceries, retail, hardware and other legitimate providers, then prepare orders for user approval."})
   }),
   Object.freeze({
@@ -95,7 +95,7 @@ export const CAPABILITY_CATALOGUE_ENTRIES = Object.freeze([
   Object.freeze({
     id:"food_and_groceries", kind:"destination", serves:Object.freeze(["marketplace_os"]), jurisdictions:Object.freeze(["ZA"]),
     label:"Food and groceries", status:"coming_soon",
-    hint:"Food, groceries and merchant orders.",
+    hint:"Food, takeaway, restaurants, groceries and orders.",
     description:Object.freeze({en:"Discover food and grocery merchants, including legitimate click-and-collect options, and prepare orders for user approval."})
   }),
   Object.freeze({

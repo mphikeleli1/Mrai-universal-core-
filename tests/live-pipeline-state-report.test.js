@@ -113,6 +113,7 @@ test("AI configuration diagnostics expose presence and equality without model id
 
 test("recent-job report is a bounded read-only join and selects no payload content", () => {
   assert.match(LIVE_PIPELINE_RECENT_JOBS_QUERY,/^\s*SELECT /i);
+  assert.match(LIVE_PIPELINE_RECENT_JOBS_QUERY,/interpretation_kind/);
   assert.match(LIVE_PIPELINE_RECENT_JOBS_QUERY,/LIMIT 10\s*$/i);
   assert.doesNotMatch(LIVE_PIPELINE_RECENT_JOBS_QUERY,/\b(INSERT|UPDATE|DELETE|REPLACE|DROP|ALTER|CREATE)\b/i);
   assert.doesNotMatch(LIVE_PIPELINE_RECENT_JOBS_QUERY,/payload|ciphertext|message_text|body_text/i);
@@ -123,12 +124,13 @@ test("recent-job report is a bounded read-only join and selects no payload conte
 
 test("recent-job report emits an opaque ID and status metadata only", () => {
   const privateJobId="internal-job-identifier", privatePayload="PRIVATE WHATSAPP MESSAGE BODY";
-  const line=formatRecentJobRow({job_id:privateJobId,status:"DONE",attempt_count:3,reservation_status:"COMMITTED",
+  const line=formatRecentJobRow({job_id:privateJobId,status:"DONE",interpretation_kind:"informational",attempt_count:3,reservation_status:"COMMITTED",
     outbox_status:"SENT_ACCEPTED",created_at:"2026-12-29T10:00:00.000Z",payload_text:privatePayload});
-  assert.match(line,/^RECENT_JOB id=[a-f0-9]{16} job=DONE attempts=3 reservation=COMMITTED outbox=SENT_ACCEPTED created_at=/);
+  assert.match(line,/^RECENT_JOB id=[a-f0-9]{16} job=DONE kind=informational attempts=3 reservation=COMMITTED outbox=SENT_ACCEPTED created_at=/);
   assert.equal(line.includes(privateJobId),false);
   assert.equal(line.includes(privatePayload),false);
-  assert.throws(()=>formatRecentJobRow({job_id:"j",status:"UNKNOWN",attempt_count:0,created_at:"2026-12-29T10:00:00Z"}),/Invalid recent job diagnostic row/);
+  assert.throws(()=>formatRecentJobRow({job_id:"j",status:"UNKNOWN",interpretation_kind:"none",attempt_count:0,created_at:"2026-12-29T10:00:00Z"}),/Invalid recent job diagnostic row/);
+  assert.throws(()=>formatRecentJobRow({job_id:"j",status:"DONE",interpretation_kind:"private",attempt_count:0,created_at:"2026-12-29T10:00:00Z"}),/Invalid recent job diagnostic row/);
 });
 
 test("new live diagnostics are SELECT-only and limited to schema, ledger and status metadata", () => {
