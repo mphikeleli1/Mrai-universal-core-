@@ -1,16 +1,16 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { runIsolatedTimingDiagnostic } from "../scripts/report-live-pipeline-state.js";
+import { runIsolatedTimingDiagnostic, buildTimingCohortParams } from "../scripts/report-live-pipeline-state.js";
 import {
   LIVE_PIPELINE_TIMING_JOBS_QUERY,
   LIVE_PIPELINE_TIMING_OUTBOUND_ATTEMPTS_QUERY,
   LIVE_PIPELINE_TIMING_DELIVERY_QUERY,
-  LIVE_WORKPLACE_FAILURE_ATTEMPTS_QUERY,
+  LIVE_LATEST_FAILED_JOB_ATTEMPTS_QUERY,
   formatPipelineTimingJobRows,
   formatOutboundTimingAttemptRows,
   formatDeliveryTimingRows,
-  formatWorkplaceFailureAttemptRows
+  formatLatestFailedJobAttemptRows
 } from "../scripts/live-pipeline-timing-report.js";
 
 const privateJobId = "private-internal-job-id";
@@ -21,7 +21,7 @@ test("pipeline timing queries are bounded SELECT-only diagnostics", () => {
     LIVE_PIPELINE_TIMING_JOBS_QUERY,
     LIVE_PIPELINE_TIMING_OUTBOUND_ATTEMPTS_QUERY,
     LIVE_PIPELINE_TIMING_DELIVERY_QUERY,
-    LIVE_WORKPLACE_FAILURE_ATTEMPTS_QUERY
+    LIVE_LATEST_FAILED_JOB_ATTEMPTS_QUERY
   ]) {
     assert.match(sql, /^\s*(WITH|SELECT)/i);
     assert.doesNotMatch(sql, /\b(INSERT|UPDATE|DELETE|REPLACE|DROP|ALTER|CREATE)\b/i);
@@ -30,9 +30,9 @@ test("pipeline timing queries are bounded SELECT-only diagnostics", () => {
   assert.match(LIVE_PIPELINE_TIMING_JOBS_QUERY, /LIMIT 5/);
   assert.match(LIVE_PIPELINE_TIMING_OUTBOUND_ATTEMPTS_QUERY, /LIMIT 51/);
   assert.match(LIVE_PIPELINE_TIMING_DELIVERY_QUERY, /LIMIT 101/);
-  assert.match(LIVE_WORKPLACE_FAILURE_ATTEMPTS_QUERY, /LIMIT 11/);
-  assert.doesNotMatch(LIVE_WORKPLACE_FAILURE_ATTEMPTS_QUERY, /41aa94f2e2d71808/);
-  assert.match(LIVE_WORKPLACE_FAILURE_ATTEMPTS_QUERY, /status = 'FAILED_FINAL'/);
+  assert.match(LIVE_LATEST_FAILED_JOB_ATTEMPTS_QUERY, /LIMIT 11/);
+  assert.doesNotMatch(LIVE_LATEST_FAILED_JOB_ATTEMPTS_QUERY, /41aa94f2e2d71808/);
+  assert.match(LIVE_LATEST_FAILED_JOB_ATTEMPTS_QUERY, /status = 'FAILED_FINAL'/);
   assert.match(LIVE_PIPELINE_TIMING_DELIVERY_QUERY, /provider_message_id/);
   const deliverySelect = LIVE_PIPELINE_TIMING_DELIVERY_QUERY.match(/SELECT([\s\S]*?)FROM/i)?.[1] || "";
   assert.doesNotMatch(deliverySelect, /provider_message_id/i);
@@ -84,9 +84,13 @@ test("delivery evidence formatter reports status, receipt timestamp and match wi
   assert.match(lines[1], /provider_status=delivered .*matched_at_report_time=no$/);
   assert.equal(lines.join("\n").includes(privateJobId),false);
   assert.equal(formatDeliveryTimingRows([],jobs)[0], "DELIVERY_EVIDENCE id=" + lines[0].match(/id=([a-f0-9]{16})/)[1] + " none");
-  const unknownStatus = formatDeliveryTimingRows([{...rows[0],provider_status:"suspended"}],jobs)[0];
+  const suspended = formatDeliveryTimingRows([{...rows[0],provider_status:"suspended"}],jobs)[0];
+  assert.match(suspended, /provider_status=suspended/);
+  const notInGroup = formatDeliveryTimingRows([{...rows[0],provider_status:"notInGroup"}],jobs)[0];
+  assert.match(notInGroup, /provider_status=notInGroup/);
+  const unknownStatus = formatDeliveryTimingRows([{...rows[0],provider_status:"unexpectedProviderState"}],jobs)[0];
   assert.match(unknownStatus, /provider_status=other/);
-  assert.doesNotMatch(unknownStatus, /suspended/);
+  assert.doesNotMatch(unknownStatus, /unexpectedProviderState/);
   assert.throws(() => formatDeliveryTimingRows([{...rows[0],matched:2}],jobs), /Invalid delivery timing row/);
 });
 
@@ -96,16 +100,16 @@ test("workplace failure formatter reports every stored attempt and validates cou
     attempted_at:iso,duration_ms:attempt_number===4?null:20000,
     outcome:attempt_number===4?"local":"timeout"
   }));
-  const lines = formatWorkplaceFailureAttemptRows(rows);
+  const lines = formatLatestFailedJobAttemptRows(rows);
   assert.equal(lines.length,5);
-  assert.match(lines[0], /^WORKPLACE_FAILURE id=[a-f0-9]{16} job_attempt_count=4$/);
+  assert.match(lines[0], /^LATEST_FAILED_JOB id=[a-f0-9]{16} job_attempt_count=4$/);
   assert.match(lines[1], /attempt=1 attempt_started_at=2026-12-30T05:16:27\.430Z attempt_recorded_at=2026-12-30T05:16:47\.430Z duration_ms=20000 outcome=timeout$/);
   assert.match(lines[4], /attempt=4 attempt_started_at=unknown attempt_recorded_at=2026-12-30T05:16:47\.430Z duration_ms=unknown outcome=local$/);
   assert.equal(lines.join("\n").includes(privateJobId),false);
-  assert.match(formatWorkplaceFailureAttemptRows([])[0], /^WORKPLACE_FAILURE none$/);
-  assert.match(formatWorkplaceFailureAttemptRows(rows.slice(0,3))[0], /unavailable reason=attempt_count_mismatch/);
+  assert.match(formatLatestFailedJobAttemptRows([])[0], /^LATEST_FAILED_JOB none$/);
+  assert.match(formatLatestFailedJobAttemptRows(rows.slice(0,3))[0], /unavailable reason=attempt_count_mismatch/);
   const invalidOutcomeRows = rows.map((row,index) => index === 0 ? {...row,outcome:"private"} : row);
-  assert.throws(() => formatWorkplaceFailureAttemptRows(invalidOutcomeRows), /Invalid workplace failure attempt row/);
+  assert.throws(() => formatLatestFailedJobAttemptRows(invalidOutcomeRows), /Invalid workplace failure attempt row/);
 });
 
 test("timing diagnostic failure is labelled but does not fail the main report", async () => {
@@ -119,6 +123,27 @@ test("timing diagnostic failure is labelled but does not fail the main report", 
   assert.equal(ok, false);
   assert.deepEqual(output, ["FAIL TIMING_DIAGNOSTIC unavailable reason=D1_ROW_INVALID"]);
   assert.deepEqual(passed, []);
+});
+
+
+test("timing cohort binds exactly five parameters for one and four jobs and skips queries for zero", () => {
+  const sentinel = "__no_matching_job__";
+  assert.deepEqual(buildTimingCohortParams([]), []);
+  assert.deepEqual(buildTimingCohortParams([{job_id:"job-one"}]),
+    ["job-one",sentinel,sentinel,sentinel,sentinel]);
+  assert.deepEqual(buildTimingCohortParams([
+    {job_id:"job-one"},{job_id:"job-two"},{job_id:"job-three"},{job_id:"job-four"}
+  ]), ["job-one","job-two","job-three","job-four",sentinel]);
+  for (const sql of [LIVE_PIPELINE_TIMING_OUTBOUND_ATTEMPTS_QUERY,LIVE_PIPELINE_TIMING_DELIVERY_QUERY]) {
+    assert.match(sql, /IN \\(\\?1,\\?2,\\?3,\\?4,\\?5\\)/);
+  }
+  assert.deepEqual(formatPipelineTimingJobRows([]), ["PIPELINE_TIMING none"]);
+});
+
+test("latest failed job naming replaces the old workplace-specific labels", async () => {
+  const source = await readFile(new URL("../scripts/live-pipeline-timing-report.js", import.meta.url), "utf8");
+  assert.doesNotMatch(source, /WORKPLACE_FAILURE|WORKPLACE_ATTEMPT|workplace failure/i);
+  assert.match(source, /LATEST_FAILED_JOB scope=any_kind/);
 });
 
 test("timing report uses one bound cohort and has no hard-coded workplace job ID", async () => {
