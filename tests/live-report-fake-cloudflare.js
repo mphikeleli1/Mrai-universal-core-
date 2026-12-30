@@ -104,7 +104,7 @@ globalThis.fetch = async (input, init = {}) => {
     const request = JSON.parse(init.body || "{}");
     const sql = typeof request.sql === "string" ? request.sql.trim() : "";
     const params = Array.isArray(request.params) ? request.params : [];
-    const isCohortQuery = /IN \\(\\?1,\\?2,\\?3,\\?4,\\?5\\)/.test(sql);
+    const isCohortQuery = /IN \(\?1,\?2,\?3,\?4,\?5\)/.test(sql);
     if (isCohortQuery) {
       if (!Object.prototype.hasOwnProperty.call(request, "params") || params.length !== 5) {
         return jsonResponse(null, 400);
