@@ -32,7 +32,7 @@ export function createInterpretationSweeper({ jobRepository, runner, usageGate, 
       } catch {
         console.warn("INTERPRETATION_FAILURE_REPLY_SWEEP_UNAVAILABLE");
       }
-      return Object.freeze({created,recovered,expired,processed,failureReplies,disabled:false});
+      return Object.freeze({created,recovered,expired,processed,disabled:false});
     }
   });
 }
