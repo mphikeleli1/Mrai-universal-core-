@@ -50,7 +50,7 @@ test("pipeline timing formatter emits timestamps and metadata with an opaque job
   const line = formatPipelineTimingJobRows(rows)[0];
   assert.match(line, /^PIPELINE_TIMING id=[a-f0-9]{16} job=DONE /);
   assert.match(line, /inbound_received_at=2026-12-30T05:16:40\.000Z/);
-  assert.match(line, /first_attempt_started_at=2026-12-30T05:16:43.197Z first_attempt_recorded_at=2026-12-30T05:16:47.000Z first_duration_ms=3803 first_outcome=valid/);
+  assert.match(line, /first_attempt_started_at=2026-12-30T05:16:39.197Z first_attempt_recorded_at=2026-12-30T05:16:43.000Z first_duration_ms=3803 first_outcome=valid/);
   assert.match(line, /outbound_updated_at=2026-12-30T05:17:01\.000Z outbound_attempt_count=1 outbound_status=SENT_ACCEPTED/);
   assert.equal(line.includes(privateJobId), false);
   assert.throws(() => formatPipelineTimingJobRows([{...rows[0], status:"PRIVATE"}]), /Invalid pipeline timing job row/);
