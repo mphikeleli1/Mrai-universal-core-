@@ -7,7 +7,7 @@ import {
   validateGovernmentServiceRulebook
 } from "./government-service-contract.js";
 
-const DATE = /^\\d{4}-\\d{2}-\\d{2}$/u;
+const DATE = /^\d{4}-\d{2}-\d{2}$/u;
 const MAX_OUTPUT_BYTES = 16 * 1024;
 const MAX_OUTPUT_DEPTH = 5;
 const hasOwn = (value, key) => Object.hasOwn(value, key);
