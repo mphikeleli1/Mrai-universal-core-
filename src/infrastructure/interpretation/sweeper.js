@@ -25,10 +25,8 @@ export function createInterpretationSweeper({ jobRepository, runner, usageGate, 
         }
         break;
       }
-      let failureReplies=0;
       try {
-        const queued=await failureReplyService?.enqueuePendingFinalFailures?.({limit:10});
-        failureReplies=Number(queued?.enqueued||0);
+        await failureReplyService?.enqueuePendingFinalFailures?.({limit:10});
       } catch {
         console.warn("INTERPRETATION_FAILURE_REPLY_SWEEP_UNAVAILABLE");
       }
