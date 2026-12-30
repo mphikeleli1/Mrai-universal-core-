@@ -94,6 +94,13 @@ function optionalCount(value, field) {
   if (!Number.isSafeInteger(number) || number < 0 || number > 10000) invalid("Invalid timing count: " + field);
   return String(number);
 }
+function derivedStart(value, duration, field) {
+  if (value == null || duration == null) return "unknown";
+  const recorded = iso(value, field);
+  const elapsed = Number(duration);
+  if (!Number.isSafeInteger(elapsed) || elapsed < 0 || elapsed > 600000) invalid("Invalid timing duration: " + field);
+  return new Date(Date.parse(recorded) - elapsed).toISOString();
+}
 
 export function formatPipelineTimingJobRows(rows) {
   if (!Array.isArray(rows) || rows.length > 5) invalid("Invalid pipeline timing job cohort");
@@ -110,7 +117,8 @@ export function formatPipelineTimingJobRows(rows) {
       " job=" + row.status +
       " inbound_received_at=" + iso(row.inbound_received_at, "inbound_received_at") +
       " job_created_at=" + iso(row.job_created_at, "job_created_at") +
-      " first_attempted_at=" + iso(row.first_attempted_at, "first_attempted_at") +
+      " first_attempt_started_at=" + derivedStart(row.first_attempted_at, row.first_duration_ms, "first_attempted_at") +
+      " first_attempt_recorded_at=" + iso(row.first_attempted_at, "first_attempted_at") +
       " first_duration_ms=" + optionalDuration(row.first_duration_ms, "first_duration_ms") +
       " first_outcome=" + (row.first_outcome || "none") +
       " interpretation_created_at=" + iso(row.interpretation_created_at, "interpretation_created_at") +
@@ -136,7 +144,7 @@ export function formatOutboundTimingAttemptRows(rows) {
     seen.add(key);
     return "OUTBOUND_ATTEMPT id=" + opaqueId(row.job_id) +
       " attempt=" + Number(row.attempt_number) +
-      " attempted_at=" + iso(row.attempted_at, "outbound_attempted_at") +
+      " outcome_recorded_at=" + iso(row.attempted_at, "outbound_attempted_at") +
       " outcome=" + row.outcome;
   });
 }
@@ -187,7 +195,8 @@ export function formatWorkplaceFailureAttemptRows(rows) {
         !ATTEMPT_OUTCOMES.has(row.outcome)) invalid("Invalid workplace failure attempt row");
     seen.add(number);
     lines.push("WORKPLACE_ATTEMPT id=" + id + " attempt=" + number +
-      " attempted_at=" + iso(row.attempted_at, "workplace_attempted_at") +
+      " attempt_started_at=" + derivedStart(row.attempted_at, row.duration_ms, "workplace_attempted_at") +
+      " attempt_recorded_at=" + iso(row.attempted_at, "workplace_attempted_at") +
       " duration_ms=" + optionalDuration(row.duration_ms, "workplace_duration_ms") +
       " outcome=" + row.outcome);
   }
