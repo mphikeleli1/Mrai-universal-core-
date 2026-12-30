@@ -111,6 +111,11 @@ test("same-effective-date competing versions are ambiguous and fail closed", () 
   assert.equal(resolveRulebook("sample_rules", [first, second], "2026-04-01").status, "UNKNOWN");
 });
 
+test("evaluation refuses a valid but descriptor-unreferenced rulebook", () => {
+  const other = rulebook({ rulebook_id: "other_rules" });
+  assert.equal(evaluate({ rulebooks: [other], rulebookId: "other_rules" }).reason, "RULEBOOK_NOT_REFERENCED");
+});
+
 test("undeclared and unregistered evaluator ids are refused", () => {
   assert.equal(evaluate({ evaluatorId: "g2_test_fixture_throws" }).reason, "EVALUATOR_NOT_DECLARED");
   const unregistered = rulebook({ evaluator_ids: ["not_registered"] });
