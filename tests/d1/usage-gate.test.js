@@ -899,9 +899,9 @@ for(const loop of ["upper-bound","reconciliation"]) {
     test(`D1 characterisation: ${loop} settlement commits status and ledger when ${brokenWindow} window changes zero rows`,async()=>withIsolatedSettlementD1(async()=>{
       const owner=`char-${loop}-${brokenWindow}`,jobId=`char-job-${loop}-${brokenWindow}`;
       const {reservation}=await seedUncertainSettlementFixture({owner,jobId,reconciliation:loop==="reconciliation"});
+      await assertSettlementStartingState(reservation.reservationId);
       const brokenStart=await breakSettlementWindow(brokenWindow,reservation.reservationId);
       if(loop==="upper-bound") clockValue="2026-12-28T21:04:00.000Z";
-      await assertSettlementStartingState(reservation.reservationId);
       const beforeOther=await db.prepare("SELECT reserved_cost_micro_zar,actual_cost_micro_zar FROM platform_cost_windows WHERE kind=? AND window_start=?")
         .bind(brokenWindow==="day"?"month":"day",brokenWindow==="day"?"2026-12-01T00:00:00.000Z":"2026-12-26T00:00:00.000Z").first();
       const result=await gate().sweep();
@@ -928,9 +928,9 @@ for(const loop of ["upper-bound","reconciliation"]) {
     test(`D1 desired behaviour (expected red before fix): ${loop} settlement rolls back when ${brokenWindow} window changes zero rows`,async()=>withIsolatedSettlementD1(async()=>{
       const owner=`desired-${loop}-${brokenWindow}`,jobId=`desired-job-${loop}-${brokenWindow}`;
       const {reservation}=await seedUncertainSettlementFixture({owner,jobId,reconciliation:loop==="reconciliation"});
+      await assertSettlementStartingState(reservation.reservationId);
       await breakSettlementWindow(brokenWindow,reservation.reservationId);
       if(loop==="upper-bound") clockValue="2026-12-28T21:04:00.000Z";
-      await assertSettlementStartingState(reservation.reservationId);
       await assert.doesNotReject(() => gate().sweep(),"settlement sweep must not throw");
       const status=await db.prepare("SELECT status FROM usage_reservations WHERE reservation_id=?").bind(reservation.reservationId).first();
       const ledgerKind=loop==="upper-bound"?"COST_SETTLED_UPPER_BOUND":"COST_RECONCILED";
@@ -1047,4 +1047,4 @@ test("stale recovery cannot reset a job after another worker reclaims it with a 
   const windows=await db.prepare("SELECT kind,reserved_cost_micro_zar FROM platform_cost_windows ORDER BY kind").all();
   assert.deepEqual(windows.results.map(row=>row.reserved_cost_micro_zar),[6,6]);
   assert.equal((await db.prepare("SELECT reserved_milli FROM usage_periods WHERE user_id='reclaim-owner'").first()).reserved_milli,1000);
-});;
+});
