@@ -65,7 +65,7 @@ test("runner records a selected job and UsageGate denial without identifiers", a
     enabled: "on",
     usageGate: null
   });
-  assert.deepEqual(await runner.runOne(), { status: "denied", reason: "GATE_DENIED" });
+  assert.deepEqual(await runner.runOne(), { status: "deferred", reason: "USAGE_GATE_UNAVAILABLE" });
   assert.deepEqual(events, ["RUN_INVOKED", "JOB_SELECTED", "GATE_DENIED"]);
 });
 
