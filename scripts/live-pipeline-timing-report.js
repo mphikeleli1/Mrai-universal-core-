@@ -53,7 +53,7 @@ ORDER BY j.job_id, d.received_at
 LIMIT 101
 `;
 
-export const LIVE_WORKPLACE_FAILURE_ATTEMPTS_QUERY = `
+export const LIVE_LATEST_FAILED_JOB_ATTEMPTS_QUERY = `
 WITH latest_failure AS (
   SELECT job_id, attempt_count
   FROM interpretation_jobs
