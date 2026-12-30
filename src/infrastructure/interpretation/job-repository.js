@@ -83,7 +83,8 @@ export function createD1InterpretationJobRepository(db, { clock, idGenerator, le
       const results=await db.batch([
         db.prepare(`UPDATE interpretation_jobs SET status='FAILED_FINAL',attempt_count=attempt_count+1,
           updated_at=?,version=version+1
-          WHERE job_id=? AND status='PENDING' AND generation=? AND attempt_count=?`)
+          WHERE job_id=? AND status='PENDING' AND generation=? AND attempt_count=?
+            AND current_reservation_id IS NULL`)
           .bind(now,candidate.job_id,candidate.generation,candidate.attempt_count),
         db.prepare(`INSERT INTO interpretation_attempts
           (attempt_id,job_id,attempt_number,fencing_token,model_role,model_id,prompt_version,prompt_sha256,outcome,reason_code,attempted_at)
