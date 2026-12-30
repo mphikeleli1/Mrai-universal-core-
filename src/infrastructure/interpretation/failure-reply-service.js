@@ -62,7 +62,7 @@ export function createInterpretationFailureReplyService({
       const result=await enqueue({
         ownerUserId:candidate.owner_user_id,conversationId:candidate.conversation_id,
         jobId:candidate.job_id,idempotencyKey:"jobdefer:"+candidate.job_id,
-        text:"I received your request, but processing is temporarily unavailable. Nothing has been started or changed. Your request remains queued, but I can't promise when it will be processed."
+        text:"I could not process your request just now. Nothing has been started or changed. I may not be able to resume it automatically, so please send it again if you still need help."
       });
       return result;
     },
