@@ -39,6 +39,7 @@ test("real report subprocess wires and prints all timing diagnostics using SELEC
   assert.match(stdout, /DELIVERY_EVIDENCE id=/);
   assert.match(stdout, /LATEST_FAILED_JOB none/);
   assert.match(stdout, /PASS d1_read=complete/);
+  assert.match(stderr, /FAKE_REQUEST_ASSERTIONS older_params_absent=[1-9][0-9]* cohort_params_five=2/);
   assert.doesNotMatch(stdout + stderr, /ReferenceError|TypeError/);
   for (const privateValue of [
     "private-seed-job",
@@ -58,6 +59,7 @@ test("timing-query failure is isolated and the main D1 report still completes", 
   const { stdout, stderr, status } = runReport({ FAKE_FAIL_TIMING_QUERY: "1" });
   assert.equal(status, 0, stdout + stderr);
   assert.match(stdout, /TIMING_DIAGNOSTIC unavailable reason=HTTP_503/);
+  assert.match(stderr, /FAKE_REQUEST_ASSERTIONS older_params_absent=[1-9][0-9]* cohort_params_five=0/);
   assert.match(stdout, /PASS d1_read=complete/);
   assert.doesNotMatch(stdout, /d1_read=failed/);
   assert.doesNotMatch(stdout + stderr, /ReferenceError|TypeError/);
