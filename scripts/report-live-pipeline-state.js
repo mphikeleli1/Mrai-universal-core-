@@ -3,7 +3,7 @@ import {
   LIVE_PIPELINE_TIMING_JOBS_QUERY,
   LIVE_PIPELINE_TIMING_OUTBOUND_ATTEMPTS_QUERY,
   LIVE_PIPELINE_TIMING_DELIVERY_QUERY,
-  LIVE_WORKPLACE_FAILURE_ATTEMPTS_QUERY,
+  LIVE_LATEST_FAILED_JOB_ATTEMPTS_QUERY,
   formatPipelineTimingJobRows,
   formatOutboundTimingAttemptRows,
   formatDeliveryTimingRows,
@@ -698,7 +698,7 @@ async function main() {
         ? await runD1Query(LIVE_PIPELINE_TIMING_OUTBOUND_ATTEMPTS_QUERY, cohortParams) : [];
       const deliveryRows = cohortParams.length
         ? await runD1Query(LIVE_PIPELINE_TIMING_DELIVERY_QUERY, cohortParams) : [];
-      const latestFailedJobAttempts = await runD1Query(LIVE_WORKPLACE_FAILURE_ATTEMPTS_QUERY);
+      const latestFailedJobAttempts = await runD1Query(LIVE_LATEST_FAILED_JOB_ATTEMPTS_QUERY);
       if (outboundAttempts.length > 50 || deliveryRows.length > 100) {
         const error = new Error("Pipeline timing row cap exceeded"); error.code = "D1_ROW_INVALID"; throw error;
       }
