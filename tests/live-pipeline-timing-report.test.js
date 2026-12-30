@@ -28,7 +28,9 @@ test("pipeline timing queries are bounded SELECT-only diagnostics", () => {
   assert.match(LIVE_PIPELINE_TIMING_JOBS_QUERY, /LIMIT 5/);
   assert.match(LIVE_PIPELINE_TIMING_OUTBOUND_ATTEMPTS_QUERY, /LIMIT 50/);
   assert.match(LIVE_PIPELINE_TIMING_DELIVERY_QUERY, /LIMIT 100/);
-  assert.match(LIVE_WORKPLACE_FAILURE_ATTEMPTS_QUERY, /LIMIT 10/);
+  assert.match(LIVE_WORKPLACE_FAILURE_ATTEMPTS_QUERY, /LIMIT 11/);
+  assert.doesNotMatch(LIVE_WORKPLACE_FAILURE_ATTEMPTS_QUERY, /41aa94f2e2d71808/);
+  assert.match(LIVE_WORKPLACE_FAILURE_ATTEMPTS_QUERY, /status = 'FAILED_FINAL'/);
   assert.match(LIVE_PIPELINE_TIMING_DELIVERY_QUERY, /provider_message_id/);
   const deliverySelect = LIVE_PIPELINE_TIMING_DELIVERY_QUERY.match(/SELECT([\s\S]*?)FROM/i)?.[1] || "";
   assert.doesNotMatch(deliverySelect, /provider_message_id/i);
@@ -60,10 +62,11 @@ test("pipeline timing formatter emits timestamps and metadata with an opaque job
 
 test("outbound attempt formatter emits only opaque job IDs, timestamps and allowlisted outcomes", () => {
   const rows = [{job_id:privateJobId,attempt_number:1,attempted_at:iso,outcome:"accepted"}];
-  const line = formatOutboundTimingAttemptRows(rows)[0];
+  const line = formatOutboundTimingAttemptRows(rows,[{job_id:privateJobId}])[0];
   assert.match(line, /^OUTBOUND_ATTEMPT id=[a-f0-9]{16} attempt=1 outcome_recorded_at=2026-12-30T05:16:47\.430Z outcome=accepted$/);
   assert.equal(line.includes(privateJobId), false);
-  assert.throws(() => formatOutboundTimingAttemptRows([{...rows[0], outcome:"private"}]), /Invalid outbound timing attempt row/);
+  assert.throws(() => formatOutboundTimingAttemptRows([{...rows[0], outcome:"private"}],[{job_id:privateJobId}]), /Invalid outbound timing attempt row/);
+  assert.throws(() => formatOutboundTimingAttemptRows(rows,[{job_id:"different-job"}]), /Invalid outbound timing attempt row/);
 });
 
 test("delivery evidence formatter reports status, receipt timestamp and match without provider IDs", () => {
@@ -75,11 +78,13 @@ test("delivery evidence formatter reports status, receipt timestamp and match wi
   const lines = formatDeliveryTimingRows(rows,jobs);
   assert.equal(lines.length,2);
   assert.match(lines[0], /^DELIVERY_EVIDENCE id=[a-f0-9]{16} provider_status=sent received_at=/);
-  assert.match(lines[0], /matched=yes$/);
-  assert.match(lines[1], /provider_status=delivered .*matched=no$/);
+  assert.match(lines[0], /matched_at_report_time=yes$/);
+  assert.match(lines[1], /provider_status=delivered .*matched_at_report_time=no$/);
   assert.equal(lines.join("\n").includes(privateJobId),false);
   assert.equal(formatDeliveryTimingRows([],jobs)[0], "DELIVERY_EVIDENCE id=" + lines[0].match(/id=([a-f0-9]{16})/)[1] + " none");
-  assert.throws(() => formatDeliveryTimingRows([{...rows[0],provider_status:"private"}],jobs), /Invalid delivery timing row/);
+  const unknownStatus = formatDeliveryTimingRows([{...rows[0],provider_status:"suspended"}],jobs)[0];
+  assert.match(unknownStatus, /provider_status=other/);
+  assert.doesNotMatch(unknownStatus, /suspended/);
   assert.throws(() => formatDeliveryTimingRows([{...rows[0],matched:2}],jobs), /Invalid delivery timing row/);
 });
 
@@ -95,7 +100,8 @@ test("workplace failure formatter reports every stored attempt and validates cou
   assert.match(lines[1], /attempt=1 attempt_started_at=2026-12-30T05:16:27\.430Z attempt_recorded_at=2026-12-30T05:16:47\.430Z duration_ms=20000 outcome=timeout$/);
   assert.match(lines[4], /attempt=4 attempt_started_at=unknown attempt_recorded_at=2026-12-30T05:16:47\.430Z duration_ms=unknown outcome=local$/);
   assert.equal(lines.join("\n").includes(privateJobId),false);
-  assert.throws(() => formatWorkplaceFailureAttemptRows(rows.slice(0,3)), /attempt count mismatch/);
+  assert.match(formatWorkplaceFailureAttemptRows([])[0], /^WORKPLACE_FAILURE none$/);
+  assert.match(formatWorkplaceFailureAttemptRows(rows.slice(0,3))[0], /unavailable reason=attempt_count_mismatch/);
   const invalidOutcomeRows = rows.map((row,index) => index === 0 ? {...row,outcome:"private"} : row);
   assert.throws(() => formatWorkplaceFailureAttemptRows(invalidOutcomeRows), /Invalid workplace failure attempt row/);
 });
