@@ -119,6 +119,10 @@ function logInvalidOutput(raw, finishReason, failureClass, completionTokens, req
     " completion_tokens=" + completionTokensBucket(completionTokens) +
     " len_bucket=" + lengthBucket(text.length));
 }
+const USAGE_DENIAL_REASONS = new Set([
+  "ALLOWANCE_EXHAUSTED","COST_CEILING_REACHED","COST_BOUND_UNAVAILABLE",
+  "COST_BOUND_INVALID","STALE_GENERATION","GATE_DENIED","USAGE_GATE_UNAVAILABLE"
+]);
 const INVALID_CLASSES = new Set(["empty","finish_length","fenced","not_json","key_mismatch","enum_invalid","length_exceeded","other"]);
 const INVALID_DETAILS = new Set(["V_OBJECT","V_KEYS","V_VERSION","V_KIND","V_LANGUAGE","V_SUMMARY","V_CAPABILITY_TYPE","V_CLARIFICATION","V_CONFIDENCE","V_FLAGS"]);
 const INVALID_SUBS = new Set(["unclosed","text_outside","multiple_fences","non_json_inside","empty_inside","empty","no_brace","parse_error","text_before_json","text_after_json","multiple_objects","not_object","reasoning_only","other_unknown"]);
@@ -141,7 +145,8 @@ function timeoutCall(promise, ms) {
 
 export function createInterpretationRunner({
   jobRepository, interpreterPort, usageGate, payloadSealer, activeSealKeyId,
-  clock, idGenerator, contextProvider=null, capabilityRegistry=CAPABILITY_CATALOGUE, appEnv="production", enforcement="enforce", enabled
+  clock, idGenerator, contextProvider=null, capabilityRegistry=CAPABILITY_CATALOGUE,
+  failureReplyService=null, appEnv="production", enforcement="enforce", enabled
 }) {
   if (!jobRepository || typeof jobRepository.findNextPending!=="function" ||
       typeof jobRepository.claim!=="function" || typeof jobRepository.loadInbound!=="function" ||
@@ -171,14 +176,25 @@ export function createInterpretationRunner({
       if (timeout !== undefined) clearTimeout(timeout);
     }
   }
+  async function deferCandidate(candidate, reason) {
+    try {
+      await failureReplyService?.enqueueDeferred?.({candidate,reason});
+    } catch {
+      console.warn("INTERPRETATION_DEFERRED_REPLY_UNAVAILABLE reason="+reason);
+    }
+    return Object.freeze({
+      status:"deferred",reason,jobId:candidate.job_id,generation:candidate.generation
+    });
+  }
+
   return Object.freeze({
-    async runOne() {
+    async runOne({excluded=[]}={}) {
       await recordRunnerEvent("RUN_INVOKED");
       if (enabled !== "on") {
         await recordRunnerEvent("RUN_DISABLED");
         return Object.freeze({status:"disabled",reason:"DISABLED"});
       }
-      const candidate=await jobRepository.findNextPending();
+      const candidate=await jobRepository.findNextPending({excluded});
       if (!candidate) {
         await recordRunnerEvent("NO_PENDING_JOB");
         return Object.freeze({status:"empty"});
@@ -186,7 +202,7 @@ export function createInterpretationRunner({
       await recordRunnerEvent("JOB_SELECTED");
       if (!isUsageGate(usageGate)) {
         await recordRunnerEvent("GATE_DENIED");
-        return Object.freeze({status:"denied",reason:"GATE_DENIED"});
+        return await deferCandidate(candidate,"USAGE_GATE_UNAVAILABLE");
       }
       let reservation;
       try {
@@ -196,12 +212,28 @@ export function createInterpretationRunner({
           ownerUserId:candidate.owner_user_id,appEnv,enforcement
         });
       } catch {
-        await recordRunnerEvent("GATE_DENIED");
-        return Object.freeze({status:"denied",reason:"GATE_DENIED"});
+        reservation={allowed:false,reason:"USAGE_GATE_UNAVAILABLE"};
       }
       if (!reservation || reservation.allowed !== true || typeof reservation.reservationId!=="string") {
         await recordRunnerEvent("GATE_DENIED");
-        return Object.freeze({status:"denied",reason:"GATE_DENIED"});
+        const reason=USAGE_DENIAL_REASONS.has(reservation?.reason) ? reservation.reason : "GATE_DENIED";
+        if(reason==="ALLOWANCE_EXHAUSTED" && typeof jobRepository.failPendingFinal==="function") {
+          try {
+            const failed=await jobRepository.failPendingFinal({candidate,reason});
+            if(failed?.status==="failed") return Object.freeze({
+              status:"failed",reason,jobId:candidate.job_id,generation:candidate.generation
+            });
+            if(failed?.status==="rejected") return Object.freeze({
+              status:"claim_lost",jobId:candidate.job_id,generation:candidate.generation
+            });
+          } catch {
+            return await deferCandidate(candidate,"USAGE_GATE_UNAVAILABLE");
+          }
+        }
+        if(reason==="STALE_GENERATION") return Object.freeze({
+          status:"claim_lost",reason,jobId:candidate.job_id,generation:candidate.generation
+        });
+        return await deferCandidate(candidate,reason);
       }
       const fencingToken=idGenerator.next();
       let operationType="interpretation_text";
@@ -212,7 +244,7 @@ export function createInterpretationRunner({
       if (!job) {
         await recordRunnerEvent("CLAIM_LOST");
         try { await jobRepository.releaseReservation(usageGate,reservation); } catch {}
-        return Object.freeze({status:"claim_lost"});
+        return Object.freeze({status:"claim_lost",jobId:candidate.job_id,generation:candidate.generation});
       }
       await recordRunnerEvent("JOB_CLAIMED");
       let inbound;
