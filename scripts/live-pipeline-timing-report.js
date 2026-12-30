@@ -31,32 +31,26 @@ ORDER BY j.created_at DESC, j.job_id DESC
 `;
 
 export const LIVE_PIPELINE_TIMING_OUTBOUND_ATTEMPTS_QUERY = `
-WITH recent_jobs AS (
-  SELECT job_id FROM interpretation_jobs
-  ORDER BY created_at DESC, job_id DESC LIMIT 5
-)
 SELECT j.job_id, a.attempt_number, a.attempted_at, a.outcome
-FROM recent_jobs j
+FROM interpretation_jobs j
 JOIN interpretations i ON i.job_id = j.job_id
 JOIN outbound_messages o ON o.idempotency_key = 'intake:' || i.interpretation_id || ':reply'
 JOIN outbound_attempts a ON a.outbound_message_id = o.outbound_message_id
+WHERE j.job_id IN (?1,?2,?3,?4,?5)
 ORDER BY j.job_id, a.attempt_number
-LIMIT 50
+LIMIT 51
 `;
 
 export const LIVE_PIPELINE_TIMING_DELIVERY_QUERY = `
-WITH recent_jobs AS (
-  SELECT job_id FROM interpretation_jobs
-  ORDER BY created_at DESC, job_id DESC LIMIT 5
-)
 SELECT j.job_id, d.provider_status, d.received_at,
   CASE WHEN d.outbound_message_id IS NULL THEN 0 ELSE 1 END AS matched
-FROM recent_jobs j
+FROM interpretation_jobs j
 JOIN interpretations i ON i.job_id = j.job_id
 JOIN outbound_messages o ON o.idempotency_key = 'intake:' || i.interpretation_id || ':reply'
 JOIN delivery_evidence d ON d.provider_message_id = o.provider_message_id
+WHERE j.job_id IN (?1,?2,?3,?4,?5)
 ORDER BY j.job_id, d.received_at
-LIMIT 100
+LIMIT 101
 `;
 
 export const LIVE_WORKPLACE_FAILURE_ATTEMPTS_QUERY = `
@@ -64,9 +58,10 @@ SELECT j.job_id, j.attempt_count AS job_attempt_count,
   a.attempt_number, a.attempted_at, a.duration_ms, a.outcome
 FROM interpretation_jobs j
 LEFT JOIN interpretation_attempts a ON a.job_id = j.job_id
-WHERE j.job_id = '41aa94f2e2d71808'
-ORDER BY a.attempt_number
-LIMIT 10
+WHERE j.status = 'FAILED_FINAL'
+  AND j.created_at >= strftime('%Y-%m-%dT%H:%M:%fZ','now','-1 day')
+ORDER BY j.created_at DESC, j.job_id DESC, a.attempt_number
+LIMIT 11
 `;
 
 function invalid(message) {
@@ -156,14 +151,14 @@ export function formatDeliveryTimingRows(rows, jobRows = []) {
   const known = new Map(jobRows.map(row => [row.job_id, opaqueId(row.job_id)]));
   const seen = new Set();
   const lines = rows.map(row => {
-    if (!row || !known.has(row.job_id) || !PROVIDER_STATUSES.has(row.provider_status) ||
+    if (!row || !known.has(row.job_id) || (typeof row.provider_status !== "string" || !/^[A-Za-z][A-Za-z0-9_-]{0,31}$/.test(row.provider_status)) ||
         ![0,1].includes(Number(row.matched))) invalid("Invalid delivery timing row");
     const timestamp = iso(row.received_at, "delivery_received_at");
     const key = row.job_id + ":" + row.provider_status + ":" + timestamp + ":" + Number(row.matched);
     if (seen.has(key)) invalid("Duplicate delivery timing row");
     seen.add(key);
     return "DELIVERY_EVIDENCE id=" + known.get(row.job_id) +
-      " provider_status=" + row.provider_status +
+      " provider_status=" + (PROVIDER_STATUSES.has(row.provider_status) ? row.provider_status : "other") +
       " received_at=" + timestamp +
       " matched=" + (Number(row.matched) === 1 ? "yes" : "no");
   });
@@ -176,7 +171,8 @@ export function formatDeliveryTimingRows(rows, jobRows = []) {
 
 export function formatWorkplaceFailureAttemptRows(rows) {
   if (!Array.isArray(rows) || rows.length > 10) invalid("Invalid workplace failure attempt cohort");
-  if (!rows.length) invalid("Workplace failure job missing");
+  if (!rows.length) return ["WORKPLACE_FAILURE none"];
+  if (rows.length > 1 && rows.some(row => row.job_id !== rows[0].job_id)) invalid("Multiple workplace failure jobs returned");
   const jobId = rows[0].job_id;
   const jobAttemptCount = Number(rows[0].job_attempt_count);
   if (typeof jobId !== "string" || !jobId ||
