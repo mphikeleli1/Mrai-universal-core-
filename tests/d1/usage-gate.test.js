@@ -911,3 +911,34 @@ for(const loop of ["upper-bound","reconciliation"]) {
     });
   }
 }
+
+
+test("two overlapping expired-job recoveries release one reservation and advance one generation",async()=>{
+  await seedCostConfig();
+  await seedJob("recovery-race-owner","recovery-race-job");
+  const usage=gate(),result=await reserve("recovery-race-owner","recovery-race-job",usage);
+  assert.equal(result.allowed,true);
+  await claim("recovery-race-job",result.reservationId,"2026-12-26T21:02:00.000Z");
+  clockValue="2026-12-26T21:03:00.000Z";
+  const repository=createD1InterpretationJobRepository(db,{clock,idGenerator:ids});
+  const recovered=await Promise.all([
+    repository.recoverExpiredRunning({gate:usage}),
+    repository.recoverExpiredRunning({gate:usage})
+  ]);
+  assert.equal(recovered.reduce((sum,value)=>sum+value,0),1);
+  const job=await db.prepare("SELECT status,generation,current_reservation_id FROM interpretation_jobs WHERE job_id='recovery-race-job'").first();
+  assert.deepEqual(job,{status:"PENDING",generation:1,current_reservation_id:null});
+  const reservation=await db.prepare("SELECT status FROM usage_reservations WHERE reservation_id=?")
+    .bind(result.reservationId).first();
+  assert.equal(reservation.status,"UNCERTAIN");
+  const allocation=await db.prepare("SELECT status FROM usage_reservation_allocations WHERE reservation_id=?")
+    .bind(result.reservationId).first();
+  assert.equal(allocation.status,"RELEASED");
+  assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM usage_reservations WHERE job_id=? AND status='HELD'")
+    .bind("recovery-race-job").first()).n,0);
+  assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM usage_ledger WHERE reservation_id=? AND kind='HOLD_UNCERTAIN'")
+    .bind(result.reservationId).first()).n,1);
+  assert.equal(await repository.recoverExpiredRunning({gate:usage}),0);
+  const finalJob=await db.prepare("SELECT generation,status FROM interpretation_jobs WHERE job_id='recovery-race-job'").first();
+  assert.deepEqual(finalJob,{generation:1,status:"PENDING"});
+});
