@@ -137,7 +137,7 @@ function validateVerificationMethods(value) {
 }
 
 function validateRulebookRefs(value) {
-  if (!Array.isArray(value) || value.length > 20) return false;
+  if (!isDataArray(value) || value.length > 20) return false;
   const refs = new Set();
   for (const ref of value) {
     if (!exactKeys(ref, ["id", "version"]) || !code(ref.id) ||
