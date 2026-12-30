@@ -177,7 +177,7 @@ export function createInterpretationRunner({
     }
   }
   function excludeCandidate(excluded,candidate) {
-    if(Array.isArray(excluded) && excluded.length<5) {
+    if(Array.isArray(excluded) && excluded.length<10) {
       excluded.push({jobId:candidate.job_id,generation:candidate.generation});
     }
   }
