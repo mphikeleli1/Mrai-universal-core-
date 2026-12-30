@@ -96,5 +96,6 @@ test("workplace failure formatter reports every stored attempt and validates cou
   assert.match(lines[4], /attempt=4 attempt_started_at=unknown attempt_recorded_at=2026-12-30T05:16:47\.430Z duration_ms=unknown outcome=local$/);
   assert.equal(lines.join("\n").includes(privateJobId),false);
   assert.throws(() => formatWorkplaceFailureAttemptRows(rows.slice(0,3)), /attempt count mismatch/);
-  assert.throws(() => formatWorkplaceFailureAttemptRows([{...rows[0],outcome:"private"}]), /Invalid workplace failure attempt row/);
+  const invalidOutcomeRows = rows.map((row,index) => index === 0 ? {...row,outcome:"private"} : row);
+  assert.throws(() => formatWorkplaceFailureAttemptRows(invalidOutcomeRows), /Invalid workplace failure attempt row/);
 });
