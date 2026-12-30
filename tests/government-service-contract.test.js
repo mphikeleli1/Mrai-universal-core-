@@ -223,6 +223,46 @@ test("descriptor functions and RegExp values are rejected", () => {
     validField("integer", { pattern: /x/ })
   ] }).valid, false);
 });
+
+test("accessor properties are rejected without executing getters", () => {
+  let executions = 0;
+  const withGetter = (value, key, getter) => {
+    const result = { ...value };
+    Object.defineProperty(result, key, { enumerable: true, configurable: true, get() {
+      executions += 1;
+      return getter();
+    } });
+    return result;
+  };
+
+  const descriptor = withGetter(base, "schema_version", () => "v2");
+  assert.equal(validateGovernmentServiceDescriptor(descriptor).valid, false);
+
+  const field = withGetter(validField("integer", { min: 0 }), "key", () => "safe");
+  assert.equal(validateGovernmentServiceDescriptor({ ...base, required_details: [field] }).valid, false);
+
+  const option = withGetter({ id: "yes", label: "Yes" }, "id", () => "yes");
+  const choice = validField("choice", { options: [option] });
+  assert.equal(validateGovernmentServiceDescriptor({ ...base, required_details: [choice] }).valid, false);
+
+  const rulebook = {
+    schema_version: "v1",
+    rulebook_id: "nsfas_student_support",
+    service_id: "nsfas",
+    authority_id: "nsfas",
+    jurisdiction: "ZA",
+    version: "1.0",
+    source_url: "https://www.nsfas.org.za/",
+    source_authority: "National Student Financial Aid Scheme",
+    effective_from: "2026-01-01",
+    reviewed_at: "2026-02-01",
+    review_expires: "2026-06-01",
+    evaluator_ids: ["nsfas_appeal_window"]
+  };
+  const rulebookWithGetter = withGetter(rulebook, "schema_version", () => "v1");
+  assert.equal(validateGovernmentServiceRulebook(rulebookWithGetter).valid, false);
+  assert.equal(executions, 0);
+});
 test("contract source has no dynamic execution, dynamic RegExp or infrastructure import", () => {
   const source = readFileSync(new URL("../src/core/capabilities/government-service-contract.js", import.meta.url), "utf8");
   assert.equal(source.includes("eval("), false);
