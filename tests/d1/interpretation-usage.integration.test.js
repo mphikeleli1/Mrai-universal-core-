@@ -11,6 +11,8 @@ import { createInterpretationRunner } from "../../src/infrastructure/interpretat
 import { createFakeInterpreter } from "../../src/infrastructure/interpretation/fake-interpreter.js";
 import { createD1IntakeHandler } from "../../src/infrastructure/intake/handler.js";
 import { createD1TaskRepository } from "../../src/infrastructure/d1/task-repository.js";
+import { createD1ChannelOutboxRepository } from "../../src/infrastructure/d1/channel-outbox-repository.js";
+import { createInterpretationFailureReplyService } from "../../src/infrastructure/interpretation/failure-reply-service.js";
 import { createCapabilityRegistry } from "../../src/core/capabilities/registry.js";
 
 function findWrangler() {
@@ -132,7 +134,7 @@ async function makeFixture(responses) {
     db,taskRepository,payloadSealer,activeSealKeyId:"seal-key",clock,idGenerator,
     capabilityRegistry:createCapabilityRegistry([]),enabled:"on"
   });
-  return {jobRepository,usageGate,interpreterPort,runner,intakeHandler};
+  return {jobRepository,usageGate,interpreterPort,runner,intakeHandler,payloadSealer};
 }
 
 async function assertUsageConfigurationLoaded() {
@@ -169,6 +171,40 @@ async function costWindows() {
     month:await db.prepare("SELECT reserved_cost_micro_zar,actual_cost_micro_zar FROM platform_cost_windows WHERE kind='month' AND window_start=?").bind(month).first()
   };
 }
+
+test("allowance denial finalises with a recoverable outbox reply and creates no reservation or ledger entry",async()=>{
+  const fixture=await makeFixture([{outcome:"ok",raw:JSON.stringify(informational)}]);
+  const policy=await db.prepare("SELECT policy_version_id FROM usage_policy_versions WHERE effective_from<=? ORDER BY effective_from DESC LIMIT 1")
+    .bind(now).first();
+  await db.prepare(`INSERT INTO usage_periods
+    (period_id,user_id,period_start,period_end,policy_version_id,included_milli,used_milli,reserved_milli)
+    VALUES(?,?,? ,?, ?,0,0,0)`)
+    .bind(idGenerator.next(),owner,"2026-12-01T00:00:00.000Z","2027-01-01T00:00:00.000Z",
+      policy.policy_version_id).run();
+
+  const result=await fixture.runner.runOne();
+  assert.equal(result.status,"failed");
+  assert.equal(result.reason,"ALLOWANCE_EXHAUSTED");
+  assert.equal(fixture.interpreterPort.calls,0,"denied work never calls the AI");
+  const job=await db.prepare("SELECT job_id,status FROM interpretation_jobs WHERE inbound_event_id=?")
+    .bind(inboundEvent).first();
+  assert.equal(job.status,"FAILED_FINAL");
+  assert.equal(await db.prepare("SELECT COUNT(*) AS count FROM usage_reservations WHERE job_id=?")
+    .bind(job.job_id).then(row=>row.count),0,"denial creates no reservation");
+  assert.equal(await db.prepare("SELECT COUNT(*) AS count FROM usage_ledger WHERE user_id=?")
+    .bind(owner).then(row=>row.count),0,"denial creates no ledger entry");
+
+  const failureReplies=createInterpretationFailureReplyService({
+    jobRepository:fixture.jobRepository,
+    outboxRepository:createD1ChannelOutboxRepository(db),
+    payloadSealer:fixture.payloadSealer,activeSealKeyId:"seal-key",clock,idGenerator
+  });
+  assert.deepEqual(await failureReplies.enqueuePendingFinalFailures(),{examined:1,enqueued:1});
+  assert.deepEqual(await failureReplies.enqueuePendingFinalFailures(),{examined:0,enqueued:0});
+  const reply=await db.prepare("SELECT idempotency_key,status FROM outbound_messages WHERE idempotency_key=?")
+    .bind("jobfail:"+job.job_id).first();
+  assert.equal(reply.status,"PENDING");
+});
 
 test("real UsageGate commits a plain or fenced interpretation from inbound event through Core outbox",async()=>{
   await assertUsageConfigurationLoaded();
