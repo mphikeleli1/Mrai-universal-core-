@@ -54,13 +54,19 @@ LIMIT 101
 `;
 
 export const LIVE_WORKPLACE_FAILURE_ATTEMPTS_QUERY = `
+WITH latest_failure AS (
+  SELECT job_id, attempt_count
+  FROM interpretation_jobs
+  WHERE status = 'FAILED_FINAL'
+    AND created_at >= strftime('%Y-%m-%dT%H:%M:%fZ','now','-1 day')
+  ORDER BY created_at DESC, job_id DESC
+  LIMIT 1
+)
 SELECT j.job_id, j.attempt_count AS job_attempt_count,
   a.attempt_number, a.attempted_at, a.duration_ms, a.outcome
-FROM interpretation_jobs j
+FROM latest_failure j
 LEFT JOIN interpretation_attempts a ON a.job_id = j.job_id
-WHERE j.status = 'FAILED_FINAL'
-  AND j.created_at >= strftime('%Y-%m-%dT%H:%M:%fZ','now','-1 day')
-ORDER BY j.created_at DESC, j.job_id DESC, a.attempt_number
+ORDER BY a.attempt_number
 LIMIT 11
 `;
 
@@ -170,7 +176,8 @@ export function formatDeliveryTimingRows(rows, jobRows = []) {
 }
 
 export function formatWorkplaceFailureAttemptRows(rows) {
-  if (!Array.isArray(rows) || rows.length > 10) invalid("Invalid workplace failure attempt cohort");
+  if (!Array.isArray(rows)) invalid("Invalid workplace failure attempt cohort");
+  if (rows.length > 10) return ["WORKPLACE_FAILURE unavailable reason=row_limit"];
   if (!rows.length) return ["WORKPLACE_FAILURE none"];
   if (rows.length > 1 && rows.some(row => row.job_id !== rows[0].job_id)) invalid("Multiple workplace failure jobs returned");
   const jobId = rows[0].job_id;
@@ -182,7 +189,7 @@ export function formatWorkplaceFailureAttemptRows(rows) {
   }
   const id = opaqueId(jobId);
   const attempts = rows.filter(row => row.attempt_number != null);
-  if (attempts.length !== jobAttemptCount) invalid("Workplace failure attempt count mismatch");
+  if (attempts.length !== jobAttemptCount) return ["WORKPLACE_FAILURE unavailable reason=attempt_count_mismatch"];
   const lines = ["WORKPLACE_FAILURE id=" + id + " job_attempt_count=" + jobAttemptCount];
   const seen = new Set();
   for (const row of attempts) {
