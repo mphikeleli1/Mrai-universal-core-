@@ -48,7 +48,7 @@ test("real report subprocess wires and prints all timing diagnostics using SELEC
     "PRIVATE_MESSAGE_BODY_SENTINEL",
     "PRIVATE_REPLY_BODY_SENTINEL",
     "PRIVATE_RESULT_BODY_SENTINEL",
-    "27730552773"
+    "15551234567"
   ]) {
     assert.equal((stdout + stderr).includes(privateValue), false, "private value leaked: " + privateValue);
   }
