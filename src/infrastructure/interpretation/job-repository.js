@@ -49,18 +49,73 @@ export function createD1InterpretationJobRepository(db, { clock, idGenerator, le
       `).bind(idGenerator.next(), row.event_id, row.owner_user_id, now, now)));
       return items.length;
     },
-    async findNextPending() {
+    async findNextPending({ excluded = [] } = {}) {
+      if (!Array.isArray(excluded) || excluded.length > 5 ||
+          excluded.some(item => !item || typeof item.jobId !== "string" ||
+            !Number.isSafeInteger(item.generation) || item.generation < 0)) {
+        throw new TypeError("Invalid excluded interpretation jobs");
+      }
       const now = nowUtc();
+      const exclusionSql = excluded.map(() => "AND NOT (j.job_id=? AND j.generation=?)").join("\n          ");
+      const bindings = [now, now, ...excluded.flatMap(item => [item.jobId, item.generation])];
       return await db.prepare(`
-        SELECT j.job_id,j.owner_user_id,j.generation,j.inbound_event_id,j.attempt_count
+        SELECT j.job_id,j.owner_user_id,j.generation,j.inbound_event_id,j.attempt_count,
+          i.conversation_id
         FROM interpretation_jobs j
+        JOIN inbound_events i ON i.event_id=j.inbound_event_id
+          AND i.owner_user_id=j.owner_user_id
         WHERE j.status='PENDING' AND j.created_at <= ?
           AND (SELECT COUNT(*) FROM interpretation_attempts a
             JOIN interpretation_jobs owner_job ON owner_job.job_id=a.job_id
             WHERE owner_job.owner_user_id=j.owner_user_id
               AND a.model_role='primary' AND substr(a.attempted_at,1,10)=substr(?,1,10)) < 200
+          ${exclusionSql}
         ORDER BY j.created_at,j.job_id LIMIT 1
-      `).bind(now, now).first();
+      `).bind(...bindings).first();
+    },
+    async failPendingFinal({ candidate, reason }) {
+      if (!candidate || typeof candidate.job_id !== "string" ||
+          !Number.isSafeInteger(candidate.generation) || !Number.isSafeInteger(candidate.attempt_count) ||
+          typeof reason !== "string" || !reason) throw new TypeError("Invalid pending job failure");
+      const now=nowUtc();
+      const attemptNumber=candidate.attempt_count+1;
+      const marker="unclaimed:"+candidate.job_id+":"+candidate.generation;
+      const results=await db.batch([
+        db.prepare(`UPDATE interpretation_jobs SET status='FAILED_FINAL',attempt_count=attempt_count+1,
+          updated_at=?,version=version+1
+          WHERE job_id=? AND status='PENDING' AND generation=? AND attempt_count=?`)
+          .bind(now,candidate.job_id,candidate.generation,candidate.attempt_count),
+        db.prepare(`INSERT INTO interpretation_attempts
+          (attempt_id,job_id,attempt_number,fencing_token,model_role,model_id,prompt_version,prompt_sha256,outcome,reason_code,attempted_at)
+          SELECT ?,job_id,?,?,'none','none',?,?,'local',?,?
+          FROM interpretation_jobs j
+          WHERE j.job_id=? AND j.status='FAILED_FINAL' AND j.attempt_count=?
+            AND NOT EXISTS(SELECT 1 FROM interpretation_attempts a
+              WHERE a.job_id=j.job_id AND a.attempt_number=? )`)
+          .bind(idGenerator.next(),attemptNumber,marker,PROMPT_VERSION,PROMPT_SHA256,reason,now,
+            candidate.job_id,attemptNumber,attemptNumber)
+      ]);
+      const changed=results.map(item=>Number(item?.meta?.changes??item?.changes??0));
+      if(changed.length===2 && changed.every(value=>value===1)) return Object.freeze({status:"failed",reason});
+      if(changed.length===2 && changed.every(value=>value===0)) return Object.freeze({status:"rejected"});
+      const error=new Error("AMBIGUOUS pending interpretation failure batch");
+      error.code="AMBIGUOUS";
+      throw error;
+    },
+    async listPendingFailureNotifications({limit=10}={}) {
+      if(!Number.isSafeInteger(limit) || limit<1 || limit>50) throw new TypeError("Invalid failure notification limit");
+      const rows=await db.prepare(`
+        SELECT j.job_id,j.owner_user_id,i.conversation_id,
+          (SELECT a.reason_code FROM interpretation_attempts a
+            WHERE a.job_id=j.job_id ORDER BY a.attempt_number DESC LIMIT 1) AS reason_code
+        FROM interpretation_jobs j
+        JOIN inbound_events i ON i.event_id=j.inbound_event_id
+          AND i.owner_user_id=j.owner_user_id
+        LEFT JOIN outbound_messages o ON o.idempotency_key='jobfail:'||j.job_id
+        WHERE j.status='FAILED_FINAL' AND o.outbound_message_id IS NULL
+        ORDER BY j.updated_at,j.job_id LIMIT ?
+      `).bind(limit).all();
+      return Object.freeze((rows.results||[]).map(row=>Object.freeze(row)));
     },
     async claim({ jobId, generation, reservationId, fencingToken }) {
       const now = nowUtc();
