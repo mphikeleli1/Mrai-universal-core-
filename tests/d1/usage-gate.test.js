@@ -926,11 +926,32 @@ test("two overlapping expired-job recoveries release one reservation and advance
   assert.equal(result.allowed,true);
   await claim("recovery-race-job",result.reservationId,"2026-12-26T21:02:00.000Z");
   clockValue="2026-12-26T21:03:00.000Z";
-  const repository=createD1InterpretationJobRepository(db,{clock,idGenerator:ids});
+  let expiredSelects=0,releaseExpiredSelects;
+  const bothExpiredSelects=new Promise(resolve=>{releaseExpiredSelects=resolve;});
+  const interleavedDb={
+    prepare(sql){
+      const statement=db.prepare(sql);
+      if(!sql.includes("SELECT job_id,fencing_token,current_reservation_id FROM interpretation_jobs")) return statement;
+      let bound=statement;
+      return {
+        bind(...values){bound=bound.bind(...values);return this;},
+        async all(){
+          const rows=await bound.all();
+          expiredSelects++;
+          if(expiredSelects===2) releaseExpiredSelects();
+          await bothExpiredSelects;
+          return rows;
+        }
+      };
+    },
+    batch(statements){return db.batch(statements);}
+  };
+  const repository=createD1InterpretationJobRepository(interleavedDb,{clock,idGenerator:ids});
   const recovered=await Promise.all([
     repository.recoverExpiredRunning({gate:usage}),
     repository.recoverExpiredRunning({gate:usage})
   ]);
+  assert.equal(expiredSelects,2,"both sweepers must read the expired job before either recovery batch runs");
   assert.equal(recovered.reduce((sum,value)=>sum+value,0),1);
   const job=await db.prepare("SELECT status,generation,current_reservation_id FROM interpretation_jobs WHERE job_id='recovery-race-job'").first();
   assert.deepEqual(job,{status:"PENDING",generation:1,current_reservation_id:null});
