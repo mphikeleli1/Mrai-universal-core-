@@ -29,7 +29,7 @@ test("pipeline timing queries are bounded SELECT-only diagnostics", () => {
   }
   assert.match(LIVE_PIPELINE_TIMING_JOBS_QUERY, /LIMIT 5/);
   assert.match(LIVE_PIPELINE_TIMING_OUTBOUND_ATTEMPTS_QUERY, /LIMIT 51/);
-  assert.match(LIVE_PIPELINE_TIMING_DELIVERY_QUERY, /LIMIT 100/);
+  assert.match(LIVE_PIPELINE_TIMING_DELIVERY_QUERY, /LIMIT 101/);
   assert.match(LIVE_WORKPLACE_FAILURE_ATTEMPTS_QUERY, /LIMIT 11/);
   assert.doesNotMatch(LIVE_WORKPLACE_FAILURE_ATTEMPTS_QUERY, /41aa94f2e2d71808/);
   assert.match(LIVE_WORKPLACE_FAILURE_ATTEMPTS_QUERY, /status = 'FAILED_FINAL'/);
