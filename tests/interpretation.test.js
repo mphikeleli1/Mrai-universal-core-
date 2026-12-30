@@ -104,7 +104,8 @@ test("runner always uses hash-pinned v4 and supplies the approved catalogue, wit
   const catalogueFingerprint=JSON.stringify(CAPABILITY_CATALOGUE.list().map(entry=>({id:entry.id,status:entry.status,hint:entry.hint})));
   assert.equal(createHash("sha256").update(PROMPT_V4+"\n"+catalogueFingerprint).digest("hex"),PROMPT_V4_SHA256);
   assert.match(PROMPT_V4,/The `v` field must be the number 1, not a string\./);
-  assert.match(PROMPT_V4,/Use propose with a listed id only when the user is asking for that work to be done or started and a listed capability clearly matches by meaning, even when its status is coming_soon\./);\n  assert.match(PROMPT_V4,/If the user wants something done and it only loosely or doubtfully matches a listed capability, use clarify with one short question, or unsupported if nothing listed fits\. Never choose the nearest capability just because it is nearest\./);
+  assert.match(PROMPT_V4,/Use propose with a listed id only when the user is asking for that work to be done or started and a listed capability clearly matches by meaning, even when its status is coming_soon\./);
+  assert.match(PROMPT_V4,/If the user wants something done and it only loosely or doubtfully matches a listed capability, use clarify with one short question, or unsupported if nothing listed fits\. Never choose the nearest capability just because it is nearest\./);
   assert.match(PROMPT_V4,/Use informational when the user greets, asks what mrAI can do, or asks how a listed capability works\. Set capability_id to that capability's id when the question is about one listed capability, otherwise null\./);
   for (const contextProvider of [null,{getContext:async()=>({openQuestion:"Which suburb?",originalRequestSummary:"Food delivery request"})}]) {
     let seenPrompt="";
