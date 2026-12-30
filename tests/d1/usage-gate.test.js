@@ -5,7 +5,7 @@ import { createRequire } from "node:module";
 import { existsSync,mkdirSync,mkdtempSync,readFileSync,realpathSync,rmSync } from "node:fs";
 import { delimiter,dirname,join,resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { createD1UsageGate } from "../../src/infrastructure/interpretation/d1-usage-gate.js";
+import { createD1UsageGate,isUsageSettlementSentinelError } from "../../src/infrastructure/interpretation/d1-usage-gate.js";
 import { createD1InterpretationJobRepository } from "../../src/infrastructure/interpretation/job-repository.js";
 import { sha256Hex } from "../../src/core/security/canonical-json.js";
 
@@ -63,6 +63,13 @@ before(async()=>{
 after(async()=>{
   await proxy?.dispose?.();
   rmSync(persistPath,{recursive:true,force:true});
+});
+
+test("UsageGate sentinel detection accepts direct and nested D1 error details only",()=>{
+  assert.equal(isUsageSettlementSentinelError(new Error("CHECK constraint failed: x = 0")),true);
+  assert.equal(isUsageSettlementSentinelError({message:"D1_ERROR",cause:{message:"CHECK constraint failed: x = 0"}}),true);
+  assert.equal(isUsageSettlementSentinelError({message:"D1_ERROR",cause:{message:"network unavailable"}}),false);
+  assert.equal(isUsageSettlementSentinelError(new Error("CHECK constraint failed: y = 0")),false);
 });
 
 async function seedOwner(owner) {
@@ -902,7 +909,10 @@ for(const loop of ["upper-bound","reconciliation"]) {
       await assertSettlementStartingState(reservation.reservationId);
       await breakSettlementWindow(brokenWindow,reservation.reservationId);
       if(loop==="upper-bound") clockValue="2026-12-28T21:04:00.000Z";
-      await assert.doesNotReject(() => gate().sweep(),"settlement sweep must not throw");
+      const sweep=await gate().sweep();
+      assert.equal(sweep.settle_skipped,1,"one broken settlement must be counted as skipped");
+      assert.equal(sweep.settle_blocked,1,"a still-UNCERTAIN reservation is a persistent block");
+      assert.equal(sweep.settle_race_skipped,0,"a broken window is not a harmless race");
       const status=await db.prepare("SELECT status FROM usage_reservations WHERE reservation_id=?").bind(reservation.reservationId).first();
       const ledgerKind=loop==="upper-bound"?"COST_SETTLED_UPPER_BOUND":"COST_RECONCILED";
       const ledgerCount=(await db.prepare("SELECT COUNT(*) AS n FROM usage_ledger WHERE reservation_id=? AND kind=?")
@@ -920,6 +930,74 @@ for(const loop of ["upper-bound","reconciliation"]) {
     }));
   }
 }
+
+
+test("UsageGate reports a missing cost window as a persistent settlement block",async()=>withIsolatedUsageD1(async()=>{
+  const {reservation}=await seedUncertainSettlementFixture({owner:"missing-window-owner",jobId:"missing-window-job"});
+  await assertSettlementStartingState(reservation.reservationId);
+  await db.prepare("DELETE FROM platform_cost_windows WHERE kind='day' AND window_start='2026-12-26T00:00:00.000Z'").run();
+  clockValue="2026-12-28T21:04:00.000Z";
+  const sweep=await gate().sweep();
+  assert.equal(sweep.settle_skipped,1);
+  assert.equal(sweep.settle_blocked,1);
+  assert.equal(sweep.settle_race_skipped,0);
+  assert.equal((await db.prepare("SELECT status FROM usage_reservations WHERE reservation_id=?").bind(reservation.reservationId).first()).status,"UNCERTAIN");
+  assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM usage_ledger WHERE reservation_id=? AND kind='COST_SETTLED_UPPER_BOUND'")
+    .bind(reservation.reservationId).first()).n,0);
+  assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM platform_cost_windows WHERE kind='day' AND window_start='2026-12-26T00:00:00.000Z'").first()).n,0);
+  assert.deepEqual(await db.prepare("SELECT reserved_cost_micro_zar,actual_cost_micro_zar FROM platform_cost_windows WHERE kind='month' AND window_start='2026-12-01T00:00:00.000Z'").first(),
+    {reserved_cost_micro_zar:3,actual_cost_micro_zar:0});
+}));
+
+
+test("a non-sentinel ledger error aborts and rolls back the complete settlement batch",async()=>withIsolatedUsageD1(async()=>{
+  const {reservation}=await seedUncertainSettlementFixture({owner:"ledger-error-owner",jobId:"ledger-error-job"});
+  await assertSettlementStartingState(reservation.reservationId);
+  await db.prepare(`CREATE TRIGGER reject_upper_bound_ledger
+    BEFORE INSERT ON usage_ledger
+    WHEN NEW.kind='COST_SETTLED_UPPER_BOUND'
+    BEGIN SELECT RAISE(ABORT,'intentional non-sentinel ledger failure'); END`).run();
+  clockValue="2026-12-28T21:04:00.000Z";
+  await assert.rejects(()=>gate().sweep(),/intentional non-sentinel ledger failure/);
+  assert.equal((await db.prepare("SELECT status FROM usage_reservations WHERE reservation_id=?").bind(reservation.reservationId).first()).status,"UNCERTAIN");
+  for(const [kind,start] of [["day","2026-12-26T00:00:00.000Z"],["month","2026-12-01T00:00:00.000Z"]]) {
+    assert.deepEqual(await db.prepare("SELECT reserved_cost_micro_zar,actual_cost_micro_zar FROM platform_cost_windows WHERE kind=? AND window_start=?")
+      .bind(kind,start).first(),{reserved_cost_micro_zar:3,actual_cost_micro_zar:0});
+  }
+  assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM usage_ledger WHERE reservation_id=? AND kind='COST_SETTLED_UPPER_BOUND'")
+    .bind(reservation.reservationId).first()).n,0);
+}));
+
+
+test("two overlapping UsageGate sweeps settle once and classify the other as a harmless race",async()=>withIsolatedUsageD1(async()=>{
+  const {reservation}=await seedUncertainSettlementFixture({owner:"settlement-race-owner",jobId:"settlement-race-job"});
+  await assertSettlementStartingState(reservation.reservationId);
+  clockValue="2026-12-28T21:04:00.000Z";
+  let batches=0,releaseBatches;
+  const bothBatches=new Promise(resolve=>{releaseBatches=resolve;});
+  const baseDb=db;
+  const interleavedDb={
+    prepare(...args){return baseDb.prepare(...args);},
+    async batch(statements){
+      if(statements.length===5) {
+        batches++;
+        if(batches===2) releaseBatches();
+        await bothBatches;
+      }
+      return baseDb.batch(statements);
+    }
+  };
+  const usage=createD1UsageGate({db:interleavedDb,clock,idGenerator:ids});
+  const results=await Promise.all([usage.sweep(),usage.sweep()]);
+  assert.equal(batches,2,"both sweepers must reach the atomic settlement batch");
+  assert.equal(results.reduce((sum,item)=>sum+item.settled,0),1);
+  assert.equal(results.reduce((sum,item)=>sum+item.settle_skipped,0),1);
+  assert.equal(results.reduce((sum,item)=>sum+item.settle_race_skipped,0),1);
+  assert.equal(results.reduce((sum,item)=>sum+item.settle_blocked,0),0);
+  assert.equal((await db.prepare("SELECT status FROM usage_reservations WHERE reservation_id=?").bind(reservation.reservationId).first()).status,"UNCERTAIN_SETTLED");
+  assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM usage_ledger WHERE reservation_id=? AND kind='COST_SETTLED_UPPER_BOUND'")
+    .bind(reservation.reservationId).first()).n,1);
+}));
 
 
 test("two overlapping expired-job recoveries release one reservation and advance one generation",async()=>{
