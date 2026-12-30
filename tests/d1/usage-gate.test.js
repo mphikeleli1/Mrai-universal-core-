@@ -948,3 +948,51 @@ test("two overlapping expired-job recoveries release one reservation and advance
   const finalJob=await db.prepare("SELECT generation,status FROM interpretation_jobs WHERE job_id='recovery-race-job'").first();
   assert.deepEqual(finalJob,{generation:1,status:"PENDING"});
 });
+
+
+test("stale recovery cannot reset a job after another worker reclaims it with a new reservation",async()=>{
+  await seedCostConfig();
+  await seedJob("reclaim-owner","reclaim-job");
+  const usage=gate(),oldReservation=await reserve("reclaim-owner","reclaim-job",usage);
+  assert.equal(oldReservation.allowed,true);
+  await claim("reclaim-job",oldReservation.reservationId,"2026-12-26T21:02:00.000Z");
+  clockValue="2026-12-26T21:03:00.000Z";
+  let replacementReservation=null;
+  let interleaved=false;
+  const interleavingDb={
+    prepare(...args){return db.prepare(...args);},
+    async batch(statements){
+      if(!interleaved){
+        interleaved=true;
+        // Model another recovery/runner winning after the stale SELECT but before its batch.
+        await db.prepare(`UPDATE interpretation_jobs SET status='PENDING',lease_expires_at=NULL,
+          fencing_token=NULL,current_reservation_id=NULL,generation=1,updated_at=?
+          WHERE job_id='reclaim-job' AND status='RUNNING'`).bind(clockValue).run();
+        replacementReservation=await usage.reserve({
+          jobId:"reclaim-job",generation:1,ownerUserId:"reclaim-owner",
+          idempotencyKey:"interp:reclaim-job:1"
+        });
+        assert.equal(replacementReservation.allowed,true);
+        await db.prepare(`UPDATE interpretation_jobs SET status='RUNNING',lease_expires_at=?,
+          fencing_token='new-worker-fence',current_reservation_id=?,updated_at=?
+          WHERE job_id='reclaim-job' AND status='PENDING' AND generation=1`)
+          .bind("2026-12-26T21:05:00.000Z",replacementReservation.reservationId,clockValue).run();
+      }
+      return db.batch(statements);
+    }
+  };
+  const repository=createD1InterpretationJobRepository(interleavingDb,{clock,idGenerator:ids});
+  assert.equal(await repository.recoverExpiredRunning({gate:usage}),0);
+  const job=await db.prepare("SELECT status,generation,current_reservation_id,fencing_token FROM interpretation_jobs WHERE job_id='reclaim-job'").first();
+  assert.deepEqual(job,{status:"RUNNING",generation:1,current_reservation_id:replacementReservation.reservationId,fencing_token:"new-worker-fence"});
+  const oldRow=await db.prepare("SELECT status FROM usage_reservations WHERE reservation_id=?").bind(oldReservation.reservationId).first();
+  const oldAllocation=await db.prepare("SELECT status FROM usage_reservation_allocations WHERE reservation_id=?").bind(oldReservation.reservationId).first();
+  assert.equal(oldRow.status,"UNCERTAIN");
+  assert.equal(oldAllocation.status,"RELEASED");
+  const newRow=await db.prepare("SELECT status FROM usage_reservations WHERE reservation_id=?").bind(replacementReservation.reservationId).first();
+  const newAllocation=await db.prepare("SELECT status FROM usage_reservation_allocations WHERE reservation_id=?").bind(replacementReservation.reservationId).first();
+  assert.equal(newRow.status,"HELD");
+  assert.equal(newAllocation.status,"HELD");
+  assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM usage_ledger WHERE reservation_id=? AND kind='HOLD_UNCERTAIN'")
+    .bind(oldReservation.reservationId).first()).n,1);
+});
