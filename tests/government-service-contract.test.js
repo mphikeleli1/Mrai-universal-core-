@@ -225,8 +225,8 @@ test("descriptor functions and RegExp values are rejected", () => {
 });
 test("contract source has no dynamic execution, dynamic RegExp or infrastructure import", () => {
   const source = readFileSync(new URL("../src/core/capabilities/government-service-contract.js", import.meta.url), "utf8");
-  assert.doesNotMatch(source, /\\beval\\s*\\(/u);
-  assert.doesNotMatch(source, /new\\s+Function/u);
-  assert.doesNotMatch(source, /new\\s+RegExp/u);
-  assert.doesNotMatch(source, /from\\s+["'][^"']*infrastructure/u);
+  assert.equal(source.includes("eval("), false);
+  assert.equal(source.includes("new Function"), false);
+  assert.equal(source.includes("new RegExp"), false);
+  assert.equal(source.includes('from "../infrastructure'), false);
 });
