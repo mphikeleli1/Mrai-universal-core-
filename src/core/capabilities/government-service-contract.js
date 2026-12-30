@@ -4,7 +4,7 @@
  * Pure validation only: this module performs no I/O, routing, interpretation,
  * persistence, consent, approval, task transition, or execution.
  */
-export const GOVERNMENT_SERVICE_CONTRACT_VERSION = "2.1";
+export const GOVERNMENT_SERVICE_CONTRACT_VERSION = "2.2";
 
 export const GOVERNMENT_SERVICE_WORKFLOW_KINDS = Object.freeze([
   "guidance_only",
@@ -79,6 +79,35 @@ const exactKeys = (value, keys) => isRecord(value) &&
   keys.every(key => hasOwn(value, key));
 const uniqueList = (value, predicate, max = 40) => isDataArray(value) &&
   value.length <= max && value.every(predicate) && new Set(value).size === value.length;
+const MAX_RULEBOOK_PARAMETERS_BYTES = 16 * 1024;
+const MAX_RULEBOOK_PARAMETERS_DEPTH = 5;
+function isBoundedJsonData(value, depth = 0, ancestors = new Set()) {
+  if (value === null || typeof value === "string" || typeof value === "boolean") return true;
+  if (typeof value === "number") return Number.isFinite(value);
+  if (typeof value !== "object" || depth > MAX_RULEBOOK_PARAMETERS_DEPTH || ancestors.has(value)) return false;
+  if (!Array.isArray(value) && !isRecord(value)) return false;
+  if (Array.isArray(value) && !isDataArray(value)) return false;
+  ancestors.add(value);
+  const values = Array.isArray(value) ? value : Reflect.ownKeys(value).map(key => value[key]);
+  const valid = values.every(item => isBoundedJsonData(item, depth + 1, ancestors));
+  ancestors.delete(value);
+  return valid;
+}
+function cloneFrozenJsonData(value) {
+  if (Array.isArray(value)) return Object.freeze(value.map(cloneFrozenJsonData));
+  if (value !== null && typeof value === "object") {
+    const copy = {};
+    for (const key of Reflect.ownKeys(value)) copy[key] = cloneFrozenJsonData(value[key]);
+    return Object.freeze(copy);
+  }
+  return value;
+}
+function validateRulebookParameters(value) {
+  if (!isRecord(value) || !isBoundedJsonData(value)) return false;
+  let encoded;
+  try { encoded = JSON.stringify(value); } catch { return false; }
+  return typeof encoded === "string" && new TextEncoder().encode(encoded).byteLength <= MAX_RULEBOOK_PARAMETERS_BYTES;
+}
 const code = value => typeof value === "string" && ID.test(value);
 const validDate = value => {
   if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/u.test(value)) return false;
@@ -240,13 +269,19 @@ export function validateGovernmentServiceDescriptor(descriptor) {
  * not executable code, and are not resolved or invoked here.
  */
 export function validateGovernmentServiceRulebook(rulebook) {
+  if (!isRecord(rulebook) || !["v1", "v2"].includes(rulebook.schema_version)) {
+    return fail("GOV_SERVICE_RULEBOOK_SHAPE_INVALID");
+  }
+  const isV1 = rulebook.schema_version === "v1";
   const keys = [
     "schema_version", "rulebook_id", "service_id", "authority_id",
     "jurisdiction", "version", "source_url", "source_authority",
-    "effective_from", "reviewed_at", "review_expires", "evaluator_ids"
+    "effective_from", "reviewed_at", "review_expires", "evaluator_ids",
+    ...(isV1 ? [] : ["parameters"])
   ];
-  if (!exactKeys(rulebook, keys) || rulebook.schema_version !== "v1") {
-    return fail("GOV_SERVICE_RULEBOOK_SHAPE_INVALID");
+  if (!exactKeys(rulebook, keys)) return fail("GOV_SERVICE_RULEBOOK_SHAPE_INVALID");
+  if (!isV1 && !validateRulebookParameters(rulebook.parameters)) {
+    return fail("GOV_SERVICE_RULEBOOK_PARAMETERS_INVALID");
   }
   if (!code(rulebook.rulebook_id) || !code(rulebook.service_id) ||
       !code(rulebook.authority_id) ||
@@ -276,6 +311,7 @@ export function validateGovernmentServiceRulebook(rulebook) {
   }
   return pass({
     schema_version: rulebook.schema_version,
+    parameters: cloneFrozenJsonData(isV1 ? {} : rulebook.parameters),
     rulebook_id: rulebook.rulebook_id,
     service_id: rulebook.service_id,
     authority_id: rulebook.authority_id,
