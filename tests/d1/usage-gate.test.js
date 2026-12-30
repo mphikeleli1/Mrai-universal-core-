@@ -896,36 +896,7 @@ async function breakSettlementWindow(kind,reservationId) {
 
 for(const loop of ["upper-bound","reconciliation"]) {
   for(const brokenWindow of ["day","month"]) {
-    test(`D1 characterisation: ${loop} settlement commits status and ledger when ${brokenWindow} window changes zero rows`,async()=>withIsolatedUsageD1(async()=>{
-      const owner=`char-${loop}-${brokenWindow}`,jobId=`char-job-${loop}-${brokenWindow}`;
-      const {reservation}=await seedUncertainSettlementFixture({owner,jobId,reconciliation:loop==="reconciliation"});
-      await assertSettlementStartingState(reservation.reservationId);
-      const brokenStart=await breakSettlementWindow(brokenWindow,reservation.reservationId);
-      if(loop==="upper-bound") clockValue="2026-12-28T21:04:00.000Z";
-      const beforeOther=await db.prepare("SELECT reserved_cost_micro_zar,actual_cost_micro_zar FROM platform_cost_windows WHERE kind=? AND window_start=?")
-        .bind(brokenWindow==="day"?"month":"day",brokenWindow==="day"?"2026-12-01T00:00:00.000Z":"2026-12-26T00:00:00.000Z").first();
-      const result=await gate().sweep();
-      const status=await db.prepare("SELECT status FROM usage_reservations WHERE reservation_id=?").bind(reservation.reservationId).first();
-      assert.equal(status.status,"UNCERTAIN_SETTLED");
-      const ledgerKind=loop==="upper-bound"?"COST_SETTLED_UPPER_BOUND":"COST_RECONCILED";
-      assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM usage_ledger WHERE reservation_id=? AND kind=?")
-        .bind(reservation.reservationId,ledgerKind).first()).n,1);
-      assert.equal(result[loop==="upper-bound"?"settled":"reconciled"],0);
-      if(loop==="upper-bound") assert.equal(result.reconciled,0,"upper-bound fixture must not trigger reconciliation");
-      const broken=await db.prepare("SELECT reserved_cost_micro_zar,actual_cost_micro_zar FROM platform_cost_windows WHERE kind=? AND window_start=?")
-        .bind(brokenWindow,brokenStart).first();
-      assert.deepEqual(broken,{reserved_cost_micro_zar:0,actual_cost_micro_zar:0});
-      const other=await db.prepare("SELECT reserved_cost_micro_zar,actual_cost_micro_zar FROM platform_cost_windows WHERE kind=? AND window_start=?")
-        .bind(brokenWindow==="day"?"month":"day",brokenWindow==="day"?"2026-12-01T00:00:00.000Z":"2026-12-26T00:00:00.000Z").first();
-      assert.equal(other.reserved_cost_micro_zar,beforeOther.reserved_cost_micro_zar-3);
-      assert.equal(other.actual_cost_micro_zar,beforeOther.actual_cost_micro_zar+(loop==="upper-bound"?3:1));
-    }));
-  }
-}
-
-for(const loop of ["upper-bound","reconciliation"]) {
-  for(const brokenWindow of ["day","month"]) {
-    test(`D1 desired behaviour (expected red before fix): ${loop} settlement rolls back when ${brokenWindow} window changes zero rows`,async()=>withIsolatedUsageD1(async()=>{
+    test(`D1 atomic settlement ${loop} settlement rolls back when ${brokenWindow} window changes zero rows`,async()=>withIsolatedUsageD1(async()=>{
       const owner=`desired-${loop}-${brokenWindow}`,jobId=`desired-job-${loop}-${brokenWindow}`;
       const {reservation}=await seedUncertainSettlementFixture({owner,jobId,reconciliation:loop==="reconciliation"});
       await assertSettlementStartingState(reservation.reservationId);
