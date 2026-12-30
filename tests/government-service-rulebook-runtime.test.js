@@ -115,6 +115,8 @@ test("undeclared and unregistered evaluator ids are refused", () => {
   assert.equal(evaluate({ evaluatorId: "g2_test_fixture_throws" }).reason, "EVALUATOR_NOT_DECLARED");
   const unregistered = rulebook({ evaluator_ids: ["not_registered"] });
   assert.equal(evaluate({ rulebooks: [unregistered], evaluatorId: "not_registered" }).reason, "EVALUATOR_NOT_REGISTERED");
+  const inheritedName = rulebook({ evaluator_ids: ["toString"] });
+  assert.equal(evaluate({ rulebooks: [inheritedName], evaluatorId: "toString" }).reason, "EVALUATOR_NOT_REGISTERED");
 });
 
 test("unknown, free-text, invalid choice, invalid date and out-of-range integer inputs are refused", () => {
@@ -201,6 +203,7 @@ test("verifyGovernmentServiceSet validates references, service, authority, juris
   assert.equal(verifyGovernmentServiceSet([d], [rulebook({ authority_id: "other_authority" })]).reason, "RULEBOOK_AUTHORITY_MISMATCH");
   assert.equal(verifyGovernmentServiceSet([d], [rulebook({ jurisdiction: "US" })]).reason, "RULEBOOK_JURISDICTION_MISMATCH");
   assert.equal(verifyGovernmentServiceSet([], [rulebook({ evaluator_ids: ["not_registered"] })]).reason, "RULEBOOK_EVALUATOR_UNREGISTERED");
+  assert.equal(verifyGovernmentServiceSet([], [rulebook({ evaluator_ids: ["toString"] })]).reason, "RULEBOOK_EVALUATOR_UNREGISTERED");
 });
 
 test("runtime source contains no ambient side effects, dynamic execution or infrastructure imports", () => {
