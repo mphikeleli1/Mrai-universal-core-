@@ -705,7 +705,7 @@ async function main() {
       for (const line of formatPipelineTimingJobRows(timingJobs)) process.stdout.write(line + "\n");
       for (const line of formatOutboundTimingAttemptRows(outboundAttempts, timingJobs)) process.stdout.write(line + "\n");
       for (const line of formatDeliveryTimingRows(deliveryRows, timingJobs)) process.stdout.write(line + "\n");
-      for (const line of formatWorkplaceFailureAttemptRows(workplaceAttempts)) process.stdout.write(line + "\n");
+      for (const line of formatLatestFailedJobAttemptRows(latestFailedJobAttempts)) process.stdout.write(line + "\n");
       process.stdout.write("TIMING_NOTE unmatched can be historical until reconciliation runs\n");
     }, { write: value => process.stdout.write(value + "\n"), pass }); 
     pass("d1_read=complete");
