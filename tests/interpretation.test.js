@@ -278,6 +278,20 @@ test("temporary cost ceiling defers with one safe reply and does not claim or ca
   assert.equal(deferred[0].candidate.job_id,"job-1");
 });
 
+test("uncertain allowance finalisation does not send a misleading deferred reply",async()=>{
+  const gate={
+    async reserve(){return {allowed:false,reason:"ALLOWANCE_EXHAUSTED"};},
+    prepareCommit(){return [];},prepareRelease(){return [];},reservationGuard(){return {sql:"1=1",params:[]};}
+  };
+  const deferred=[];
+  const h=harness({gate,failureReplyService:{async enqueueDeferred(value){deferred.push(value);}}});
+  h.jobRepository.failPendingFinal=async()=>{throw new Error("ambiguous D1 outcome");};
+  const result=await h.runner.runOne();
+  assert.equal(result.status,"deferred");
+  assert.equal(result.reason,"USAGE_GATE_UNAVAILABLE");
+  assert.equal(deferred.length,0,"a possibly-final job must not receive a message saying it remains queued");
+});
+
 test("usage-gate database exceptions remain distinct and defer safely",async()=>{
   const gate={
     async reserve(){throw new Error("database unavailable");},
