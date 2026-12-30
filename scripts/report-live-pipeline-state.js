@@ -7,7 +7,7 @@ import {
   formatPipelineTimingJobRows,
   formatOutboundTimingAttemptRows,
   formatDeliveryTimingRows,
-  formatWorkplaceFailureAttemptRows
+  formatLatestFailedJobAttemptRows
 } from "./live-pipeline-timing-report.js";
 import { createHash } from "node:crypto";
 const ACCOUNT_API = "https://api.cloudflare.com/client/v4";
@@ -399,6 +399,20 @@ export function inspectAiConfiguration(bindings) {
   });
 }
 
+export function buildTimingCohortParams(timingJobs) {
+  if (!Array.isArray(timingJobs) || timingJobs.length > 5) {
+    const error = new Error("Invalid pipeline timing cohort"); error.code = "D1_ROW_INVALID"; throw error;
+  }
+  const cohort = timingJobs.map(row => row?.job_id);
+  if (cohort.some(id => typeof id !== "string" || !id || id === "__no_matching_job__") ||
+      new Set(cohort).size !== cohort.length) {
+    const error = new Error("Invalid pipeline timing cohort IDs"); error.code = "D1_ROW_INVALID"; throw error;
+  }
+  return cohort.length
+    ? [...cohort, ...Array(5 - cohort.length).fill("__no_matching_job__")]
+    : [];
+}
+
 export async function runIsolatedTimingDiagnostic(run, { write, pass: markPass }) {
   try {
     await run();
@@ -679,19 +693,12 @@ async function main() {
     }
     await runIsolatedTimingDiagnostic(async () => {
       const timingJobs = await runD1Query(LIVE_PIPELINE_TIMING_JOBS_QUERY);
-      if (!Array.isArray(timingJobs) || timingJobs.length > 5) {
-        const error = new Error("Invalid pipeline timing cohort"); error.code = "D1_ROW_INVALID"; throw error;
-      }
-      const cohort = timingJobs.map(row => row?.job_id);
-      if (cohort.some(id => typeof id !== "string" || !id) || new Set(cohort).size !== cohort.length) {
-        const error = new Error("Invalid pipeline timing cohort IDs"); error.code = "D1_ROW_INVALID"; throw error;
-      }
-      const cohortParams = [...cohort, ...Array(5 - cohort.length).fill("__no_matching_job__")];
-      const outboundAttempts = cohort.length
+      const cohortParams = buildTimingCohortParams(timingJobs);
+      const outboundAttempts = cohortParams.length
         ? await runD1Query(LIVE_PIPELINE_TIMING_OUTBOUND_ATTEMPTS_QUERY, cohortParams) : [];
-      const deliveryRows = cohort.length
+      const deliveryRows = cohortParams.length
         ? await runD1Query(LIVE_PIPELINE_TIMING_DELIVERY_QUERY, cohortParams) : [];
-      const workplaceAttempts = await runD1Query(LIVE_WORKPLACE_FAILURE_ATTEMPTS_QUERY);
+      const latestFailedJobAttempts = await runD1Query(LIVE_WORKPLACE_FAILURE_ATTEMPTS_QUERY);
       if (outboundAttempts.length > 50 || deliveryRows.length > 100) {
         const error = new Error("Pipeline timing row cap exceeded"); error.code = "D1_ROW_INVALID"; throw error;
       }
