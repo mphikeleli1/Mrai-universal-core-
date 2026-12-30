@@ -25,7 +25,7 @@ db.exec(`
   VALUES
     ('private-address-payload','private-seed-user','channel_address','test-key','AES-256-GCM','bm9uY2U=','PRIVATE_MESSAGE_BODY_SENTINEL','dGFn','2026-01-01T00:00:00.000Z'),
     ('private-reply-payload','private-seed-user','outbound_reply','test-key','AES-256-GCM','bm9uY2Uy','PRIVATE_REPLY_BODY_SENTINEL','dGFnMg==','2026-01-01T00:00:00.000Z'),
-    ('private-result-payload','private-seed-user','interpretation_result','test-key','AES-256-GCM','bm9uY2Uz','PRIVATE_RESULT_BODY_SENTINEL','dGFnMw==','2026-01-01T00:00:00.000Z');
+    ('private-result-payload','private-seed-user','interpretation_result','test-key','AES-256-GCM','bm9uY2Uz','PRIVATE_RESULT_BODY_SENTINEL','dGFnMw==','2026-01-01T00:00:00.000Z'),\n    ('private-phone-payload','private-seed-user','channel_address','test-key','AES-256-GCM','bm9uY2U0','MTU1NTEyMzQ1Njc=','dGFnNA==','2026-01-01T00:00:00.000Z');
   INSERT INTO conversations
     (conversation_id,owner_user_id,channel,status,created_at,updated_at)
   VALUES ('private-seed-conversation','private-seed-user','whatsapp','active','2026-01-01T00:00:00.000Z','2026-01-01T00:00:00.000Z');
