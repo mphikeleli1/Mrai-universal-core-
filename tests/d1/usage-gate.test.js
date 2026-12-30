@@ -1032,6 +1032,7 @@ test("stale recovery cannot reset a job after another worker reclaims it with a 
   clockValue="2026-12-26T21:03:00.000Z";
 
   let replacementReservation=null,interleaved=false;
+  let beforeStale=null,ledgerBeforeStale=null;
   const interleavingDb={
     prepare(...args){return db.prepare(...args);},
     async batch(statements){
@@ -1069,22 +1070,22 @@ test("stale recovery cannot reset a job after another worker reclaims it with a 
         assert.equal(oldAllocationNow.status,"RELEASED");
         assert.equal(newNow.status,"HELD");
         assert.equal(newAllocationNow.status,"HELD");
+        beforeStale=await db.prepare("SELECT kind,reserved_cost_micro_zar,actual_cost_micro_zar FROM platform_cost_windows ORDER BY kind").all();
+        assert.deepEqual(beforeStale.results,[
+          {kind:"day",reserved_cost_micro_zar:6,actual_cost_micro_zar:0},
+          {kind:"month",reserved_cost_micro_zar:6,actual_cost_micro_zar:0}
+        ],"both windows must retain the old UNCERTAIN hold plus the new HELD reservation");
+        ledgerBeforeStale=await db.prepare(`SELECT reservation_id,kind,COUNT(*) AS n FROM usage_ledger
+          WHERE reservation_id IN (?,?) GROUP BY reservation_id,kind ORDER BY reservation_id,kind`)
+          .bind(oldReservation.reservationId,replacementReservation.reservationId).all();
       }
       return db.batch(statements);
     }
   };
 
   const repository=createD1InterpretationJobRepository(interleavingDb,{clock,idGenerator:ids});
-  const beforeStale=await db.prepare("SELECT kind,reserved_cost_micro_zar,actual_cost_micro_zar FROM platform_cost_windows ORDER BY kind").all();
-  assert.deepEqual(beforeStale.results,[
-    {kind:"day",reserved_cost_micro_zar:6,actual_cost_micro_zar:0},
-    {kind:"month",reserved_cost_micro_zar:6,actual_cost_micro_zar:0}
-  ],"both windows must retain the old UNCERTAIN hold plus the new HELD reservation");
-  const ledgerBeforeStale=await db.prepare(`SELECT reservation_id,kind,COUNT(*) AS n FROM usage_ledger
-    WHERE reservation_id IN (?,?) GROUP BY reservation_id,kind ORDER BY reservation_id,kind`)
-    .bind(oldReservation.reservationId,replacementReservation.reservationId).all();
-
   assert.equal(await repository.recoverExpiredRunning({gate:usage}),0,"stale recovery must not alter the replacement worker's claim");
+  assert.ok(beforeStale && ledgerBeforeStale,"interleaving must capture state immediately before the stale batch");
   assert.deepEqual(await db.prepare("SELECT status,generation,current_reservation_id,fencing_token FROM interpretation_jobs WHERE job_id='reclaim-job'").first(),
     {status:"RUNNING",generation:1,current_reservation_id:replacementReservation.reservationId,fencing_token:"new-worker-fence"});
 
