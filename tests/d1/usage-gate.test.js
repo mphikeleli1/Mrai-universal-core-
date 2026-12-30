@@ -832,3 +832,82 @@ test("20261228 testing limits keep platform ceilings out of the way of Cloudflar
     rmSync(isolatedPersistPath,{recursive:true,force:true});
   }
 });
+
+
+// Settlement atomicity regression coverage. These fixtures use the local D1
+// database created by this file's before() hook; they never use remote bindings.
+async function seedUncertainSettlementFixture({owner,jobId,reconciliation=false}={}) {
+  await seedCostConfig();
+  await seedJob(owner,jobId);
+  const usage=gate();
+  const reservation=await reserve(owner,jobId,usage);
+  assert.equal(reservation.allowed,true);
+  await claim(jobId,reservation.reservationId);
+  clockValue="2026-12-26T21:03:00.000Z";
+  const release=await db.batch(usage.prepareRelease(reservation));
+  assert.equal((await db.prepare("SELECT status FROM usage_reservations WHERE reservation_id=?")
+    .bind(reservation.reservationId).first()).status,"UNCERTAIN");
+  if(reconciliation) {
+    await db.prepare(`INSERT INTO usage_cost_reconciliations
+      (reservation_id,reconciled_actual_micro_zar,evidence_note,actor,created_at)
+      VALUES(?,1,'D1 regression fixture','test',?)`).bind(reservation.reservationId,now()).run();
+  }
+  return {reservation,usage};
+}
+
+async function breakSettlementWindow(kind,reservationId) {
+  const windowStart=kind==="day"?"2026-12-26T00:00:00.000Z":"2026-12-01T00:00:00.000Z";
+  await db.prepare(`UPDATE platform_cost_windows SET reserved_cost_micro_zar=0
+    WHERE kind=? AND window_start=?`).bind(kind,windowStart).run();
+  return windowStart;
+}
+
+for(const loop of ["upper-bound","reconciliation"]) {
+  for(const brokenWindow of ["day","month"]) {
+    test(`D1 characterisation: ${loop} settlement commits status and ledger when ${brokenWindow} window changes zero rows`,async()=>{
+      const owner=`char-${loop}-${brokenWindow}`,jobId=`char-job-${loop}-${brokenWindow}`;
+      const {reservation}=await seedUncertainSettlementFixture({owner,jobId,reconciliation:loop==="reconciliation"});
+      const brokenStart=await breakSettlementWindow(brokenWindow,reservation.reservationId);
+      if(loop==="upper-bound") clockValue="2026-12-28T21:04:00.000Z";
+      const beforeOther=await db.prepare("SELECT reserved_cost_micro_zar,actual_cost_micro_zar FROM platform_cost_windows WHERE kind=? AND window_start=?")
+        .bind(brokenWindow==="day"?"month":"day",brokenWindow==="day"?"2026-12-01T00:00:00.000Z":"2026-12-26T00:00:00.000Z").first();
+      const result=await gate().sweep();
+      const status=await db.prepare("SELECT status FROM usage_reservations WHERE reservation_id=?").bind(reservation.reservationId).first();
+      assert.equal(status.status,"UNCERTAIN_SETTLED");
+      const ledgerKind=loop==="upper-bound"?"COST_SETTLED_UPPER_BOUND":"COST_RECONCILED";
+      assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM usage_ledger WHERE reservation_id=? AND kind=?")
+        .bind(reservation.reservationId,ledgerKind).first()).n,1);
+      assert.equal(result[loop==="upper-bound"?"settled":"reconciled"],0);
+      const broken=await db.prepare("SELECT reserved_cost_micro_zar,actual_cost_micro_zar FROM platform_cost_windows WHERE kind=? AND window_start=?")
+        .bind(brokenWindow,brokenStart).first();
+      assert.deepEqual(broken,{reserved_cost_micro_zar:0,actual_cost_micro_zar:0});
+      const other=await db.prepare("SELECT reserved_cost_micro_zar,actual_cost_micro_zar FROM platform_cost_windows WHERE kind=? AND window_start=?")
+        .bind(brokenWindow==="day"?"month":"day",brokenWindow==="day"?"2026-12-01T00:00:00.000Z":"2026-12-26T00:00:00.000Z").first();
+      assert.equal(other.reserved_cost_micro_zar,beforeOther.reserved_cost_micro_zar-3);
+      assert.equal(other.actual_cost_micro_zar,beforeOther.actual_cost_micro_zar+3);
+    });
+  }
+}
+
+for(const loop of ["upper-bound","reconciliation"]) {
+  for(const brokenWindow of ["day","month"]) {
+    test(`D1 desired behaviour (expected red before fix): ${loop} settlement rolls back when ${brokenWindow} window changes zero rows`,async()=>{
+      const owner=`desired-${loop}-${brokenWindow}`,jobId=`desired-job-${loop}-${brokenWindow}`;
+      const {reservation}=await seedUncertainSettlementFixture({owner,jobId,reconciliation:loop==="reconciliation"});
+      await breakSettlementWindow(brokenWindow,reservation.reservationId);
+      if(loop==="upper-bound") clockValue="2026-12-28T21:04:00.000Z";
+      await gate().sweep();
+      const status=await db.prepare("SELECT status FROM usage_reservations WHERE reservation_id=?").bind(reservation.reservationId).first();
+      assert.equal(status.status,"UNCERTAIN","failed window update must roll back reservation status");
+      const ledgerKind=loop==="upper-bound"?"COST_SETTLED_UPPER_BOUND":"COST_RECONCILED";
+      assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM usage_ledger WHERE reservation_id=? AND kind=?")
+        .bind(reservation.reservationId,ledgerKind).first()).n,0,"failed window update must not write a settlement ledger entry");
+      for(const kind of ["day","month"]) {
+        const start=kind==="day"?"2026-12-26T00:00:00.000Z":"2026-12-01T00:00:00.000Z";
+        const window=await db.prepare("SELECT reserved_cost_micro_zar,actual_cost_micro_zar FROM platform_cost_windows WHERE kind=? AND window_start=?")
+          .bind(kind,start).first();
+        assert.deepEqual(window,{reserved_cost_micro_zar:kind===brokenWindow?0:3,actual_cost_micro_zar:0});
+      }
+    });
+  }
+}
