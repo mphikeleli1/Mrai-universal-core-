@@ -4,7 +4,7 @@ const JOB_STATUSES = new Set(["PENDING","RUNNING","DONE","FAILED_FINAL"]);
 const ATTEMPT_OUTCOMES = new Set(["valid","invalid","timeout","transport","provider_5xx","provider_4xx","empty","local"]);
 const OUTBOUND_STATUSES = new Set(["PENDING","SENDING","SENT_ACCEPTED","FAILED_FINAL","UNKNOWN"]);
 const OUTBOUND_OUTCOMES = new Set(["accepted","rejected","unknown"]);
-const PROVIDER_STATUSES = new Set(["sent","delivered","read","failed","noAccount","notSent"]);
+const PROVIDER_STATUSES = new Set(["sent","delivered","read","failed","noAccount","notSent","suspended","notInGroup"]);
 
 export const LIVE_PIPELINE_TIMING_JOBS_QUERY = `
 WITH recent_jobs AS (
@@ -105,6 +105,7 @@ function derivedStart(value, duration, field) {
 
 export function formatPipelineTimingJobRows(rows) {
   if (!Array.isArray(rows) || rows.length > 5) invalid("Invalid pipeline timing job cohort");
+  if (rows.length === 0) return ["PIPELINE_TIMING none"];
   const seen = new Set();
   return rows.map(row => {
     if (!row || typeof row.job_id !== "string" || !row.job_id || seen.has(row.job_id) ||
@@ -176,32 +177,32 @@ export function formatDeliveryTimingRows(rows, jobRows = []) {
   return lines;
 }
 
-export function formatWorkplaceFailureAttemptRows(rows) {
-  if (!Array.isArray(rows)) invalid("Invalid workplace failure attempt cohort");
-  if (rows.length > 10) return ["WORKPLACE_FAILURE unavailable reason=row_limit"];
-  if (!rows.length) return ["WORKPLACE_FAILURE none"];
-  if (rows.length > 1 && rows.some(row => row.job_id !== rows[0].job_id)) invalid("Multiple workplace failure jobs returned");
+export function formatLatestFailedJobAttemptRows(rows) {
+  if (!Array.isArray(rows)) invalid("Invalid latest failed job attempt cohort");
+  if (rows.length > 10) return ["LATEST_FAILED_JOB unavailable reason=row_limit"];
+  if (!rows.length) return ["LATEST_FAILED_JOB none"];
+  if (rows.length > 1 && rows.some(row => row.job_id !== rows[0].job_id)) invalid("Multiple latest failed jobs returned");
   const jobId = rows[0].job_id;
   const jobAttemptCount = Number(rows[0].job_attempt_count);
   if (typeof jobId !== "string" || !jobId ||
       !Number.isSafeInteger(jobAttemptCount) || jobAttemptCount < 0 || jobAttemptCount > 10000 ||
       rows.some(row => row.job_id !== jobId || Number(row.job_attempt_count) !== jobAttemptCount)) {
-    invalid("Invalid workplace failure job row");
+    invalid("Invalid latest failed job row");
   }
   const id = opaqueId(jobId);
   const attempts = rows.filter(row => row.attempt_number != null);
-  if (attempts.length !== jobAttemptCount) return ["WORKPLACE_FAILURE unavailable reason=attempt_count_mismatch"];
-  const lines = ["WORKPLACE_FAILURE id=" + id + " job_attempt_count=" + jobAttemptCount];
+  if (attempts.length !== jobAttemptCount) return ["LATEST_FAILED_JOB unavailable reason=attempt_count_mismatch"];
+  const lines = ["LATEST_FAILED_JOB scope=any_kind id=" + id + " job_attempt_count=" + jobAttemptCount];
   const seen = new Set();
   for (const row of attempts) {
     const number = Number(row.attempt_number);
     if (!Number.isSafeInteger(number) || number < 1 || number > 10000 || seen.has(number) ||
-        !ATTEMPT_OUTCOMES.has(row.outcome)) invalid("Invalid workplace failure attempt row");
+        !ATTEMPT_OUTCOMES.has(row.outcome)) invalid("Invalid latest failed job attempt row");
     seen.add(number);
-    lines.push("WORKPLACE_ATTEMPT id=" + id + " attempt=" + number +
-      " attempt_started_at=" + derivedStart(row.attempted_at, row.duration_ms, "workplace_attempted_at") +
-      " attempt_recorded_at=" + iso(row.attempted_at, "workplace_attempted_at") +
-      " duration_ms=" + optionalDuration(row.duration_ms, "workplace_duration_ms") +
+    lines.push("LATEST_FAILED_JOB_ATTEMPT id=" + id + " attempt=" + number +
+      " attempt_started_at=" + derivedStart(row.attempted_at, row.duration_ms, "latest_failed_job_attempted_at") +
+      " attempt_recorded_at=" + iso(row.attempted_at, "latest_failed_job_attempted_at") +
+      " duration_ms=" + optionalDuration(row.duration_ms, "latest_failed_job_duration_ms") +
       " outcome=" + row.outcome);
   }
   return lines;
