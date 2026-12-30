@@ -82,9 +82,10 @@ const uniqueList = (value, predicate, max = 40) => isDataArray(value) &&
 const MAX_RULEBOOK_PARAMETERS_BYTES = 16 * 1024;
 const MAX_RULEBOOK_PARAMETERS_DEPTH = 5;
 function isBoundedJsonData(value, depth = 0, ancestors = new Set()) {
+  if (depth > MAX_RULEBOOK_PARAMETERS_DEPTH) return false;
   if (value === null || typeof value === "string" || typeof value === "boolean") return true;
   if (typeof value === "number") return Number.isFinite(value);
-  if (typeof value !== "object" || depth > MAX_RULEBOOK_PARAMETERS_DEPTH || ancestors.has(value)) return false;
+  if (typeof value !== "object" || ancestors.has(value)) return false;
   if (!Array.isArray(value) && !isRecord(value)) return false;
   if (Array.isArray(value) && !isDataArray(value)) return false;
   ancestors.add(value);
