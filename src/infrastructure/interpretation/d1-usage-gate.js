@@ -160,7 +160,8 @@ export function createD1UsageGate({
         const limitRows=await db.prepare(`SELECT p.kind,p.limit_cost_micro_zar,p.currency FROM platform_limits p
           WHERE p.effective_from=(SELECT MAX(x.effective_from) FROM platform_limits x
             WHERE x.kind=p.kind AND x.effective_from<=?)`).bind(at).all();
-        if(!policy || !weight || !localWeight || Number(localWeight.weight_milli)!==0) return deny("GATE_DENIED");
+        if(!policy || !weight || !localWeight) return deny("COST_BOUND_UNAVAILABLE");
+        if(Number(localWeight.weight_milli)!==0) return deny("COST_BOUND_INVALID");
         const byRole=new Map((boundRows.results||[]).map(row=>[row.model_role,row]));
         if(INTERPRETATION_MODEL_ROLES.some(role=>!byRole.has(role))) return deny("COST_BOUND_UNAVAILABLE");
         for(const role of INTERPRETATION_MODEL_ROLES) {
