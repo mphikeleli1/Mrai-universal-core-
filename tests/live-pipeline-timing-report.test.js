@@ -61,7 +61,7 @@ test("pipeline timing formatter emits timestamps and metadata with an opaque job
 test("outbound attempt formatter emits only opaque job IDs, timestamps and allowlisted outcomes", () => {
   const rows = [{job_id:privateJobId,attempt_number:1,attempted_at:iso,outcome:"accepted"}];
   const line = formatOutboundTimingAttemptRows(rows)[0];
-  assert.match(line, /^OUTBOUND_ATTEMPT id=[a-f0-9]{16} attempt=1 attempted_at=2026-12-30T05:16:47\.430Z outcome=accepted$/);
+  assert.match(line, /^OUTBOUND_ATTEMPT id=[a-f0-9]{16} attempt=1 outcome_recorded_at=2026-12-30T05:16:47\.430Z outcome=accepted$/);
   assert.equal(line.includes(privateJobId), false);
   assert.throws(() => formatOutboundTimingAttemptRows([{...rows[0], outcome:"private"}]), /Invalid outbound timing attempt row/);
 });
@@ -92,8 +92,8 @@ test("workplace failure formatter reports every stored attempt and validates cou
   const lines = formatWorkplaceFailureAttemptRows(rows);
   assert.equal(lines.length,5);
   assert.match(lines[0], /^WORKPLACE_FAILURE id=[a-f0-9]{16} job_attempt_count=4$/);
-  assert.match(lines[1], /attempt=1 attempt_started_at=2026-12-30T05:16:27\\.430Z attempt_recorded_at=2026-12-30T05:16:47\\.430Z duration_ms=20000 outcome=timeout$/);
-  assert.match(lines[4], /attempt=4 attempt_started_at=unknown attempt_recorded_at=2026-12-30T05:16:47\\.430Z duration_ms=unknown outcome=local$/);
+  assert.match(lines[1], /attempt=1 attempt_started_at=2026-12-30T05:16:27\.430Z attempt_recorded_at=2026-12-30T05:16:47\.430Z duration_ms=20000 outcome=timeout$/);
+  assert.match(lines[4], /attempt=4 attempt_started_at=unknown attempt_recorded_at=2026-12-30T05:16:47\.430Z duration_ms=unknown outcome=local$/);
   assert.equal(lines.join("\n").includes(privateJobId),false);
   assert.throws(() => formatWorkplaceFailureAttemptRows(rows.slice(0,3)), /attempt count mismatch/);
   assert.throws(() => formatWorkplaceFailureAttemptRows([{...rows[0],outcome:"private"}]), /Invalid workplace failure attempt row/);
