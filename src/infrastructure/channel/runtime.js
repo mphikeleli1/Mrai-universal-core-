@@ -23,7 +23,7 @@ import { createD1IntakeContextProvider } from "../intake/context-provider.js";
 import { createD1IntakeHandler } from "../intake/handler.js";
 import { createIntakeSweeper } from "../intake/sweeper.js";
 
-export function createChannelRuntime(env, { fetchImpl = fetch } = {}) {
+export function createChannelRuntime(env, { fetchImpl = fetch, telemetry = null } = {}) {
   if (!env?.DB) throw new TypeError("D1 binding DB is required");
   const keyProvider = createEnvKeyProvider(env);
   const lookupKeyIds = keyProvider.getHmacKeyIds();
@@ -98,7 +98,7 @@ export function createChannelRuntime(env, { fetchImpl = fetch } = {}) {
   const sweeper = createChannelSweeper({
     outboxRepository, inboundRepository, acknowledgementService, drain,
     clock, idGenerator, acknowledgementEnabled, interpretationSweeper, intakeSweeper, usageGate,
-    outboundEnabled
+    outboundEnabled, telemetry
   });
   return Object.freeze({
     channelPort, ingress, drain, sweeper, acknowledgementService, acknowledgementEnabled, outboundEnabled,
