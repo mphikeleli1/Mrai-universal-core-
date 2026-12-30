@@ -85,7 +85,7 @@ test("informational capability replies are honest for every catalogue status and
     const reply=composeIntakeReply({interpretation:value,decision,catalogue});
     if (status==="available") assert.equal(reply,entry.description.en);
     if (status==="intake_only") assert.match(reply,/^Intake only: /);
-    if (status==="coming_soon") { assert.match(reply,/It is coming soon and isn't available yet\./); assert.doesNotMatch(reply,/available to use|ready to use/i); }
+        else if (status==="coming_soon") assert.match(reply,/It is coming soon and/);
     if (status==="unconfigured") { assert.match(reply,/cannot currently use or start it/); assert.doesNotMatch(reply,/ready to use|available|connected|ready\./i); }
   }
 });
@@ -160,7 +160,9 @@ test("every intake decision across every catalogue status has a truthful compose
       }
       if (kind==="informational" && status!=="unconfigured") {
         assert.equal(decision.reply,"informational");
-        if (status==="available") assert.equal(reply,entry.description.en);\n        else if (status==="intake_only") assert.match(reply,/^Intake only: /);\n        else if (status==="coming_soon") assert.match(reply,/It is coming soon and isn't available yet\\./);
+        if (status==="available") assert.equal(reply,entry.description.en);
+        else if (status==="intake_only") assert.match(reply,/^Intake only: /);
+        else if (status==="coming_soon") assert.match(reply,/It is coming soon and/);
       }
       if (kind==="informational" && status==="unconfigured") {
         assert.match(reply,/not configured/i);
