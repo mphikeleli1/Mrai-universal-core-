@@ -47,7 +47,7 @@ test("greeting and mrAI overview list catalogue labels and honest statuses",()=>
   ].join("\n"));
 });
 test("known informational capability returns its approved description",()=>{
-  assert.equal(composeIntakeReply({interpretation:interpretation("informational",{capability_id:cv.id}),catalogue:CAPABILITY_CATALOGUE}),cv.description.en);
+  assert.match(composeIntakeReply({interpretation:interpretation("informational",{capability_id:cv.id}),catalogue:CAPABILITY_CATALOGUE}),/^Intake only: /);
 });
 test("CV proposal confirms only that the request was recorded; informational keeps the catalogue description",()=>{
   const value=interpretation("propose",{capability_id:cv.id});
@@ -75,6 +75,27 @@ test("food capability proposal returns its coming-soon reply and null-id informa
   assert.match(prompt,/Find merchants, products and services to buy/);
 });
 
+test("informational capability replies are honest for every catalogue status and never create tasks",()=>{
+  for (const status of ["available","intake_only","coming_soon","unconfigured"]) {
+    const catalogue=createTestCatalogue([{id:"status_service",label:"Status service",status,description:{en:"Status service description."}}]);
+    const entry=catalogue.get("status_service");
+    const value=interpretation("informational",{capability_id:entry.id});
+    const decision=decideIntakeReply({interpretation:value,capabilityPack:entry});
+    assert.equal(decision.createTask,false); assert.equal(decision.initialState,null);
+    const reply=composeIntakeReply({interpretation:value,decision,catalogue});
+    if (status==="available") assert.equal(reply,entry.description.en);
+    if (status==="intake_only") assert.match(reply,/^Intake only: /);
+    if (status==="coming_soon") { assert.match(reply,/It is coming soon and isn't available yet\./); assert.doesNotMatch(reply,/available to use|ready to use/i); }
+    if (status==="unconfigured") { assert.match(reply,/cannot currently use or start it/); assert.doesNotMatch(reply,/ready to use|available|connected|ready\./i); }
+  }
+});
+test("informational with a known id and propose with a coming-soon id create no task",()=>{
+  const food=CAPABILITY_CATALOGUE.get("food_and_groceries");
+  const informational=decideIntakeReply({interpretation:interpretation("informational",{capability_id:food.id}),capabilityPack:food});
+  assert.equal(informational.createTask,false); assert.equal(informational.initialState,null);
+  const proposal=decideIntakeReply({interpretation:interpretation("propose",{capability_id:food.id}),capabilityPack:food});
+  assert.equal(proposal.createTask,false); assert.equal(proposal.reply,"coming_soon");
+});
 test("coming-soon capabilities never create tasks or promises",()=>{
   const soon=createTestCatalogue([{id:"future_service",label:"Future service",status:"coming_soon",description:{en:"This is not yet available."}}]);
   const value=interpretation("propose",{capability_id:"future_service"});
@@ -139,7 +160,7 @@ test("every intake decision across every catalogue status has a truthful compose
       }
       if (kind==="informational" && status!=="unconfigured") {
         assert.equal(decision.reply,"informational");
-        assert.equal(reply,entry.description.en);
+        if (status==="available") assert.equal(reply,entry.description.en);\n        else if (status==="intake_only") assert.match(reply,/^Intake only: /);\n        else if (status==="coming_soon") assert.match(reply,/It is coming soon and isn't available yet\\./);
       }
       if (kind==="informational" && status==="unconfigured") {
         assert.match(reply,/not configured/i);
