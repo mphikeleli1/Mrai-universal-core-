@@ -1,4 +1,14 @@
 import { pathToFileURL } from "node:url";
+import {
+  LIVE_PIPELINE_TIMING_JOBS_QUERY,
+  LIVE_PIPELINE_TIMING_OUTBOUND_ATTEMPTS_QUERY,
+  LIVE_PIPELINE_TIMING_DELIVERY_QUERY,
+  LIVE_LATEST_FAILED_JOB_ATTEMPTS_QUERY,
+  formatPipelineTimingJobRows,
+  formatOutboundTimingAttemptRows,
+  formatDeliveryTimingRows,
+  formatLatestFailedJobAttemptRows
+} from "./live-pipeline-timing-report.js";
 import { createHash } from "node:crypto";
 const ACCOUNT_API = "https://api.cloudflare.com/client/v4";
 const WORKER_NAME = "mrai-live-test";
@@ -389,6 +399,33 @@ export function inspectAiConfiguration(bindings) {
   });
 }
 
+export function buildTimingCohortParams(timingJobs) {
+  if (!Array.isArray(timingJobs) || timingJobs.length > 5) {
+    const error = new Error("Invalid pipeline timing cohort"); error.code = "D1_ROW_INVALID"; throw error;
+  }
+  const cohort = timingJobs.map(row => row?.job_id);
+  if (cohort.some(id => typeof id !== "string" || !id || id === "__no_matching_job__") ||
+      new Set(cohort).size !== cohort.length) {
+    const error = new Error("Invalid pipeline timing cohort IDs"); error.code = "D1_ROW_INVALID"; throw error;
+  }
+  return cohort.length
+    ? [...cohort, ...Array(5 - cohort.length).fill("__no_matching_job__")]
+    : [];
+}
+
+export async function runIsolatedTimingDiagnostic(run, { write, pass: markPass }) {
+  try {
+    await run();
+    markPass("d1_query=pipeline_timing");
+    return true;
+  } catch (error) {
+    const category = safeD1FailureCategory(error);
+    const providerCode = safeD1ProviderCode(error);
+    write("FAIL TIMING_DIAGNOSTIC unavailable reason=" + category +
+      (providerCode === null ? "" : " provider_code=" + providerCode));
+    return false;
+  }
+}
 function fail(label) {
   process.stdout.write("FAIL " + label + "\n");
   process.exitCode = 1;
@@ -558,11 +595,11 @@ async function main() {
     }
     const queryPath = "/accounts/" + encodeURIComponent(accountId) +
       "/d1/database/" + encodeURIComponent(matches[0].uuid) + "/query";
-    const runD1Query = async sql => {
+    const runD1Query = async (sql, params = []) => {
       const result = await cloudflareJson(queryPath, token, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ sql })
+        body: JSON.stringify(params.length ? { sql, params } : { sql })
       });
       return rowsFromD1(result);
     };
@@ -654,6 +691,23 @@ async function main() {
         (providerCode === null ? "" : " provider_code=" + providerCode));
       throw error;
     }
+    await runIsolatedTimingDiagnostic(async () => {
+      const timingJobs = await runD1Query(LIVE_PIPELINE_TIMING_JOBS_QUERY);
+      const cohortParams = buildTimingCohortParams(timingJobs);
+      const outboundAttempts = cohortParams.length
+        ? await runD1Query(LIVE_PIPELINE_TIMING_OUTBOUND_ATTEMPTS_QUERY, cohortParams) : [];
+      const deliveryRows = cohortParams.length
+        ? await runD1Query(LIVE_PIPELINE_TIMING_DELIVERY_QUERY, cohortParams) : [];
+      const latestFailedJobAttempts = await runD1Query(LIVE_LATEST_FAILED_JOB_ATTEMPTS_QUERY);
+      if (outboundAttempts.length > 50 || deliveryRows.length > 100) {
+        const error = new Error("Pipeline timing row cap exceeded"); error.code = "D1_ROW_INVALID"; throw error;
+      }
+      for (const line of formatPipelineTimingJobRows(timingJobs)) process.stdout.write(line + "\n");
+      for (const line of formatOutboundTimingAttemptRows(outboundAttempts, timingJobs)) process.stdout.write(line + "\n");
+      for (const line of formatDeliveryTimingRows(deliveryRows, timingJobs)) process.stdout.write(line + "\n");
+      for (const line of formatLatestFailedJobAttemptRows(latestFailedJobAttempts)) process.stdout.write(line + "\n");
+      process.stdout.write("TIMING_NOTE unmatched can be historical until reconciliation runs\n");
+    }, { write: value => process.stdout.write(value + "\n"), pass }); 
     pass("d1_read=complete");
   } catch (error) {
     const category = safeD1FailureCategory(error);
