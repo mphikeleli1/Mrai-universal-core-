@@ -179,20 +179,20 @@ export function evaluateGovernmentRule({
   inputs,
   checkedAt
 } = {}) {
-  const checkedDescriptor = validateGovernmentServiceDescriptor(descriptor);
-  if (!checkedDescriptor.valid) return unavailable("DESCRIPTOR_INVALID");
   const resolution = resolveRulebook(rulebookId, rulebooks, checkedAt);
   if (resolution.status !== "CURRENT") return unavailable(resolution.reason);
   const rulebook = resolution.rulebook;
+  if (!rulebook.evaluator_ids.includes(evaluatorId)) return unavailable("EVALUATOR_NOT_DECLARED");
+  const evaluator = hasOwn(GOVERNMENT_SERVICE_EVALUATORS, evaluatorId)
+    ? GOVERNMENT_SERVICE_EVALUATORS[evaluatorId] : undefined;
+  if (typeof evaluator !== "function") return unavailable("EVALUATOR_NOT_REGISTERED");
+  const checkedDescriptor = validateGovernmentServiceDescriptor(descriptor);
+  if (!checkedDescriptor.valid) return unavailable("DESCRIPTOR_INVALID");
   if (rulebook.service_id !== checkedDescriptor.value.service_id ||
       rulebook.authority_id !== checkedDescriptor.value.authority_id ||
       rulebook.jurisdiction !== checkedDescriptor.value.jurisdiction) {
     return unavailable("RULEBOOK_DESCRIPTOR_MISMATCH");
   }
-  if (!rulebook.evaluator_ids.includes(evaluatorId)) return unavailable("EVALUATOR_NOT_DECLARED");
-  const evaluator = hasOwn(GOVERNMENT_SERVICE_EVALUATORS, evaluatorId)
-    ? GOVERNMENT_SERVICE_EVALUATORS[evaluatorId] : undefined;
-  if (typeof evaluator !== "function") return unavailable("EVALUATOR_NOT_REGISTERED");
   const safeInputs = validateRuleInputs(checkedDescriptor.value, inputs);
   if (safeInputs === null) return unavailable("RULE_INPUTS_INVALID");
   try {
