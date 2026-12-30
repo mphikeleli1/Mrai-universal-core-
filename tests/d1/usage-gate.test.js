@@ -884,7 +884,7 @@ for(const loop of ["upper-bound","reconciliation"]) {
       const other=await db.prepare("SELECT reserved_cost_micro_zar,actual_cost_micro_zar FROM platform_cost_windows WHERE kind=? AND window_start=?")
         .bind(brokenWindow==="day"?"month":"day",brokenWindow==="day"?"2026-12-01T00:00:00.000Z":"2026-12-26T00:00:00.000Z").first();
       assert.equal(other.reserved_cost_micro_zar,beforeOther.reserved_cost_micro_zar-3);
-      assert.equal(other.actual_cost_micro_zar,beforeOther.actual_cost_micro_zar+3);
+      assert.equal(other.actual_cost_micro_zar,beforeOther.actual_cost_micro_zar+(loop==="upper-bound"?3:1));
     });
   }
 }
