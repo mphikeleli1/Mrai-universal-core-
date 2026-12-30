@@ -94,7 +94,7 @@ test("delivery evidence formatter reports status, receipt timestamp and match wi
   assert.throws(() => formatDeliveryTimingRows([{...rows[0],matched:2}],jobs), /Invalid delivery timing row/);
 });
 
-test("workplace failure formatter reports every stored attempt and validates count", () => {
+test("latest failed job formatter reports every stored attempt and validates count", () => {
   const rows = [1,2,3,4].map((attempt_number) => ({
     job_id:privateJobId,job_attempt_count:4,attempt_number,
     attempted_at:iso,duration_ms:attempt_number===4?null:20000,
@@ -102,14 +102,14 @@ test("workplace failure formatter reports every stored attempt and validates cou
   }));
   const lines = formatLatestFailedJobAttemptRows(rows);
   assert.equal(lines.length,5);
-  assert.match(lines[0], /^LATEST_FAILED_JOB id=[a-f0-9]{16} job_attempt_count=4$/);
+  assert.match(lines[0], /^LATEST_FAILED_JOB scope=any_kind id=[a-f0-9]{16} job_attempt_count=4$/);
   assert.match(lines[1], /attempt=1 attempt_started_at=2026-12-30T05:16:27\.430Z attempt_recorded_at=2026-12-30T05:16:47\.430Z duration_ms=20000 outcome=timeout$/);
   assert.match(lines[4], /attempt=4 attempt_started_at=unknown attempt_recorded_at=2026-12-30T05:16:47\.430Z duration_ms=unknown outcome=local$/);
   assert.equal(lines.join("\n").includes(privateJobId),false);
   assert.match(formatLatestFailedJobAttemptRows([])[0], /^LATEST_FAILED_JOB none$/);
   assert.match(formatLatestFailedJobAttemptRows(rows.slice(0,3))[0], /unavailable reason=attempt_count_mismatch/);
   const invalidOutcomeRows = rows.map((row,index) => index === 0 ? {...row,outcome:"private"} : row);
-  assert.throws(() => formatLatestFailedJobAttemptRows(invalidOutcomeRows), /Invalid workplace failure attempt row/);
+  assert.throws(() => formatLatestFailedJobAttemptRows(invalidOutcomeRows), /Invalid latest failed job attempt row/);
 });
 
 test("timing diagnostic failure is labelled but does not fail the main report", async () => {
