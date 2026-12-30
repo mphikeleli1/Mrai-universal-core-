@@ -135,7 +135,7 @@ test("timing cohort binds exactly five parameters for one and four jobs and skip
     {job_id:"job-one"},{job_id:"job-two"},{job_id:"job-three"},{job_id:"job-four"}
   ]), ["job-one","job-two","job-three","job-four",sentinel]);
   for (const sql of [LIVE_PIPELINE_TIMING_OUTBOUND_ATTEMPTS_QUERY,LIVE_PIPELINE_TIMING_DELIVERY_QUERY]) {
-    assert.match(sql, /IN \\(\\?1,\\?2,\\?3,\\?4,\\?5\\)/);
+    assert.match(sql, /IN \(\?1,\?2,\?3,\?4,\?5\)/);
   }
   assert.deepEqual(formatPipelineTimingJobRows([]), ["PIPELINE_TIMING none"]);
 });
