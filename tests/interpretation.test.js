@@ -18,6 +18,7 @@ import { createFakeInterpreter } from "../src/infrastructure/interpretation/fake
 import { createInterpretationRunner, LOCAL_UNSUPPORTED_RESULT } from "../src/infrastructure/interpretation/runner.js";
 import { selectUsageGate, denyAllGate, unmeteredGate, assertRealAdapterAllowed } from "../src/infrastructure/interpretation/usage-gates.js";
 import { createInterpretationSweeper } from "../src/infrastructure/interpretation/sweeper.js";
+import { createInterpretationFailureReplyService } from "../src/infrastructure/interpretation/failure-reply-service.js";
 
 const valid = Object.freeze({
   v:1,kind:"informational",language:"en",summary:"A safe summary",
@@ -312,6 +313,49 @@ test("interpretation sweeper skips denied and lost-claim job versions and contin
   assert.deepEqual(calls[0],[]);
   assert.deepEqual(calls[1],[{jobId:"job-a",generation:0}]);
   assert.deepEqual(calls[2],[{jobId:"job-a",generation:0},{jobId:"job-b",generation:2}]);
+});
+
+test("final failure replies are recovered and deduplicated through the outbox",async()=>{
+  const sent=new Map();
+  const row={job_id:"job-final",owner_user_id:"user-final",conversation_id:"conversation-final",reason_code:"ALLOWANCE_EXHAUSTED"};
+  const service=createInterpretationFailureReplyService({
+    jobRepository:{async listPendingFailureNotifications(){
+      return sent.has("jobfail:"+row.job_id)?[]:[row];
+    }},
+    outboxRepository:{async enqueue({message,sealed}){
+      if(sent.has(message.idempotencyKey)) return {queued:false,duplicate:true};
+      sent.set(message.idempotencyKey,{message,sealed});
+      return {queued:true};
+    }},
+    payloadSealer:{async seal(value){return {...value,algorithm:"AES-256-GCM",nonceB64:"n",ciphertextB64:"c",authTagB64:"t"};}},
+    activeSealKeyId:"seal-1",clock:{now:()=>"2026-12-26T10:00:00.000Z"},
+    idGenerator:{next:(()=>{let n=0;return()=>"failure-"+(++n);})()}
+  });
+  assert.deepEqual(await service.enqueuePendingFinalFailures(),{examined:1,enqueued:1});
+  assert.deepEqual(await service.enqueuePendingFinalFailures(),{examined:0,enqueued:0});
+  const queued=sent.get("jobfail:job-final");
+  assert.equal(queued.message.deliveryClass,"session");
+  assert.match(JSON.parse(queued.sealed.plaintext).text,/allowance has been used/i);
+});
+
+test("deferred reply uses one stable job idempotency key",async()=>{
+  const sent=new Map();
+  const service=createInterpretationFailureReplyService({
+    jobRepository:{async listPendingFailureNotifications(){return[];}},
+    outboxRepository:{async enqueue({message,sealed}){
+      if(sent.has(message.idempotencyKey)) return {queued:false,duplicate:true};
+      sent.set(message.idempotencyKey,{message,sealed});return {queued:true};
+    }},
+    payloadSealer:{async seal(value){return {...value,algorithm:"AES-256-GCM",nonceB64:"n",ciphertextB64:"c",authTagB64:"t"};}},
+    activeSealKeyId:"seal-1",clock:{now:()=>"2026-12-26T10:00:00.000Z"},
+    idGenerator:{next:(()=>{let n=0;return()=>"deferred-"+(++n);})()}
+  });
+  const candidate={job_id:"job-pending",owner_user_id:"user-pending",conversation_id:"conversation-pending"};
+  await service.enqueueDeferred({candidate,reason:"COST_CEILING_REACHED"});
+  await service.enqueueDeferred({candidate,reason:"COST_CEILING_REACHED"});
+  assert.equal(sent.size,1);
+  assert.equal(sent.get("jobdefer:job-pending").message.idempotencyKey,"jobdefer:job-pending");
+  assert.match(JSON.parse(sent.get("jobdefer:job-pending").sealed.plaintext).text,/remains queued/i);
 });
 
 test("usage gates fail closed and real adapters require enforce mode",async()=>{
