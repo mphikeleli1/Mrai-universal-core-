@@ -224,6 +224,54 @@ test("descriptor functions and RegExp values are rejected", () => {
   ] }).valid, false);
 });
 
+test("accessor array elements are rejected without executing getters", () => {
+  let executions = 0;
+  const arrayWithGetter = items => {
+    const result = [...items];
+    Object.defineProperty(result, "0", { enumerable: true, configurable: true, get() {
+      executions += 1;
+      return items[0];
+    } });
+    return result;
+  };
+
+  assert.equal(validateGovernmentServiceDescriptor({
+    ...base, consent_scopes: arrayWithGetter(["nsfas.read"])
+  }).reason, "GOV_SERVICE_CONSENT_SCOPES_INVALID");
+
+  const choiceField = validField("choice", {
+    options: arrayWithGetter([{ id: "yes", label: "Yes" }])
+  });
+  assert.equal(validateGovernmentServiceDescriptor({
+    ...base, required_details: [choiceField]
+  }).reason, "GOV_SERVICE_REQUIRED_DETAILS_INVALID");
+
+  const rulebook = {
+    schema_version: "v1", rulebook_id: "nsfas_student_support", service_id: "nsfas",
+    authority_id: "nsfas", jurisdiction: "ZA", version: "1.0",
+    source_url: "https://www.nsfas.org.za/",
+    source_authority: "National Student Financial Aid Scheme",
+    effective_from: "2026-01-01", reviewed_at: "2026-02-01",
+    review_expires: "2026-06-01",
+    evaluator_ids: arrayWithGetter(["nsfas_appeal_window"])
+  };
+  assert.equal(validateGovernmentServiceRulebook(rulebook).reason, "GOV_SERVICE_RULEBOOK_EVALUATORS_INVALID");
+
+  const withMethod = {
+    ...base,
+    verification_methods: [{
+      id: "official_receipt_check", kind: "official_reference_check",
+      authority_id: "sample_authority"
+    }],
+    outcomes: [
+      { type: "PREPARATION_COMPLETED", verification_method_ids: [] },
+      { type: "SUBMISSION_CONFIRMED", verification_method_ids: arrayWithGetter(["official_receipt_check"]) }
+    ]
+  };
+  assert.equal(validateGovernmentServiceDescriptor(withMethod).reason, "GOV_SERVICE_OUTCOMES_INVALID");
+  assert.equal(executions, 0);
+});
+
 test("accessor properties are rejected without executing getters", () => {
   let executions = 0;
   const withGetter = (value, key, getter) => {
