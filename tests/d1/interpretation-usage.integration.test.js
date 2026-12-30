@@ -211,6 +211,24 @@ test("allowance denial finalises with a recoverable outbox reply and creates no 
   assert.equal(reply.status,"PENDING");
 });
 
+test("overlapping interpretation runs produce one AI execution and one committed reservation",async()=>{
+  const fixture=await makeFixture([{outcome:"ok",raw:JSON.stringify(informational)}]);
+  const results=await Promise.all([fixture.runner.runOne(),fixture.runner.runOne()]);
+  assert.equal(results.filter(result=>result.status==="done").length,1);
+  assert.equal(fixture.interpreterPort.calls,1,"only the winning claim may call the AI");
+  const job=await db.prepare("SELECT job_id,status FROM interpretation_jobs WHERE inbound_event_id=?")
+    .bind(inboundEvent).first();
+  assert.equal(job.status,"DONE");
+  const reservations=await db.prepare("SELECT reservation_id,status FROM usage_reservations WHERE job_id=?")
+    .bind(job.job_id).all();
+  assert.equal(reservations.results.length,1);
+  assert.equal(reservations.results[0].status,"COMMITTED");
+  const ledger=await db.prepare("SELECT kind FROM usage_ledger WHERE reservation_id=? ORDER BY rowid")
+    .bind(reservations.results[0].reservation_id).all();
+  assert.deepEqual(ledger.results.map(row=>row.kind),["RESERVE","COMMIT"],
+    "the losing concurrent claim must not release the winner's reservation");
+});
+
 test("real UsageGate commits a plain or fenced interpretation from inbound event through Core outbox",async()=>{
   await assertUsageConfigurationLoaded();
   for(const [label,raw] of [
