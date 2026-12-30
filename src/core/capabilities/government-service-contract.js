@@ -20,16 +20,19 @@ export const GOVERNMENT_SERVICE_OUTCOME_TYPES = Object.freeze([
   "OUTCOME_CONFIRMED"
 ]);
 
-export const GOVERNMENT_SERVICE_FIELD_TYPES = Object.freeze([
-  "choice",
-  "date",
-  "integer",
-  "free_text"
-]);
+export const GOVERNMENT_SERVICE_FIELD_TYPES = Object.freeze(["choice", "date", "integer", "free_text"]);
+export const GOVERNMENT_SERVICE_FIELD_VALIDATORS = Object.freeze({
+  choice: "validate_choice_selection",
+  date: "parse_iso_date",
+  integer: "parse_safe_integer",
+  free_text: "store_sealed_user_text"
+});
 
 const WORKFLOWS = new Set(GOVERNMENT_SERVICE_WORKFLOW_KINDS);
 const OUTCOMES = new Set(GOVERNMENT_SERVICE_OUTCOME_TYPES);
 const FIELD_TYPES = new Set(GOVERNMENT_SERVICE_FIELD_TYPES);
+const FIELD_KEY = /^[a-z][a-z0-9_]{0,39}$/u;
+const OPTION_ID = /^[a-z0-9_]{1,40}$/u;
 const RISK_CLASSES = new Set(["low", "medium", "high", "regulated"]);
 const VERIFICATION_KINDS = new Set([
   "official_reference_check",
@@ -62,15 +65,36 @@ function validateRequiredDetails(value) {
   if (!Array.isArray(value) || value.length > 24) return false;
   const seen = new Set();
   for (const field of value) {
-    if (!exactKeys(field, ["key", "type", "required"]) ||
-        typeof field.key !== "string" || !FIELD_KEY.test(field.key) ||
+    if (!isRecord(field) || typeof field.key !== "string" || !FIELD_KEY.test(field.key) ||
         !FIELD_TYPES.has(field.type) || typeof field.required !== "boolean" ||
-        seen.has(field.key)) return false;
+        typeof field.rule_input !== "boolean" || seen.has(field.key)) return false;
+    const typeKeys = { choice: ["options"], date: ["min", "max"],
+      integer: ["min", "max"], free_text: ["max_length"] }[field.type];
+    if (!exactKeys(field, ["key", "type", "required", "rule_input", ...typeKeys])) return false;
+    if (field.type === "free_text" && field.rule_input) return false;
+    if (field.type === "choice") {
+      if (!Array.isArray(field.options) || field.options.length < 1 || field.options.length > 10) return false;
+      const ids = new Set();
+      for (const option of field.options) {
+        if (!exactKeys(option, ["id", "label"]) || typeof option.id !== "string" ||
+            !OPTION_ID.test(option.id) || ids.has(option.id) || typeof option.label !== "string" ||
+            option.label.length < 1 || option.label.length > 24 ||
+            /[\\u0000-\\u001f\\u007f-\\u009f]/u.test(option.label)) return false;
+        ids.add(option.id);
+      }
+    } else if (field.type === "date") {
+      if (hasOwn(field, "min") && !validDate(field.min)) return false;
+      if (hasOwn(field, "max") && !validDate(field.max)) return false;
+      if (hasOwn(field, "min") && hasOwn(field, "max") && field.min > field.max) return false;
+    } else if (field.type === "integer") {
+      if (hasOwn(field, "min") && !Number.isSafeInteger(field.min)) return false;
+      if (hasOwn(field, "max") && !Number.isSafeInteger(field.max)) return false;
+      if (hasOwn(field, "min") && hasOwn(field, "max") && field.min > field.max) return false;
+    } else if (!Number.isSafeInteger(field.max_length) || field.max_length < 1 || field.max_length > 4000) return false;
     seen.add(field.key);
   }
   return true;
 }
-
 function validateVerificationMethods(value) {
   if (!Array.isArray(value) || value.length > 20) return false;
   const ids = new Set();
@@ -171,7 +195,7 @@ export function validateGovernmentServiceDescriptor(descriptor) {
     jurisdiction: descriptor.jurisdiction,
     risk_class: descriptor.risk_class,
     workflow_kind: descriptor.workflow_kind,
-    required_details: Object.freeze(descriptor.required_details.map(field => Object.freeze({ ...field }))),
+    required_details: Object.freeze(descriptor.required_details.map(field => Object.freeze({ ...field, ...(field.options ? { options: Object.freeze(field.options.map(option => Object.freeze({ ...option }))) } : {}) }))),
     consent_scopes: Object.freeze([...descriptor.consent_scopes]),
     verification_methods: Object.freeze(descriptor.verification_methods.map(method => Object.freeze({ ...method }))),
     rulebook_refs: Object.freeze(descriptor.rulebook_refs.map(ref => Object.freeze({ ...ref }))),
