@@ -30,7 +30,8 @@ test("pipeline timing queries are bounded SELECT-only diagnostics", () => {
   assert.match(LIVE_PIPELINE_TIMING_DELIVERY_QUERY, /LIMIT 100/);
   assert.match(LIVE_WORKPLACE_FAILURE_ATTEMPTS_QUERY, /LIMIT 10/);
   assert.match(LIVE_PIPELINE_TIMING_DELIVERY_QUERY, /provider_message_id/);
-  const deliverySelect = LIVE_PIPELINE_TIMING_DELIVERY_QUERY.match(/SELECT([\\s\\S]*?)FROM/i)?.[1] || "";\n  assert.doesNotMatch(deliverySelect, /provider_message_id/i);
+  const deliverySelect = LIVE_PIPELINE_TIMING_DELIVERY_QUERY.match(/SELECT([\s\S]*?)FROM/i)?.[1] || "";
+  assert.doesNotMatch(deliverySelect, /provider_message_id/i);
 });
 
 test("pipeline timing formatter emits timestamps and metadata with an opaque job ID", () => {
