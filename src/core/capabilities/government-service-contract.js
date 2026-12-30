@@ -88,6 +88,10 @@ function isBoundedJsonData(value, depth = 0, ancestors = new Set()) {
   if (!Array.isArray(value) && !isRecord(value)) return false;
   if (Array.isArray(value) && !isDataArray(value)) return false;
   ancestors.add(value);
+  if (!Array.isArray(value) && !Reflect.ownKeys(value).every(key => typeof key === "string")) {
+    ancestors.delete(value);
+    return false;
+  }
   const values = Array.isArray(value) ? value : Reflect.ownKeys(value).map(key => value[key]);
   const valid = values.every(item => isBoundedJsonData(item, depth + 1, ancestors));
   ancestors.delete(value);
@@ -97,7 +101,9 @@ function cloneFrozenJsonData(value) {
   if (Array.isArray(value)) return Object.freeze(value.map(cloneFrozenJsonData));
   if (value !== null && typeof value === "object") {
     const copy = {};
-    for (const key of Reflect.ownKeys(value)) copy[key] = cloneFrozenJsonData(value[key]);
+    for (const key of Reflect.ownKeys(value)) Object.defineProperty(copy, key, {
+      value: cloneFrozenJsonData(value[key]), enumerable: true, writable: false, configurable: false
+    });
     return Object.freeze(copy);
   }
   return value;
