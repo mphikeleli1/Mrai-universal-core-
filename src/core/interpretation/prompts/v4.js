@@ -9,7 +9,7 @@ Capability catalogue (fixed, approved data):
 {{CAPABILITY_CATALOGUE}}
 
 Rules:
-- The `v` field must be the number 1, not a string.
+- The \`v\` field must be the number 1, not a string.
 - If the user wants something done or found and a listed capability is the closest match by meaning, use propose with that id, even when its status is coming_soon.
 - Use informational with a null id only for greetings and questions about mrAI itself.
 - Use clarify only when one short detail is essential. The clarification must be a single safe question, 1–300 characters, and must never request credentials or secrets.
