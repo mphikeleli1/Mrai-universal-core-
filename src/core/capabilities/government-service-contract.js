@@ -52,13 +52,32 @@ const hasOnlyDataProperties = value => {
       !hasOwn(descriptor, "get") && !hasOwn(descriptor, "set");
   });
 };
+const isDataArray = value => {
+  if (!Array.isArray(value)) return false;
+  const keys = Reflect.ownKeys(value);
+  const length = value.length;
+  if (!Number.isSafeInteger(length) || length < 0 || keys.length !== length + 1) return false;
+  return keys.every(key => {
+    if (key === "length") {
+      const descriptor = Object.getOwnPropertyDescriptor(value, key);
+      return descriptor !== undefined && hasOwn(descriptor, "value") &&
+        !hasOwn(descriptor, "get") && !hasOwn(descriptor, "set");
+    }
+    if (typeof key !== "string" || !/^(0|[1-9][0-9]*)$/u.test(key)) return false;
+    const index = Number(key);
+    if (!Number.isSafeInteger(index) || index >= length || String(index) !== key) return false;
+    const descriptor = Object.getOwnPropertyDescriptor(value, key);
+    return descriptor !== undefined && hasOwn(descriptor, "value") &&
+      !hasOwn(descriptor, "get") && !hasOwn(descriptor, "set");
+  });
+};
 const isRecord = value => value !== null && typeof value === "object" &&
   !Array.isArray(value) && Object.getPrototypeOf(value) === Object.prototype &&
   hasOnlyDataProperties(value);
 const exactKeys = (value, keys) => isRecord(value) &&
   Reflect.ownKeys(value).every(key => typeof key === "string" && keys.includes(key)) &&
   keys.every(key => hasOwn(value, key));
-const uniqueList = (value, predicate, max = 40) => Array.isArray(value) &&
+const uniqueList = (value, predicate, max = 40) => isDataArray(value) &&
   value.length <= max && value.every(predicate) && new Set(value).size === value.length;
 const code = value => typeof value === "string" && ID.test(value);
 const validDate = value => {
@@ -72,7 +91,7 @@ const fail = reason => Object.freeze({ valid: false, reason });
 const pass = value => Object.freeze({ valid: true, value: Object.freeze(value) });
 
 function validateRequiredDetails(value) {
-  if (!Array.isArray(value) || value.length > 24) return false;
+  if (!isDataArray(value) || value.length > 24) return false;
   const seen = new Set();
   for (const field of value) {
     if (!isRecord(field) || typeof field.key !== "string" || !FIELD_KEY.test(field.key) ||
@@ -83,7 +102,7 @@ function validateRequiredDetails(value) {
     if (!exactKeys(field, ["key", "type", "required", "rule_input", ...typeKeys])) return false;
     if (field.type === "free_text" && field.rule_input) return false;
     if (field.type === "choice") {
-      if (!Array.isArray(field.options) || field.options.length < 1 || field.options.length > 10) return false;
+      if (!isDataArray(field.options) || field.options.length < 1 || field.options.length > 10) return false;
       const ids = new Set();
       for (const option of field.options) {
         if (!exactKeys(option, ["id", "label"]) || typeof option.id !== "string" ||
@@ -106,7 +125,7 @@ function validateRequiredDetails(value) {
   return true;
 }
 function validateVerificationMethods(value) {
-  if (!Array.isArray(value) || value.length > 20) return false;
+  if (!isDataArray(value) || value.length > 20) return false;
   const ids = new Set();
   for (const method of value) {
     if (!exactKeys(method, ["id", "kind", "authority_id"]) ||
@@ -131,7 +150,7 @@ function validateRulebookRefs(value) {
 }
 
 function validateOutcomes(value, verificationMethods) {
-  if (!Array.isArray(value) || value.length < 1 || value.length > 3) return false;
+  if (!isDataArray(value) || value.length < 1 || value.length > 3) return false;
   const methods = new Set(verificationMethods.map(method => method.id));
   const seen = new Set();
   for (const outcome of value) {
