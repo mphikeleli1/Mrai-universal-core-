@@ -76,7 +76,9 @@ export function createProfilePersonaliser({
           return result(reply, [profileRepository.prepareClearAwaiting(userId, now)]);
         }
         if (profile?.preferredName && decision.reply === "informational" && isBareGreeting(text)) {
-          return result(NAME_MESSAGES.greeting(profile.preferredName), []);
+          // Greet by name, then show what mrAI can do, so "Send Hi" always leads to the list.
+          const menu = menuText();
+          return result(NAME_MESSAGES.greeting(profile.preferredName) + (menu ? "\n\n" + menu : ""), []);
         }
         if (!profile && ASKABLE.has(decision.reply)) {
           // A brand-new user who just says hello gets a proper welcome and the question.

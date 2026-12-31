@@ -41,8 +41,15 @@ test("a brand-new user with a real request is helped first, then asked", async (
   assert.deepEqual(out.statements, [{ op: "asked" }]);
 });
 
-test("returning user with a saved name is greeted by name", async () => {
+test("returning user with a saved name is greeted by name and shown what mrAI can do", async () => {
   const out = await run({ text: "Hi", profile: { preferredName: "Sipho", nameAsked: true, awaitingName: false } });
+  assert.equal(out.reply, "Welcome back, *Sipho*. How may I help you?\n\n" +
+    "*Available:*\n\u2022 Traffic fines\n\u2026and other government services.");
+  assert.deepEqual(out.statements, []);
+});
+
+test("if the list is unavailable the named greeting still works", async () => {
+  const out = await run({ text: "Hi", registry: [], profile: { preferredName: "Sipho", nameAsked: true, awaitingName: false } });
   assert.equal(out.reply, "Welcome back, *Sipho*. How may I help you?");
   assert.deepEqual(out.statements, []);
 });
