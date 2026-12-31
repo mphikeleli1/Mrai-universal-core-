@@ -39,10 +39,12 @@ test("a short, plain, single question passes unchanged", () => {
 });
 
 test("hard words, two questions, long text and missing next step are replaced with the fallback", () => {
+  const tenWords = "x x x x x x x x x x.";
   const cases = [
     ["Please provide the requisite documentation to initiate the process.", "HARD_WORD"],
     ["Which university? Which year?", "TWO_QUESTIONS"],
-    ["x ".repeat(30).trim() + "?", "TOO_LONG"],
+    [tenWords + " " + tenWords + " " + tenWords, "TOO_LONG"],
+    ["x ".repeat(30).trim() + "?", "LONG_SENTENCE"],
     ["I need more detail", "NO_NEXT_STEP"],
     ["", "EMPTY"],
     [null, "EMPTY"]
