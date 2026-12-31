@@ -4,7 +4,7 @@ export function createInterpretationSweeper({ jobRepository, runner, usageGate, 
       typeof jobRepository.recoverExpiredRunning!=="function" ||
       typeof runner?.runOne!=="function") throw new TypeError("Interpretation sweeper dependencies are incomplete");
   return Object.freeze({
-    async run() {
+    async run({deadlineMs=null}={}) {
       if (enabled!=="on") return Object.freeze({created:0,recovered:0,expired:0,processed:0,disabled:true});
       const recovered=await jobRepository.recoverExpiredRunning({gate:usageGate});
       const expired=await jobRepository.expireOldPending();
@@ -12,8 +12,11 @@ export function createInterpretationSweeper({ jobRepository, runner, usageGate, 
       let processed=0;
       let skipped=0;
       const excluded=[];
+      const hasDeadline=Number.isFinite(deadlineMs);
       for(let index=0;index<10 && processed<5 && skipped<=5;index++){
-        const result=await runner.runOne({excluded});
+        // With a deadline (the webhook fast path), do not start another job that cannot finish in time.
+        if(index>0 && hasDeadline && Date.now()+20000>deadlineMs) break;
+        const result=await runner.runOne(hasDeadline ? {excluded,deadlineMs} : {excluded});
         if(result.status==="empty" || result.status==="disabled") break;
         if(result.status==="done" || result.status==="failed") {
           processed++;
