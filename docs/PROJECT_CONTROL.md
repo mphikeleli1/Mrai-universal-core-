@@ -4,13 +4,15 @@ This repository is the durable project record. It must contain enough current, d
 
 ## Read these first
 
-1. `README.md` — short project entry point.
-2. `docs/PROJECT_CONTROL.md` — this document; explains authority, records and continuation.
-3. `docs/MRAI_REVISION_9_CONTINUITY_RECORD.md` — detailed Revision 9 continuity record, with its source limitation clearly stated.
-4. `docs/MRAI_MASTER_ROADMAP_REFERENCE.md` — earlier consolidated reference; not a verbatim Revision 9.
-5. `docs/ARCHITECTURE.md` and `docs/BUILD_SEQUENCE.md` — implementation architecture and build sequence.
-6. `docs/DECISION_LOG.md` — decisions and their actual approval status.
-7. `docs/DELIVERY_LOG.md` — work packages, reviews, test evidence and delivery state.
+1. `README.md` — plain-language product summary and project entry point.
+2. `docs/WHAT_IS_MRAI.md` — fuller plain-language explanation of the product and phase-one jobs service.
+3. `docs/GLOSSARY.md` — abbreviations and project terminology.
+4. `docs/PROJECT_CONTROL.md` — this document; explains authority, records and continuation.
+5. `docs/MRAI_REVISION_9_CONTINUITY_RECORD.md` — detailed Revision 9 continuity record, with its source limitation clearly stated.
+6. `docs/MRAI_MASTER_ROADMAP_REFERENCE.md` — earlier consolidated reference; not a verbatim Revision 9.
+7. `docs/ARCHITECTURE.md` and `docs/BUILD_SEQUENCE.md` — implementation architecture and build sequence.
+8. `docs/DECISION_LOG.md` — decisions and their actual approval status.
+9. `docs/DELIVERY_LOG.md` — work packages, reviews, test evidence and delivery state.
 
 ## Authority and approval rules
 
