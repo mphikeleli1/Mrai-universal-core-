@@ -66,7 +66,7 @@ test("food capability proposal returns its coming-soon reply and null-id informa
   const decision=decideIntakeReply({interpretation:proposal,capabilityPack:food});
   assert.equal(decision.createTask,false);
   assert.equal(decision.reply,"coming_soon");
-  assert.equal(composeIntakeReply({interpretation:proposal,decision,catalogue:CAPABILITY_CATALOGUE}),"Food and groceries is coming soon.");
+  assert.match(composeIntakeReply({interpretation:proposal,decision,catalogue:CAPABILITY_CATALOGUE}),/^Food and groceries is coming soon, so I can't help with that yet\./);
   const overview=composeIntakeReply({interpretation:interpretation("informational"),catalogue:CAPABILITY_CATALOGUE});
   assert.match(overview,/Hi! I\x27m mrAI/);
   assert.match(overview,/Food and groceries — coming soon/);
@@ -102,7 +102,7 @@ test("coming-soon capabilities never create tasks or promises",()=>{
   const decision=decideIntakeReply({interpretation:value,capabilityPack:soon.get("future_service")});
   assert.equal(decision.createTask,false);
   assert.equal(decision.reply,"coming_soon");
-  assert.equal(composeIntakeReply({interpretation:value,catalogue:soon}),"Future service is coming soon.");
+  assert.match(composeIntakeReply({interpretation:value,catalogue:soon}),/^Future service is coming soon, so I can't help with that yet\./);
 });
 test("coming-soon clarification is not turned into a task or a normal clarification",()=>{
   const soon=createTestCatalogue([{id:"future_service",label:"Future service",status:"coming_soon",description:{en:"This is not yet available."}}]);
@@ -110,7 +110,7 @@ test("coming-soon clarification is not turned into a task or a normal clarificat
   const decision=decideIntakeReply({interpretation:value,capabilityPack:soon.get("future_service"),openClarification:{taskId:"old-task",label:"Old request"}});
   assert.equal(decision.createTask,false);
   assert.equal(decision.reply,"coming_soon");
-  assert.equal(composeIntakeReply({interpretation:value,catalogue:soon}),"Future service is coming soon.");
+  assert.match(composeIntakeReply({interpretation:value,catalogue:soon}),/^Future service is coming soon, so I can't help with that yet\./);
 });
 test("unconfigured capabilities are never presented as usable and never create tasks",()=>{
   const unconfigured=createTestCatalogue([{id:"unconfigured_service",label:"Passport renewal",status:"unconfigured",
@@ -250,6 +250,6 @@ test("open-scope government OS is recognised but cannot create a task while comi
   const decision=decideIntakeReply({interpretation:value,capabilityPack:entry});
   assert.equal(decision.reply,"coming_soon");
   assert.equal(decision.createTask,false);
-  assert.equal(composeIntakeReply({interpretation:value,decision,catalogue:CAPABILITY_CATALOGUE}),
-    "Government Services OS is coming soon.");
+  assert.match(composeIntakeReply({interpretation:value,decision,catalogue:CAPABILITY_CATALOGUE}),
+    /^Government Services OS is coming soon, so I can't help with that yet\./);
 });
