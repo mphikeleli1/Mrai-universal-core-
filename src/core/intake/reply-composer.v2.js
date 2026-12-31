@@ -59,6 +59,12 @@ function overview(entries) {
   }
   return fit("Hi! I'm mrAI.\n" + lines.join("\n") + "\n…and other government services.");
 }
+function unsupportedReply(entries) {
+  const working = entries.filter(entry => entry.status === "available" || entry.status === "intake_only")
+    .map(entry => entry.label).filter(Boolean);
+  const now = working.length ? " Right now I can help with: " + working.join(", ") + "." : "";
+  return REPLY_TEMPLATES_V2.unsupported + now + REPLY_TEMPLATES_V2.unsupported_hint;
+}
 export function composeIntakeReply({interpretation,catalogue=[],decision=null}={}) {
   if (!interpretation || !["propose","clarify","informational","unsupported","refuse"].includes(interpretation.kind)) {
     throw new TypeError("Validated interpretation required");
@@ -85,14 +91,16 @@ export function composeIntakeReply({interpretation,catalogue=[],decision=null}={
     if (!entry) reply = overview(entries);
     else {
       const description = descriptionFor(entry,interpretation.language);
-      if (entry.status === "coming_soon") reply = description + " It is coming soon and isn't available yet.";
+      if (entry.status === "coming_soon") {
+        reply = /coming soon/i.test(description) ? description : description + " It is coming soon and isn't available yet.";
+      }
       else if (entry.status === "intake_only") reply = "Intake only: " + description;
       else reply = description;
     }
   } else if (interpretation.kind === "unsupported") {
-    reply = REPLY_TEMPLATES_V2.unsupported + (entries.length ? "\n\n" + overview(entries) : "");
+    reply = unsupportedReply(entries);
   } else if (!entry) {
-    reply = REPLY_TEMPLATES_V2.unsupported + (entries.length ? "\n\n" + overview(entries) : "");
+    reply = unsupportedReply(entries);
   } else {
     reply = descriptionFor(entry,interpretation.language) || ("I've recorded your request for " + entry.label + ".");
   }
