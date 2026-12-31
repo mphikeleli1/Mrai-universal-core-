@@ -1,4 +1,5 @@
 import { outboundMessageContract } from "../../core/contracts/outbound-message.js";
+import { MESSAGES } from "../../core/messages/message-catalogue.js";
 
 function inboundType(plaintext, row) {
   let value;
@@ -16,9 +17,7 @@ function inboundType(plaintext, row) {
 }
 
 function acknowledgementText(type) {
-  return type === "unsupported"
-    ? "That kind of message isn't supported yet. Nothing has been started or changed."
-    : "✅ mrAI test mode: I received your message. Nothing has been started or changed.";
+  return type === "unsupported" ? MESSAGES.unsupported_media : MESSAGES.received_test;
 }
 
 export function createChannelAcknowledgementService({

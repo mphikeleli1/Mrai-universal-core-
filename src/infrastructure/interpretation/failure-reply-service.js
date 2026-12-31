@@ -1,3 +1,5 @@
+import { MESSAGES, failureMessage } from "../../core/messages/message-catalogue.js";
+
 export function createInterpretationFailureReplyService({
   jobRepository,outboxRepository,payloadSealer,activeSealKeyId,clock,idGenerator
 }) {
@@ -14,28 +16,6 @@ export function createInterpretationFailureReplyService({
   }
   if(typeof activeSealKeyId!=="string" || !activeSealKeyId) {
     throw new TypeError("Active seal key ID is required");
-  }
-
-  function finalText(reason) {
-    if(reason==="ALLOWANCE_EXHAUSTED") {
-      return "I couldn't process your request because the available interpretation allowance has been used. Nothing has been started or changed. Please try again later.";
-    }
-    if(reason==="JOB_EXPIRED") {
-      return "I couldn't process your request before it expired. Nothing has been started or changed. Please send it again if you still need help.";
-    }
-    if(reason==="ATTEMPTS_EXHAUSTED") {
-      return "I couldn't reliably understand your message after several attempts. Nothing has been started or changed. Please try again with a clearer or shorter message.";
-    }
-    if(reason==="PROVIDER_TIMEOUT") {
-      return "The interpretation service took too long to respond. Nothing has been started or changed. Please try again.";
-    }
-    if(reason==="PROVIDER_ERROR") {
-      return "The interpretation service could not process your message. Nothing has been started or changed. Please try again.";
-    }
-    if(reason==="PAYLOAD_INVALID") {
-      return "I couldn't safely read your message. Nothing has been started or changed. Please send it again.";
-    }
-    return "I couldn't process your request because a required check failed. Nothing has been started or changed. Please try again.";
   }
 
   async function enqueue({ownerUserId,conversationId,jobId,idempotencyKey,text}) {
@@ -62,7 +42,7 @@ export function createInterpretationFailureReplyService({
       const result=await enqueue({
         ownerUserId:candidate.owner_user_id,conversationId:candidate.conversation_id,
         jobId:candidate.job_id,idempotencyKey:"jobdefer:"+candidate.job_id,
-        text:"I could not process your request just now. Nothing has been started or changed. I may not be able to resume it automatically, so please send it again if you still need help."
+        text:MESSAGES.failure_deferred
       });
       return result;
     },
@@ -74,7 +54,7 @@ export function createInterpretationFailureReplyService({
         const result=await enqueue({
           ownerUserId:row.owner_user_id,conversationId:row.conversation_id,
           jobId:row.job_id,idempotencyKey:"jobfail:"+row.job_id,
-          text:finalText(row.reason_code)
+          text:failureMessage(row.reason_code)
         });
         if(result?.queued) enqueued++;
       }

@@ -356,7 +356,7 @@ test("final failure replies are recovered and deduplicated through the outbox",a
   assert.deepEqual(await service.enqueuePendingFinalFailures(),{examined:0,enqueued:0});
   const queued=sent.get("jobfail:job-final");
   assert.equal(queued.message.deliveryClass,"session");
-  assert.match(JSON.parse(queued.sealed.plaintext).text,/allowance has been used/i);
+  assert.match(JSON.parse(queued.sealed.plaintext).text,/try again later/i);
 });
 
 test("deferred reply uses one stable job idempotency key",async()=>{
@@ -376,7 +376,7 @@ test("deferred reply uses one stable job idempotency key",async()=>{
   await service.enqueueDeferred({candidate,reason:"COST_CEILING_REACHED"});
   assert.equal(sent.size,1);
   assert.equal(sent.get("jobdefer:job-pending").message.idempotencyKey,"jobdefer:job-pending");
-  assert.match(JSON.parse(sent.get("jobdefer:job-pending").sealed.plaintext).text,/send it again/i);
+  assert.match(JSON.parse(sent.get("jobdefer:job-pending").sealed.plaintext).text,/send your message again/i);
 });
 
 test("usage gates fail closed and real adapters require enforce mode",async()=>{

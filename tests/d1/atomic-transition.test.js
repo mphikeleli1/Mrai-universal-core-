@@ -787,7 +787,7 @@ test("model-authored clarifications containing links, contact details, digit run
       payloadId:row.payload_id,ownerUserId:row.owner_user_id,purpose:row.purpose,keyId:row.key_id,
       algorithm:row.algorithm,nonceB64:row.nonce_b64,ciphertextB64:row.ciphertext_b64,authTagB64:row.auth_tag_b64
     }));
-    assert.equal(opened.text,"I need a bit more detail. Could you tell me more about what you need?");
+    assert.equal(opened.text,"Can you tell me a bit more about what you need?");
     assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM core_tasks WHERE owner_user_id=?").bind(owner).first()).n,0);
   }
 });
