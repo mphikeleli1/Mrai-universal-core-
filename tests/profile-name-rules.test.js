@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  cleanName, parseNameAnswer, parseCallMe, isForgetNameRequest, NAME_MESSAGES
+  cleanName, parseNameAnswer, parseCallMe, isForgetNameRequest, isBareGreeting, NAME_MESSAGES
 } from "../src/core/profile/name-rules.js";
 
 test("plain names are accepted exactly as typed", () => {
@@ -35,6 +35,15 @@ test("forget requests are recognised", () => {
   assert.equal(isForgetNameRequest("forget my name"), true);
   assert.equal(isForgetNameRequest("Please delete my name"), true);
   assert.equal(isForgetNameRequest("what is my name"), false);
+});
+
+test("bare greetings are recognised, requests are not", () => {
+  for (const text of ["Hi", "hello!", "Hey there", "Good morning", "Howzit", "hi mrai"]) {
+    assert.equal(isBareGreeting(text), true, text);
+  }
+  for (const text of ["hi I need a plumber", "KFC please", "hello can you help with a fine"]) {
+    assert.equal(isBareGreeting(text), false, text);
+  }
 });
 
 test("names with digits, symbols, or too long are rejected", () => {

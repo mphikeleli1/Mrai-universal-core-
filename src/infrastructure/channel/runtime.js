@@ -20,9 +20,11 @@ import { createInterpretationFailureReplyService } from "../interpretation/failu
 import { selectUsageGate } from "../interpretation/usage-gates.js";
 import { createD1UsageGate } from "../interpretation/d1-usage-gate.js";
 import { createD1TaskRepository } from "../d1/task-repository.js";
+import { createD1ProfileRepository } from "../d1/profile-repository.js";
 import { CAPABILITY_CATALOGUE } from "../../core/capabilities/catalogue.v1.js";
 import { createD1IntakeContextProvider } from "../intake/context-provider.js";
 import { createD1IntakeHandler } from "../intake/handler.js";
+import { createProfilePersonaliser } from "../intake/profile-personaliser.js";
 import { createIntakeSweeper } from "../intake/sweeper.js";
 
 export function createChannelRuntime(env, { fetchImpl = fetch, telemetry = null } = {}) {
@@ -92,9 +94,11 @@ export function createChannelRuntime(env, { fetchImpl = fetch, telemetry = null 
     activeSealKeyId,clock,idGenerator,contextProvider,capabilityRegistry,failureReplyService,
     appEnv:env.APP_ENV,enforcement:env.USAGE_ENFORCEMENT,enabled:env.INTERPRETER_ENABLED
   });
+  const profileRepository = createD1ProfileRepository(env.DB);
+  const profilePersonaliser = createProfilePersonaliser({db:env.DB,payloadSealer,profileRepository});
   const intakeHandler = createD1IntakeHandler({
     db:env.DB,taskRepository,payloadSealer,activeSealKeyId,clock,idGenerator,
-    capabilityRegistry,enabled:intakeEnabled?"on":"off"
+    capabilityRegistry,enabled:intakeEnabled?"on":"off",profilePersonaliser
   });
   const intakeSweeper = createIntakeSweeper({
     db:env.DB,handler:intakeHandler,taskRepository,clock,idGenerator,

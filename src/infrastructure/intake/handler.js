@@ -59,13 +59,17 @@ function outboundMessage(db,{messageId,conversationId,ownerUserId,payloadId,idem
 }
 
 export function createD1IntakeHandler({
-  db,taskRepository,payloadSealer,activeSealKeyId,clock,idGenerator,capabilityRegistry,enabled
+  db,taskRepository,payloadSealer,activeSealKeyId,clock,idGenerator,capabilityRegistry,enabled,
+  profilePersonaliser=null
 }) {
   if (!db?.prepare || !db?.batch || typeof taskRepository?.prepareCreate!=="function" ||
       typeof taskRepository?.prepareTransition!=="function" || typeof payloadSealer?.open!=="function" ||
       typeof payloadSealer?.seal!=="function" || typeof clock?.now!=="function" ||
       typeof idGenerator?.next!=="function" || typeof capabilityRegistry?.get!=="function") {
     throw new TypeError("Intake handler dependencies are incomplete");
+  }
+  if (profilePersonaliser && typeof profilePersonaliser.personalise!=="function") {
+    throw new TypeError("Profile personaliser is incomplete");
   }
 
   async function loadOpenClarification(ownerUserId) {
@@ -125,6 +129,17 @@ export function createD1IntakeHandler({
     else reply=composeIntakeReply({interpretation,decision,catalogue:capabilityRegistry.list()});
 
     const now=clock.now();
+    // Optional preferred-name step: may adjust the reply text and add profile statements that are
+    // saved in the same batch as the reply. It never changes the task decision.
+    let profileStatements=[];
+    if (profilePersonaliser) {
+      const personal=await profilePersonaliser.personalise({
+        record,decision,openClarification,reply,
+        emergency:interpretation.flags.includes("emergency"),now
+      });
+      reply=personal.reply;
+      profileStatements=personal.statements;
+    }
     const taskId=decision.createTask?idGenerator.next():(decision.taskId||null);
     let preparedCreate=null,preparedTransition=null,task=null,transitionId=null;
     if (decision.createTask) {
@@ -198,6 +213,7 @@ export function createD1IntakeHandler({
           WHERE task_id=? AND owner_user_id=? AND lifecycle_status='CLARIFYING')`)
         .bind(openClarification.taskId,record.owner_user_id));
     }
+    statements.push(...profileStatements);
     for (const item of outbound) statements.push(outboundPayload(db,item.sealed,now));
     for (const item of outbound) statements.push(outboundMessage(db,{
       messageId:item.messageId,conversationId:record.conversation_id,ownerUserId:record.owner_user_id,

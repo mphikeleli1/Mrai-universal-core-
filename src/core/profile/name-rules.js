@@ -14,13 +14,15 @@ const REQUEST_WORDS = /\b(please|plz|need|want|help|how|what|when|where|why|can|
 const ANSWER_PREFIX = /^(?:my name is|i am called|i'm called|call me|it's|its|i am|i'm|im|this is)\s+/iu;
 const CALL_ME = /^\s*(?:please\s+)?(?:call me|my name is|my preferred name is|rather call me)\s+(.+?)\s*$/iu;
 const FORGET_NAME = /\b(?:forget|remove|delete|clear|erase)\s+(?:my|the)\s+name\b|\bstop calling me\b/iu;
+const BARE_GREETING = /^\s*(?:hi|hello|hey|hiya|howzit|heita|sawubona|molo|dumela|good (?:morning|afternoon|evening))(?:\s+(?:mrai|there))?\s*[!.?]*\s*$/iu;
 
 export const NAME_MESSAGES = Object.freeze({
   ask: "By the way, what would you like me to call you? You can skip this if you prefer.",
   greeting: name => "Welcome back, " + name + ". How may I help you?",
   nice_to_meet_you: name => "Nice to meet you, " + name + ".",
   updated: name => "Got it. I'll call you " + name + " from now on.",
-  forgotten: "Done. I've forgotten your name."
+  forgotten: "Done. I've forgotten your name.",
+  skipped: "No problem. How may I help you?"
 });
 
 function normalise(text) {
@@ -58,4 +60,8 @@ export function parseCallMe(text) {
 
 export function isForgetNameRequest(text) {
   return typeof text === "string" && FORGET_NAME.test(text);
+}
+
+export function isBareGreeting(text) {
+  return typeof text === "string" && BARE_GREETING.test(text);
 }
