@@ -1,0 +1,38 @@
+export function createD1ProfileRepository(db) {
+  if (!db || typeof db.prepare !== "function") throw new TypeError("Profile repository needs a database");
+
+  return Object.freeze({
+    async get(userId) {
+      if (typeof userId !== "string" || !userId) throw new TypeError("User ID required");
+      const row = await db.prepare(
+        "SELECT preferred_name, name_asked FROM user_profile WHERE user_id=?"
+      ).bind(userId).first();
+      if (!row) return null;
+      return Object.freeze({ preferredName: row.preferred_name ?? null, nameAsked: row.name_asked === 1 });
+    },
+
+    // The prepare* methods return statements so the intake handler can save them
+    // in the same database batch as the reply (all together or not at all).
+    prepareMarkAsked(userId, now) {
+      return db.prepare(`INSERT INTO user_profile(user_id,preferred_name,name_asked,created_at,updated_at)
+        VALUES(?,NULL,1,?,?)
+        ON CONFLICT(user_id) DO UPDATE SET name_asked=1,updated_at=excluded.updated_at`)
+        .bind(userId, now, now);
+    },
+
+    prepareSetName(userId, name, now) {
+      return db.prepare(`INSERT INTO user_profile(user_id,preferred_name,name_asked,created_at,updated_at)
+        VALUES(?,?,1,?,?)
+        ON CONFLICT(user_id) DO UPDATE SET preferred_name=excluded.preferred_name,name_asked=1,updated_at=excluded.updated_at`)
+        .bind(userId, name, now, now);
+    },
+
+    // Forgetting keeps name_asked=1 so mrAI does not ask again on its own.
+    prepareForgetName(userId, now) {
+      return db.prepare(`INSERT INTO user_profile(user_id,preferred_name,name_asked,created_at,updated_at)
+        VALUES(?,NULL,1,?,?)
+        ON CONFLICT(user_id) DO UPDATE SET preferred_name=NULL,name_asked=1,updated_at=excluded.updated_at`)
+        .bind(userId, now, now);
+    }
+  });
+}
