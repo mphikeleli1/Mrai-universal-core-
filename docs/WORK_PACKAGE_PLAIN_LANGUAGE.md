@@ -6,19 +6,27 @@
 
 ## Goal
 
-Every message a person receives is in plain, everyday words, and the wording is controlled in one place.
+Every message a person receives is in plain, everyday words, and the wording is controlled in one place. The aim is that people find mrAI easy and prefer it.
+
+## Decision recorded from B (31 December 2026)
+
+Clarification questions: the AI may write the question for the person's situation. The Core checks the wording before sending. If the check fails, the person receives a safe fixed sentence instead. Status messages, errors and "not available yet" messages come only from the catalogue. B stated: "I agree with your recommendations, option 1."
+
+The check covers: one question at a time, a short length (about 25 words), a list of hard words with plain replacements, and a clear next step. It also keeps the existing block on links, emails, phone numbers, long digit runs and password words.
 
 ## What the live code does today (read on main at 3bd16eed)
 
 Reply wording is spread across several places:
 
-- `src/infrastructure/channel/acknowledgement-service.js` holds fixed text for the test-mode receipt and the unsupported-message reply.
-- `src/core/intake/reply-templates.v1.js` and `reply-templates.v2.js` hold fixed templates (two versions side by side).
-- `src/core/intake/reply-composer.v2.js` builds replies with wording written inside the code, including the status words "intake only", "not configured" and "coming soon", and sentences such as "Building it is coming soon".
-- `src/infrastructure/intake/handler.js` chooses the reply. For clarification questions it sends the AI's own wording after a safety filter that blocks links, emails, phone numbers, long digit runs and password-type words. It does not check for plain language.
-- Failure replies from the channel runtime, sweeper and worker files have not yet been read.
+- `src/infrastructure/channel/acknowledgement-service.js`: 2 fixed sentences (the test-mode receipt and the unsupported-message reply).
+- `src/core/intake/reply-templates.v1.js`: 8 sentences, including the emergency numbers.
+- `src/core/intake/reply-templates.v2.js`: 5 sentences that partly repeat v1.
+- `src/core/intake/reply-composer.v2.js`: about 10 sentences written inside the code, including "intake only", "not configured" and "Building it is coming soon".
+- `src/infrastructure/interpretation/failure-reply-service.js`: 8 failure sentences, including wording such as "interpretation allowance", "interpretation service" and "required check failed".
+- `src/infrastructure/intake/handler.js`: chooses the reply. For clarification questions it sends the AI's own wording after a safety filter that blocks links, emails, phone numbers, long digit runs and password-type words. It does not check for plain language.
+- `src/worker.js` sends no text to people.
 
-The handler already writes the reply to the outbox in the same step as the task, which is the right place for the final check.
+The handler and the failure service both write replies to the outbox, which is where the final check belongs. The channel runtime and sweeper files were not read for reply text; they appear to be wiring only.
 
 ## In scope
 
@@ -26,8 +34,9 @@ The handler already writes the reply to the outbox in the same step as the task,
 2. One wording rules file: short sentences, no internal labels, an everyday word where one exists, and a clear next step.
 3. One check at the point where a reply is queued for sending. A message that breaks the rules is replaced by a safe fallback sentence.
 4. One automated test that runs every catalogue sentence against the rules.
-5. Moving today's live replies into the catalogue with their meaning unchanged, and replacing internal status words with everyday ones.
+5. Moving today's live replies into the catalogue with their meaning unchanged, replacing internal status words with everyday ones, and merging the v1 and v2 duplicates.
 6. Applying the same wording check to the AI's clarification questions, with a safe fallback when they fail.
+7. Counting blocked and fallback messages, as counts only, with no message content, so the rules can be tuned.
 
 ## Out of scope
 
@@ -36,6 +45,8 @@ No new AI calls, second interpreter or queue. No migration or new stored data. N
 ## Rules it must keep
 
 - The AI may propose what needs clarifying. The Core controls the final wording.
+- The emergency sentence with 10111, 10177 and 112 stays exact.
+- Every failure message must still tell the person that nothing was started or changed, in plain words.
 - An unknown send result is never resent automatically.
 - No message content in logs.
 - Approvals still bind to exact values.
@@ -43,13 +54,12 @@ No new AI calls, second interpreter or queue. No migration or new stored data. N
 
 ## Open questions for B
 
-- Clarification questions: keep the AI's wording when it passes the wording check (with the fallback if not), or replace it with catalogue sentences only? The first keeps replies natural. The second is stricter but less flexible.
-- Wording owner and South African languages in the catalogue design.
+- Wording owner, and whether South African languages should be planned for in the catalogue design.
 - Whether the rules file is reviewed by someone outside the project.
 
 ## Done means
 
-- Every live reply comes from the catalogue.
+- Every live reply comes from the catalogue, except AI clarification questions that pass the check.
 - The test fails if a sentence breaks the rules.
 - A blocked message produces the safe fallback and never reaches the person unchecked.
 - A reviewer confirms old and new replies mean the same thing.
