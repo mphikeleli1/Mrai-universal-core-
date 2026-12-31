@@ -66,9 +66,11 @@ export function createChannelSweeper({
     // interpretation sweeper, intake sweeper and outbox drain as the scheduled sweep.
     // It adds no second interpreter and no new execution path. Usage settlement,
     // outbox expiry and status reconciliation stay exclusively in the scheduled sweep.
-    async runInboundFastPath() {
+    // An optional deadline lets the interpretation step hand a job back for a quick
+    // retry instead of being cut off by the platform's background-work limit.
+    async runInboundFastPath({ deadlineMs = null } = {}) {
       const interpretations = interpretationSweeper
-        ? await interpretationSweeper.run()
+        ? await interpretationSweeper.run(Number.isFinite(deadlineMs) ? { deadlineMs } : undefined)
         : Object.freeze({ created: 0, recovered: 0, expired: 0, processed: 0, disabled: true });
       const intake = intakeSweeper
         ? await intakeSweeper.run()
