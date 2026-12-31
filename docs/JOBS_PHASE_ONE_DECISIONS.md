@@ -1,6 +1,6 @@
 # Jobs: Phase-One Decisions and Build Position
 
-**Status:** Documentation only. Records decisions stated by B in conversation on 30-31 December 2026. Approval evidence (exact wording or reference) is still to be linked for each entry, in line with the Decision Log rules. Nothing here authorises code, migrations, deployment, live collection, messaging or spending.
+**Status:** Documentation only. Records decisions stated by B in conversation on 30-31 December 2026. JOB-010 and JOB-011 were approved by B on 1 January 2027 (see docs/DECISION_LOG.md). Approval evidence (exact wording or reference) is still to be linked for JOB-004 to JOB-009, in line with the Decision Log rules. Nothing here authorises code, migrations, deployment, live collection, messaging or spending.
 
 ## 1. Decisions stated by B
 
@@ -15,12 +15,14 @@
 
 Related entries already recorded: JOB-001 (free to candidates, no fees or paid priority), JOB-002 (one WhatsApp number is one user, no helper accounts), JOB-003 (skills description help), UX-001 (plain language).
 
-## 2. Proposals (not approved)
+## 2. Approved by B on 1 January 2027 (decisions only, no build authorised)
 
-| ID | Proposal | Status |
+| ID | Decision | Status |
 |---|---|---|
-| JOB-010 | **Plain language enforced in one place.** One message catalogue owned by the Core, one wording rules file, one check at the outbox, and one automated test. The AI gate may identify what needs clarification and propose the meaning or information required. The Core controls the final user-facing message and renders it using approved wording. The AI cannot independently send messages, bypass the Core or perform actions. AI-drafted documents remain private drafts requiring candidate approval. | PROPOSED |
-| JOB-011 | **Position of Jobs in the build order.** Jobs and CV is a destination in the shared Core (Phase C in the Revision 9 sequence), not a separate engine. Jobs follows the roadmap's dependency order: Phase A0, Phase A and Phase B must first meet their approved completion criteria. The following are additional Jobs-specific prerequisites, not replacements for those earlier phases: the plain-language message layer (JOB-010); an approved method for the candidate to approve an application on WhatsApp (typed YES is never approval, and the current channel supports only text and location); and the retention and privacy foundation for any live personal-data collection. | PROPOSED |
+| JOB-010 | **Plain language enforced in one place.** One message catalogue owned by the Core, one wording rules file, one check at the outbox, and one automated test. The AI gate may identify what needs clarification and propose the meaning or information required. The Core controls the final user-facing message and renders it using approved wording. The AI cannot independently send messages, bypass the Core or perform actions. AI-drafted documents remain private drafts requiring candidate approval. | APPROVED_BY_B |
+| JOB-011 | **Position of Jobs in the build order.** Jobs and CV is a destination in the shared Core (Phase C in the Revision 9 sequence), not a separate engine. Jobs follows the roadmap's dependency order: Phase A0, Phase A and Phase B must first meet their approved completion criteria. The following are additional Jobs-specific prerequisites, not replacements for those earlier phases: the plain-language message layer (JOB-010); an approved method for the candidate to approve an application on WhatsApp (typed YES is never approval, and the current channel supports only text and location); and the retention and privacy foundation for any live personal-data collection. | APPROVED_BY_B |
+
+The approved CV intake plan is in docs/JOBS_CV_INTAKE_PLAN.md.
 
 ## 3. Open items for Jobs
 
