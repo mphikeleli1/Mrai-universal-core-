@@ -16,11 +16,15 @@ const CALL_ME = /^\s*(?:please\s+)?(?:call me|my name is|my preferred name is|ra
 const FORGET_NAME = /\b(?:forget|remove|delete|clear|erase)\s+(?:my|the)\s+name\b|\bstop calling me\b/iu;
 const BARE_GREETING = /^\s*(?:hi|hello|hey|hiya|howzit|heita|sawubona|molo|dumela|good (?:morning|afternoon|evening))(?:\s+(?:mrai|there))?\s*[!.?]*\s*$/iu;
 
+// Names only ever contain letters, marks, apostrophes, spaces and hyphens, so wrapping
+// one in asterisks (WhatsApp bold) is safe. The saved name itself is never changed.
 export const NAME_MESSAGES = Object.freeze({
+  welcome_ask: "Welcome! I'm *mrAI*, your personal AI assistant. What would you like me to call you? You can skip this if you prefer.",
   ask: "By the way, what would you like me to call you? You can skip this if you prefer.",
-  greeting: name => "Welcome back, " + name + ". How may I help you?",
-  nice_to_meet_you: name => "Nice to meet you, " + name + ".",
-  updated: name => "Got it. I'll call you " + name + " from now on.",
+  greeting: name => "Welcome back, *" + name + "*. How may I help you?",
+  nice_to_meet_you: (name, withMenu = false) => "Thanks, *" + name + "*. Nice to meet you! " +
+    (withMenu ? "I can help with the following, or anything else you need:" : "How may I help you?"),
+  updated: name => "Got it. I'll call you *" + name + "* from now on.",
   forgotten: "Done. I've forgotten your name.",
   skipped: "No problem. How may I help you?"
 });

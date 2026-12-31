@@ -28,8 +28,7 @@ function fit(text) {
   const chars = Array.from(String(text || ""));
   return chars.length <= MAX_WHATSAPP_LENGTH ? chars.join("") : chars.slice(0,MAX_WHATSAPP_LENGTH).join("");
 }
-function overview(entries) {
-  if (!entries.length) return REPLY_TEMPLATES_V2.informational_empty;
+function overviewLines(entries) {
   const lines = [];
   for (const status of ["available","intake_only","coming_soon","unconfigured"]) {
     const group = entries.filter(entry => entry.status === status);
@@ -57,7 +56,20 @@ function overview(entries) {
       lines.push("• " + entry.label + " — " + (STATUS_LABELS[entry.status] || "status unavailable"));
     }
   }
-  return fit("Hi! I'm mrAI.\n" + lines.join("\n") + "\n…and other government services.");
+  return lines;
+}
+function overview(entries) {
+  if (!entries.length) return REPLY_TEMPLATES_V2.informational_empty;
+  return fit("Hi! I'm mrAI.\n" + overviewLines(entries).join("\n") + "\n…and other government services.");
+}
+const HEADING_LINES = new Set(Object.values(STATUS_HEADINGS));
+// The same list as the "Hi" overview, without the greeting line and with the group
+// headings in WhatsApp bold. Used right after a new user shares their name.
+export function composeMenuList(catalogue) {
+  const entries = entriesOf(catalogue);
+  if (!entries.length) return "";
+  const lines = overviewLines(entries).map(line => HEADING_LINES.has(line) ? "*" + line + "*" : line);
+  return fit(lines.join("\n") + "\n…and other government services.");
 }
 function nextStep(entries) {
   const working = entries.filter(entry => entry.status === "available" || entry.status === "intake_only")

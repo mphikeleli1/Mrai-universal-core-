@@ -51,9 +51,19 @@ test("names with digits, symbols, or too long are rejected", () => {
   assert.equal(cleanName("a".repeat(41)), null);
   assert.equal(cleanName("One Two Three Four"), null);
   assert.equal(cleanName(""), null);
+  assert.equal(cleanName("*Sipho*"), null);
+  assert.equal(cleanName("Sip_ho"), null);
 });
 
-test("messages use the saved name", () => {
-  assert.equal(NAME_MESSAGES.greeting("Sipho"), "Welcome back, Sipho. How may I help you?");
-  assert.equal(NAME_MESSAGES.nice_to_meet_you("Sipho"), "Nice to meet you, Sipho.");
+test("messages use the saved name, in bold", () => {
+  assert.equal(NAME_MESSAGES.greeting("Sipho"), "Welcome back, *Sipho*. How may I help you?");
+  assert.equal(NAME_MESSAGES.nice_to_meet_you("Sipho", true),
+    "Thanks, *Sipho*. Nice to meet you! I can help with the following, or anything else you need:");
+  assert.equal(NAME_MESSAGES.nice_to_meet_you("Sipho"), "Thanks, *Sipho*. Nice to meet you! How may I help you?");
+  assert.equal(NAME_MESSAGES.updated("Sip"), "Got it. I'll call you *Sip* from now on.");
+});
+
+test("the welcome asks for a name without demanding one", () => {
+  assert.match(NAME_MESSAGES.welcome_ask, /^Welcome! I'm \*mrAI\*, your personal AI assistant\. What would you like me to call you\?/);
+  assert.match(NAME_MESSAGES.welcome_ask, /skip/);
 });
