@@ -3,8 +3,10 @@ import { decideIntakeReply } from "../../core/intake/reply-policy.js";
 import { REPLY_TEMPLATES_V1 } from "../../core/intake/reply-templates.v1.js";
 import { composeIntakeReply } from "../../core/intake/reply-composer.v2.js";
 import { sha256Hex } from "../../core/security/canonical-json.js";
+import { MESSAGES } from "../../core/messages/message-catalogue.js";
+import { guardClarification } from "../../core/messages/message-guard.js";
 
-const FALLBACK_CLARIFICATION = REPLY_TEMPLATES_V1.clarification_fallback;
+const FALLBACK_CLARIFICATION = MESSAGES.clarification_fallback;
 function uniqueConflict(error) { return /unique constraint|constraint failed/i.test(String(error?.message||error)); }
 export function classifyIntakeFailure(error) {
   const code=String(error?.code||error?.cause?.code||"").toUpperCase();
@@ -28,6 +30,11 @@ function safeClarification(text) {
   if (reason) {
     console.warn("INTAKE_CLARIFICATION_REJECTED",reason);
     return FALLBACK_CLARIFICATION;
+  }
+  const guarded=guardClarification(text);
+  if (guarded.replaced) {
+    console.warn("INTAKE_CLARIFICATION_REPLACED reason="+guarded.reason);
+    return guarded.text;
   }
   return text;
 }
