@@ -11,6 +11,7 @@ This log records decision status. A proposal is not an approval. Only B can appr
 - **DEFERRED_BY_B** — B explicitly deferred it.
 - **SUPERSEDED** — replaced by a later recorded decision; retain the history.
 - **UNRESOLVED** — insufficient information or approval evidence.
+- **GOVERNING_CONSTRAINT** — an established product or safety rule already given by B; it is not an implementation approval.
 
 ## Recorded governing decisions and constraints
 
@@ -23,6 +24,10 @@ This log records decision status. A proposal is not an approval. Only B can appr
 | GOV-005 | Bootstrap and testing remain free-tier only; stop at limits; no paid upgrade/spend without B's separate approval. | GOVERNING_CONSTRAINT | B's recorded project instruction. |
 | GOV-006 | No live/production action, migration, deployment, live data collection or WhatsApp message without separate explicit approval for that exact action. | GOVERNING_CONSTRAINT | B's recorded project instruction. |
 | GOV-007 | No merge without independent review, exact-head test evidence and B's separate merge approval. | GOVERNING_CONSTRAINT | B's recorded project instruction. |
+| JOB-001 | Phase-one jobs service is candidate-first and free to candidates. No candidate access fees, intermediary charges, paid priority, guaranteed placement or preferential access. | GOVERNING_CONSTRAINT | B's prior explicit product constraints, 14 December 2026. |
+| JOB-002 | One WhatsApp number represents one user in phase one. No helper accounts, shared journeys or third-party CV/application approval. Candidate owns their profile/CV; CVs are not sold or resold; applications are made in candidate identity with that candidate's specific approval. | GOVERNING_CONSTRAINT | B's prior explicit product constraints, 14 December 2026. |
+| JOB-003 | mrAI should help candidates identify and clearly describe their skills and experience for CVs and job discovery, with the candidate confirming accuracy. | PRODUCT_REQUIREMENT — APPROVAL EVIDENCE TO BE LINKED | Recorded as a product requirement from B's current instruction; exact earlier wording/source reference not recovered in this log. |
+| UX-001 | User-facing communication must use plain everyday language, explain unavoidable official terminology, and not assume the person knows technical, government, legal or recruitment jargon. | PRODUCT_REQUIREMENT — APPROVAL EVIDENCE TO BE LINKED | Recorded from B's current instruction; preserve as product requirement. |
 | R9-001 | IRR Option A versus Option B. Option B is proposed in the received Revision 9 material. | UNRESOLVED — NOT APPROVED | Revision 9 section 20 decision 1; counsel review required. |
 | R9-002 | Option B encrypted payload schema and migration approach. | PROPOSED — NOT APPROVED | Revision 9 sections 4 and 20. |
 | R9-003 | Key-management approach, secret naming, registry, rewrap and optional escrow. | PROPOSED — NOT APPROVED | Revision 9 sections 4 and 20. |
