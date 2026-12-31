@@ -59,11 +59,17 @@ function overview(entries) {
   }
   return fit("Hi! I'm mrAI.\n" + lines.join("\n") + "\n…and other government services.");
 }
-function unsupportedReply(entries) {
+function nextStep(entries) {
   const working = entries.filter(entry => entry.status === "available" || entry.status === "intake_only")
     .map(entry => entry.label).filter(Boolean);
   const now = working.length ? " Right now I can help with: " + working.join(", ") + "." : "";
-  return REPLY_TEMPLATES_V2.unsupported + now + REPLY_TEMPLATES_V2.unsupported_hint;
+  return now + REPLY_TEMPLATES_V2.unsupported_hint;
+}
+function unsupportedReply(entries) {
+  return REPLY_TEMPLATES_V2.unsupported + nextStep(entries);
+}
+function comingSoonReply(label, entries) {
+  return REPLY_TEMPLATES_V2.coming_soon.replace("{{capability_label}}",label) + nextStep(entries);
 }
 export function composeIntakeReply({interpretation,catalogue=[],decision=null}={}) {
   if (!interpretation || !["propose","clarify","informational","unsupported","refuse"].includes(interpretation.kind)) {
@@ -78,14 +84,14 @@ export function composeIntakeReply({interpretation,catalogue=[],decision=null}={
     reply = "I've recorded your request for " + entry.label + "." +
       (entry.status === "intake_only" ? " Building it is coming soon." : "");
   } else if (decision?.reply === "coming_soon") {
-    reply = REPLY_TEMPLATES_V2.coming_soon.replace("{{capability_label}}",entry?.label || "This capability");
+    reply = comingSoonReply(entry?.label || "This capability",entries);
   } else if (decision?.reply === "unconfigured") {
     reply = (entry?.label || "This capability") + " is not configured yet, so I cannot currently use or start it.";
   } else if (entry?.status === "unconfigured" && ["propose","clarify","informational"].includes(interpretation.kind)) {
     reply = entry.label + " is not configured yet, so I cannot currently use or start it.";
   } else if (interpretation.kind === "refuse") reply = REPLY_TEMPLATES_V2.refuse;
   else if (entry?.status === "coming_soon" && ["propose","clarify"].includes(interpretation.kind)) {
-    reply = REPLY_TEMPLATES_V2.coming_soon.replace("{{capability_label}}",entry.label);
+    reply = comingSoonReply(entry.label,entries);
   } else if (interpretation.kind === "clarify") reply = interpretation.clarification || REPLY_TEMPLATES_V2.unsupported;
   else if (interpretation.kind === "informational") {
     if (!entry) reply = overview(entries);
