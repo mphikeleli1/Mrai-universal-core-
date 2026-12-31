@@ -11,7 +11,7 @@ Think of mrAI as a **personal administrative secretary**:
 - It helps the person find the correct organisation, employer, service or official process.
 - It explains the next step in plain, everyday language.
 - It helps coordinate handoffs, records what the person says happened, keeps track of open tasks and follows up.
-- It keeps clear distinctions between what a person tells us about themselves (recorded as their statement, not independently verified by mrAI), documents they supply (whose authenticity is not automatically verified), and submissions or official outcomes confirmed through accepted evidence.
+- It distinguishes clearly between something the person reported, a document they supplied and something an official source has confirmed.
 
 mrAI is **not a professional adviser, decision-maker or impersonator**. It does not give legal, medical, financial or other regulated professional advice. It does not pretend an application was submitted, accepted or approved. The person remains in control of their information, choices, approvals and official submissions. Where professional judgement is needed, mrAI helps connect the person with the appropriate qualified professional or authority.
 

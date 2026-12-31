@@ -1,6 +1,6 @@
 # Work Package: Plain-Language Message Layer
 
-**Status:** Scope approved by B on 31 December 2026 for documentation and for reading the live reply paths. Code is not yet written. Each step below still needs B's explicit approval before it starts: code branch, tests, merge and deployment.
+**Status:** Scope approved by B on 31 December 2026. Step 1 (message catalogue, wording rules, wording check, and wiring into the failure replies, the received-message reply and the AI clarification check) was merged to main in PR #70 on 31 December 2026 and is not yet deployed. The remaining items in scope below (reply-composer menu wording, merging the v1 and v2 templates, a check at the outbox, and counts of blocked messages) are not started. Each further step, and deployment, still needs B's explicit approval.
 
 **Decision reference:** JOB-010 (proposed), UX-001 (product requirement).
 
@@ -14,7 +14,7 @@ Clarification questions: the AI may write the question for the person's situatio
 
 The check covers: one question at a time, a short length (about 25 words), a list of hard words with plain replacements, and a clear next step. It also keeps the existing block on links, emails, phone numbers, long digit runs and password words.
 
-## What the live code does today (read on main at 3bd16eed)
+## What the live code did before PR #70 (read on main at 3bd16eed)
 
 Reply wording is spread across several places:
 
