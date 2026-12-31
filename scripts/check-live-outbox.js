@@ -1,4 +1,5 @@
 import { assertLiveDatabaseName } from "./guard-live-target.js";
+import { OUTBOX_GUARD_SQL } from "./live-outbox-guard.js";
 
 const accountId = process.env.CLOUDFLARE_ACCOUNT_ID;
 const token = process.env.CLOUDFLARE_API_TOKEN;
@@ -12,7 +13,7 @@ const response = await fetch(
   {
     method: "POST",
     headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
-    body: JSON.stringify({ sql: "SELECT COUNT(*) AS pending FROM outbound_messages WHERE status IN ('PENDING','SENDING')" })
+    body: JSON.stringify({ sql: OUTBOX_GUARD_SQL })
   }
 );
 const payload = await response.json().catch(() => null);
@@ -20,8 +21,8 @@ if (!response.ok || payload?.success !== true || !Array.isArray(payload.result))
   throw new Error("Unable to verify pending outbound queue; refusing to enable outbound");
 }
 const row = payload.result.flatMap(item => item.results ?? []).find(item => item && Object.hasOwn(item, "pending"));
-const pending = Number(row?.pending);
+const pending = typeof row?.pending === "number" ? row.pending : Number.NaN;
 if (!Number.isSafeInteger(pending) || pending !== 0) {
-  throw new Error("Outbound enable blocked: pending queue is non-empty or could not be verified");
+  throw new Error("Outbound enable blocked: pending, sending or unknown outbound messages exist, or the queue could not be verified");
 }
 process.stdout.write("Pending outbound queue: 0. Enable check: PASS.\n");
