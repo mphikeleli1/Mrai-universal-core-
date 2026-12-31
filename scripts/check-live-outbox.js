@@ -21,7 +21,7 @@ if (!response.ok || payload?.success !== true || !Array.isArray(payload.result))
   throw new Error("Unable to verify pending outbound queue; refusing to enable outbound");
 }
 const row = payload.result.flatMap(item => item.results ?? []).find(item => item && Object.hasOwn(item, "pending"));
-const pending = Number(row?.pending);
+const pending = typeof row?.pending === "number" ? row.pending : Number.NaN;
 if (!Number.isSafeInteger(pending) || pending !== 0) {
   throw new Error("Outbound enable blocked: pending, sending or unknown outbound messages exist, or the queue could not be verified");
 }
