@@ -4,6 +4,9 @@ import { createSweepTelemetry, observeSweep } from "./infrastructure/observabili
 import { keepTyping } from "./infrastructure/channel/typing.js";
 
 const MAX_WEBHOOK_BODY_BYTES = 256 * 1024;
+// Background work after the webhook response is cut off by the platform at about 30 seconds.
+// The fast path stops starting new AI attempts that could not finish inside this budget.
+const FAST_PATH_BUDGET_MS = 26000;
 
 function response(status) {
   return new Response(null, { status });
@@ -146,7 +149,7 @@ async function handleWebhook(request, env, ctx) {
       // Start work now instead of waiting for the next scheduled sweep. The response below
       // is still returned immediately; the scheduled sweep remains the backstop.
       if (env.INTERPRETER_ENABLED === "on" && typeof ctx?.waitUntil === "function") {
-        ctx.waitUntil(runtime.sweeper.runInboundFastPath().catch(() => {
+        ctx.waitUntil(runtime.sweeper.runInboundFastPath({ deadlineMs: Date.now() + FAST_PATH_BUDGET_MS }).catch(() => {
           console.warn("INBOUND_FAST_PATH_FAILED");
         }));
       }
