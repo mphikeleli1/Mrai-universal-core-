@@ -22,7 +22,7 @@ test("greeting and mrAI overview list catalogue labels and honest statuses",()=>
   assert.equal(reply,[
     "Hi! I'm mrAI.",
     "What I can do now:",
-    "• CV and job applications — intake only",
+    "• CV and job applications — I can start this",
     "Coming soon:",
     "• WorkLife OS",
     "• Government Services OS",
@@ -41,13 +41,13 @@ test("greeting and mrAI overview list catalogue labels and honest statuses",()=>
     "• Food and groceries — coming soon",
     "• Travel bookings — coming soon",
     "• CCMA help — coming soon",
-    "Not configured:",
-    "• Email assistant — not configured",
+    "Not set up yet:",
+    "• Email assistant — not set up yet",
     "…and other government services."
   ].join("\n"));
 });
 test("known informational capability returns its approved description",()=>{
-  assert.match(composeIntakeReply({interpretation:interpretation("informational",{capability_id:cv.id}),catalogue:CAPABILITY_CATALOGUE}),/^Intake only: /);
+  assert.match(composeIntakeReply({interpretation:interpretation("informational",{capability_id:cv.id}),catalogue:CAPABILITY_CATALOGUE}),/^Right now: /);
 });
 test("CV proposal confirms only that the request was recorded; informational keeps the catalogue description",()=>{
   const value=interpretation("propose",{capability_id:cv.id});
@@ -58,7 +58,7 @@ test("CV proposal confirms only that the request was recorded; informational kee
   assert.match(reply,/I've recorded your request for CV and job applications/);
   assert.match(reply,/Building it is coming soon/);
   assert.doesNotMatch(reply,/ask you/i);
-  assert.match(composeIntakeReply({interpretation:interpretation("informational",{capability_id:cv.id}),catalogue:CAPABILITY_CATALOGUE}),/^Intake only: /);
+  assert.match(composeIntakeReply({interpretation:interpretation("informational",{capability_id:cv.id}),catalogue:CAPABILITY_CATALOGUE}),/^Right now: /);
 });
 test("food capability proposal returns its coming-soon reply and null-id informational returns the overview",()=>{
   const food=CAPABILITY_CATALOGUE.get("food_and_groceries");
@@ -84,9 +84,9 @@ test("informational capability replies are honest for every catalogue status and
     assert.equal(decision.createTask,false); assert.equal(decision.initialState,null);
     const reply=composeIntakeReply({interpretation:value,decision,catalogue});
     if (status==="available") assert.equal(reply,entry.description.en);
-    if (status==="intake_only") assert.match(reply,/^Intake only: /);
+    if (status==="intake_only") assert.match(reply,/^Right now: /);
         else if (status==="coming_soon") assert.match(reply,/It is coming soon and/);
-    if (status==="unconfigured") { assert.match(reply,/cannot currently use or start it/); assert.doesNotMatch(reply,/ready to use|available|connected|ready\./i); }
+    if (status==="unconfigured") { assert.match(reply,/can't use or start it/); assert.doesNotMatch(reply,/ready to use|available|connected|ready\./i); }
   }
 });
 test("informational with a known id and propose with a coming-soon id create no task",()=>{
@@ -119,7 +119,7 @@ test("unconfigured capabilities are never presented as usable and never create t
   for (const kind of ["propose","clarify","informational"]) {
     const value=interpretation(kind,{capability_id:entry.id,clarification:kind==="clarify"?"Which passport?":null});
     const reply=composeIntakeReply({interpretation:value,catalogue:unconfigured});
-    assert.match(reply,/not configured yet/);
+    assert.match(reply,/not set up yet/);
     assert.doesNotMatch(reply,/ready to use|available|connected|ready\./i);
     if (kind==="propose" || kind==="clarify") {
       const decision=decideIntakeReply({interpretation:value,capabilityPack:entry,
@@ -129,7 +129,7 @@ test("unconfigured capabilities are never presented as usable and never create t
     }
   }
   const overview=composeIntakeReply({interpretation:interpretation("informational"),catalogue:unconfigured});
-  assert.match(overview,/Passport renewal — not configured/);
+  assert.match(overview,/Passport renewal — not set up yet/);
 });
 test("every intake decision across every catalogue status has a truthful composed reply",()=>{
   const statuses=["available","intake_only","coming_soon","unconfigured"];
@@ -155,22 +155,22 @@ test("every intake decision across every catalogue status has a truthful compose
       } else if (kind==="propose" && status==="unconfigured") {
         assert.equal(decision.reply,"unconfigured");
         assert.equal(decision.createTask,false);
-        assert.match(reply,/not configured/i);
+        assert.match(reply,/not set up yet/i);
         assert.doesNotMatch(reply,/usable|available|connected|ready/i);
       }
       if (kind==="informational" && status!=="unconfigured") {
         assert.equal(decision.reply,"informational");
         if (status==="available") assert.equal(reply,entry.description.en);
-        else if (status==="intake_only") assert.match(reply,/^Intake only: /);
+        else if (status==="intake_only") assert.match(reply,/^Right now: /);
         else if (status==="coming_soon") assert.match(reply,/It is coming soon and/);
       }
       if (kind==="informational" && status==="unconfigured") {
-        assert.match(reply,/not configured/i);
+        assert.match(reply,/not set up yet/i);
         assert.doesNotMatch(reply,/ask you|usable|available|connected|ready/i);
       }
       if (kind==="clarify" && ["coming_soon","unconfigured"].includes(status)) {
         assert.equal(decision.createTask,false);
-        assert.match(reply,status==="coming_soon"?/coming soon/i:/not configured/i);
+        assert.match(reply,status==="coming_soon"?/coming soon/i:/not set up yet/i);
       }
       if (kind==="unsupported") assert.match(reply,/can't help with that request yet/i);
       if (kind==="refuse") assert.match(reply,/can't assist with that request/i);
@@ -236,7 +236,7 @@ test("full catalogue stays within the prompt budget and overview nests shared ca
 
   const overview=composeIntakeReply({interpretation:interpretation("informational"),catalogue:CAPABILITY_CATALOGUE});
   assert.match(overview,/Coming soon:/);
-  assert.match(overview,/Not configured:/);
+  assert.match(overview,/Not set up yet:/);
   assert.match(overview,/What I can do now:/);
   assert.equal((overview.match(/Chief of Staff/g)||[]).length,2);
   assert.match(overview,/Government Services OS/);
