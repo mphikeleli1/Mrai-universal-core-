@@ -1,3 +1,5 @@
+import { withSignature } from "../../core/messages/signature.js";
+
 function parseClosedPayload(plaintext, allowedFields, label) {
   let value;
   try { value = JSON.parse(plaintext); } catch { throw new TypeError("Invalid " + label + " payload"); }
@@ -83,7 +85,7 @@ export function createChannelOutboxDrainer({
         const sent = await channelPort.send({
           deliveryClass: claim.deliveryClass,
           recipient: chatId,
-          text: outboundText
+          text: withSignature(outboundText)
         });
         if (sent?.outcome === "accepted" && typeof sent.providerMessageId === "string" && sent.providerMessageId) {
           outcome = "accepted";

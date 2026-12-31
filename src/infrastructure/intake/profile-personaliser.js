@@ -1,6 +1,8 @@
 import {
   NAME_MESSAGES, parseNameAnswer, parseCallMe, isForgetNameRequest, isBareGreeting
 } from "../../core/profile/name-rules.js";
+import { composeMenuList } from "../../core/intake/reply-composer.v2.js";
+import { CAPABILITY_CATALOGUE } from "../../core/capabilities/catalogue.v1.js";
 
 // Reply kinds where it is natural to add the one-time name question.
 const ASKABLE = new Set([
@@ -10,7 +12,9 @@ const ASKABLE = new Set([
 // Adjusts the already-chosen reply for the preferred-name feature. It never changes what task
 // is created. If anything goes wrong it returns the normal reply untouched, and it never logs
 // the user's message or name.
-export function createProfilePersonaliser({ db, payloadSealer, profileRepository }) {
+export function createProfilePersonaliser({
+  db, payloadSealer, profileRepository, capabilityRegistry = CAPABILITY_CATALOGUE
+}) {
   if (!db?.prepare || typeof payloadSealer?.open !== "function" ||
       typeof profileRepository?.get !== "function") {
     throw new TypeError("Profile personaliser dependencies are incomplete");
@@ -32,6 +36,10 @@ export function createProfilePersonaliser({ db, payloadSealer, profileRepository
       ciphertextB64: row.ciphertext_b64, authTagB64: row.auth_tag_b64
     }));
     return body?.type === "text" && typeof body.text === "string" ? body.text : null;
+  }
+
+  function menuText() {
+    try { return composeMenuList(capabilityRegistry); } catch { return ""; }
   }
 
   return Object.freeze({
@@ -57,8 +65,9 @@ export function createProfilePersonaliser({ db, payloadSealer, profileRepository
           if (plain) {
             const answer = parseNameAnswer(text);
             if (answer.kind === "name") {
-              return result(NAME_MESSAGES.nice_to_meet_you(answer.name),
-                [profileRepository.prepareSetName(userId, answer.name, now)]);
+              const menu = menuText();
+              const message = NAME_MESSAGES.nice_to_meet_you(answer.name, menu !== "") + (menu ? "\n\n" + menu : "");
+              return result(message, [profileRepository.prepareSetName(userId, answer.name, now)]);
             }
             if (answer.kind === "skip") {
               return result(NAME_MESSAGES.skipped, [profileRepository.prepareClearAwaiting(userId, now)]);
@@ -70,6 +79,11 @@ export function createProfilePersonaliser({ db, payloadSealer, profileRepository
           return result(NAME_MESSAGES.greeting(profile.preferredName), []);
         }
         if (!profile && ASKABLE.has(decision.reply)) {
+          // A brand-new user who just says hello gets a proper welcome and the question.
+          if (decision.reply === "informational" && isBareGreeting(text)) {
+            return result(NAME_MESSAGES.welcome_ask, [profileRepository.prepareMarkAsked(userId, now)]);
+          }
+          // Anyone else is helped first; the question is added at the end.
           return result(reply + "\n\n" + NAME_MESSAGES.ask, [profileRepository.prepareMarkAsked(userId, now)]);
         }
         return unchanged;
