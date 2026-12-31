@@ -136,6 +136,9 @@ function invalidOutputDiagnostics(failureClass, failureSubClass=null, diagnostic
   const invalidSub = subAllowed.has(failureSubClass) ? failureSubClass : null;
   return { invalidClass, invalidDetail, invalidSub };
 }
+// Longest time one AI attempt may take. A new attempt is only started when it could
+// still finish before the caller's deadline.
+const ATTEMPT_BUDGET_MS = 20000;
 function timeoutCall(promise, ms) {
   return new Promise(resolve=>{
     const timer=setTimeout(()=>resolve({outcome:"error",reason:"TIMEOUT"}),ms);
@@ -192,7 +195,7 @@ export function createInterpretationRunner({
   }
 
   return Object.freeze({
-    async runOne({excluded=[]}={}) {
+    async runOne({excluded=[],deadlineMs=null}={}) {
       await recordRunnerEvent("RUN_INVOKED");
       if (enabled !== "on") {
         await recordRunnerEvent("RUN_DISABLED");
@@ -294,6 +297,23 @@ export function createInterpretationRunner({
         let completed=false;
         for (let index=0;index<ATTEMPT_SEQUENCE.length;index++) {
           const role=ATTEMPT_SEQUENCE[index];
+          // Fast path only: if the next attempt could not finish before the deadline, hand the job
+          // back now so the scheduled sweep can retry it soon, instead of being cut off mid-attempt.
+          if (index>0 && Number.isFinite(deadlineMs) && typeof jobRepository.releaseForRetry==="function" &&
+              Date.now()+ATTEMPT_BUDGET_MS>deadlineMs) {
+            let released=null;
+            try { released=await jobRepository.releaseForRetry({job,reservation,gate:usageGate,operationType}); }
+            catch { console.warn("INTERPRETATION_RELEASE_UNAVAILABLE"); }
+            if (released?.status==="released") {
+              const nextGeneration=Number.isSafeInteger(job.generation) ? job.generation+1 : candidate.generation+1;
+              if (Array.isArray(excluded) && excluded.length<10) excluded.push({jobId:job.job_id,generation:nextGeneration});
+              return Object.freeze({status:"released"});
+            }
+            excludeCandidate(excluded,candidate);
+            return released
+              ? Object.freeze({status:"claim_lost"})
+              : Object.freeze({status:"deferred",reason:"RELEASE_UNAVAILABLE"});
+          }
           let response;
           let durationMs=null;
           const attemptStartedAt=Date.now();
