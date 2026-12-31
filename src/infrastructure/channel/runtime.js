@@ -11,6 +11,7 @@ import { createD1ChannelConversationRepository } from "../d1/channel-conversatio
 import { createD1ChannelInboundRepository } from "../d1/channel-inbound-repository.js";
 import { createD1ChannelOutboxRepository } from "../d1/channel-outbox-repository.js";
 import { createD1InterpretationJobRepository } from "../interpretation/job-repository.js";
+import { createReleaseForRetry } from "../interpretation/release-for-retry.js";
 import { createInterpretationRunner } from "../interpretation/runner.js";
 import { createFakeInterpreter } from "../interpretation/fake-interpreter.js";
 import { createCloudflareAiInterpreter } from "../interpretation/cloudflare-ai-interpreter.js";
@@ -70,7 +71,11 @@ export function createChannelRuntime(env, { fetchImpl = fetch, telemetry = null 
   const usageGate = selectUsageGate({
     configuredGate,appEnv: env.APP_ENV,enforcement: env.USAGE_ENFORCEMENT
   });
-  const interpretationJobs = createD1InterpretationJobRepository(env.DB,{clock,idGenerator});
+  const baseInterpretationJobs = createD1InterpretationJobRepository(env.DB,{clock,idGenerator});
+  const interpretationJobs = Object.freeze({
+    ...baseInterpretationJobs,
+    releaseForRetry: createReleaseForRetry(env.DB,{clock})
+  });
   const taskRepository = createD1TaskRepository(env.DB,{now:()=>new Date(clock.now())});
   const capabilityRegistry = CAPABILITY_CATALOGUE;
   const contextProvider = createD1IntakeContextProvider({db:env.DB,payloadSealer,capabilityRegistry});
