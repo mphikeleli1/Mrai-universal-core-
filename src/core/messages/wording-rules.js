@@ -23,7 +23,7 @@ const HARD_PATTERNS = Object.freeze(Object.keys(HARD_WORDS).map(word => new RegE
 
 function fail(reason) { return Object.freeze({ ok: false, reason }); }
 function words(text) { return text.split(/\s+/).filter(Boolean); }
-function sentences(text) { return text.split(/[.!?]+/).map(part => part.trim()).filter(Boolean); }
+function sentences(text) { return text.split(/[.!?\n]+/).map(part => part.trim()).filter(Boolean); }
 
 export function checkPlainText(text) {
   if (typeof text !== "string" || !text.trim()) return fail("EMPTY");

@@ -3,15 +3,15 @@ import { REPLY_TEMPLATES_V2 } from "./reply-templates.v2.js";
 const MAX_WHATSAPP_LENGTH = 4096;
 const STATUS_LABELS = Object.freeze({
   available:"available",
-  intake_only:"intake only",
+  intake_only:"I can start this",
   coming_soon:"coming soon",
-  unconfigured:"not configured"
+  unconfigured:"not set up yet"
 });
 const STATUS_HEADINGS = Object.freeze({
   available:"Available:",
   intake_only:"What I can do now:",
   coming_soon:"Coming soon:",
-  unconfigured:"Not configured:"
+  unconfigured:"Not set up yet:"
 });
 function entriesOf(catalogue) {
   if (Array.isArray(catalogue)) return catalogue;
@@ -83,6 +83,9 @@ function unsupportedReply(entries) {
 function comingSoonReply(label, entries) {
   return REPLY_TEMPLATES_V2.coming_soon.replace("{{capability_label}}",label) + nextStep(entries);
 }
+function notSetUpReply(label) {
+  return label + " is not set up yet, so I can't use or start it.";
+}
 export function composeIntakeReply({interpretation,catalogue=[],decision=null}={}) {
   if (!interpretation || !["propose","clarify","informational","unsupported","refuse"].includes(interpretation.kind)) {
     throw new TypeError("Validated interpretation required");
@@ -98,9 +101,9 @@ export function composeIntakeReply({interpretation,catalogue=[],decision=null}={
   } else if (decision?.reply === "coming_soon") {
     reply = comingSoonReply(entry?.label || "This capability",entries);
   } else if (decision?.reply === "unconfigured") {
-    reply = (entry?.label || "This capability") + " is not configured yet, so I cannot currently use or start it.";
+    reply = notSetUpReply(entry?.label || "This service");
   } else if (entry?.status === "unconfigured" && ["propose","clarify","informational"].includes(interpretation.kind)) {
-    reply = entry.label + " is not configured yet, so I cannot currently use or start it.";
+    reply = notSetUpReply(entry.label);
   } else if (interpretation.kind === "refuse") reply = REPLY_TEMPLATES_V2.refuse;
   else if (entry?.status === "coming_soon" && ["propose","clarify"].includes(interpretation.kind)) {
     reply = comingSoonReply(entry.label,entries);
@@ -112,7 +115,7 @@ export function composeIntakeReply({interpretation,catalogue=[],decision=null}={
       if (entry.status === "coming_soon") {
         reply = /coming soon/i.test(description) ? description : description + " It is coming soon and isn't available yet.";
       }
-      else if (entry.status === "intake_only") reply = "Intake only: " + description;
+      else if (entry.status === "intake_only") reply = "Right now: " + description;
       else reply = description;
     }
   } else if (interpretation.kind === "unsupported") {
