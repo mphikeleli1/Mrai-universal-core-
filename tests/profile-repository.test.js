@@ -41,16 +41,25 @@ test("asking, saving, updating and forgetting a name", async () => {
   const { db, adapter, repo } = await setup();
   try {
     await adapter.batch([repo.prepareMarkAsked("user-1", NOW)]);
-    assert.deepEqual(await repo.get("user-1"), { preferredName: null, nameAsked: true });
+    assert.deepEqual(await repo.get("user-1"), { preferredName: null, nameAsked: true, awaitingName: true });
 
     await adapter.batch([repo.prepareSetName("user-1", "Sipho", NOW)]);
-    assert.deepEqual(await repo.get("user-1"), { preferredName: "Sipho", nameAsked: true });
+    assert.deepEqual(await repo.get("user-1"), { preferredName: "Sipho", nameAsked: true, awaitingName: false });
 
     await adapter.batch([repo.prepareSetName("user-1", "Sip", NOW)]);
     assert.equal((await repo.get("user-1")).preferredName, "Sip");
 
     await adapter.batch([repo.prepareForgetName("user-1", NOW)]);
-    assert.deepEqual(await repo.get("user-1"), { preferredName: null, nameAsked: true });
+    assert.deepEqual(await repo.get("user-1"), { preferredName: null, nameAsked: true, awaitingName: false });
+  } finally { db.close(); }
+});
+
+test("skipping stops the waiting and does not re-ask", async () => {
+  const { db, adapter, repo } = await setup();
+  try {
+    await adapter.batch([repo.prepareMarkAsked("user-1", NOW)]);
+    await adapter.batch([repo.prepareClearAwaiting("user-1", NOW)]);
+    assert.deepEqual(await repo.get("user-1"), { preferredName: null, nameAsked: true, awaitingName: false });
   } finally { db.close(); }
 });
 
