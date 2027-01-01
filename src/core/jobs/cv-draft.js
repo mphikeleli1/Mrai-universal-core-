@@ -102,8 +102,9 @@ export function renderPrivateCvDraft(draft) {
   record(draft, ["version", "kind", "status", "name", "workHistory", "education", "skills", "delivery"], "CV draft");
   if (draft.version !== 1 || draft.kind !== "private_cv_draft" ||
       draft.status !== "AWAITING_CANDIDATE_REVIEW" || draft.delivery !== "PRIVATE_ONLY" ||
-      !Array.isArray(draft.workHistory) || !Array.isArray(draft.education) ||
-      !Array.isArray(draft.skills)) {
+      !Array.isArray(draft.workHistory) || draft.workHistory.length > MAX_ITEMS ||
+      !Array.isArray(draft.education) || draft.education.length > MAX_ITEMS ||
+      !Array.isArray(draft.skills) || draft.skills.length > MAX_ITEMS) {
     throw new TypeError("CV draft is not ready for private review");
   }
   const lines = [requiredText(draft.name, MAX_NAME, "Candidate name")];
