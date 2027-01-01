@@ -89,3 +89,8 @@ Do not write PASS without exact commit and test evidence. Do not write MERGED or
 - **Merge approval:** Not requested or granted.
 - **Migration / deployment / live actions:** None. No real candidate data, uploads, WhatsApp messages or runtime activation.
 - **Next dependency:** Run exact-head repository CI, perform adversarial review of the pure helper and obtain independent review before any merge approval is considered.
+
+
+## Dated correction — JOB-012 test-count record — 1 January 2027 (SAST)
+
+This correction supplements, and does not erase, the earlier JOB-012 entry above. The earlier “8 passed” figure is not accepted as the correct count for the current test file. The current `tests/jobs-cv-draft.test.js` contains 14 test cases. The focused command is `node --test tests/jobs-cv-draft.test.js` (Node.js v22.16.0). The corrected exact-head run and its commit SHA will be recorded in a further dated evidence entry after the updated branch CI completes; no PASS is claimed here.

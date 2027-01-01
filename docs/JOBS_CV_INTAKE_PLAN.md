@@ -1,6 +1,6 @@
 # Jobs: CV Intake Plan
 
-**Status:** APPROVED_BY_B on 1 January 2027 (SAST), as a product plan. B later approved a narrow early-build exception (JOB-012): pure CV-draft preparation code and automated tests using synthetic data only may be built before A0/A/B. This exception does not authorise runtime activation, persistence, real candidate data, migrations, deployment, WhatsApp messaging or spending.
+**Status:** APPROVED_BY_B on 1 January 2027 (SAST), as a plan only. B replied "Approve this plan as written". This does not authorise code, migrations, deployment, live collection, messaging or spending. Build is blocked until the JOB-011 prerequisites are met.
 
 ## Scope
 
@@ -8,7 +8,7 @@ CV intake only. Out of scope: sending applications, finding vacancies, long-term
 
 ## Where it fits
 
-JOB-011 remains the placement rule for live Jobs destination activation: Jobs is a destination on the shared Core (Phase C), and Phases A0, A and B must first meet their approved completion criteria. JOB-012 permits only isolated, pure, synthetic-data implementation ahead of those phases. Additional prerequisites for live personal-data use remain: the plain-language message layer (JOB-010), an approved WhatsApp method for approving an application, and the retention and privacy foundation.
+JOB-011 (approved): Jobs is a destination on the shared Core (Phase C). Phases A0, A and B must first meet their approved completion criteria. Additional prerequisites: the plain-language message layer (JOB-010), an approved WhatsApp method for approving an application, and the retention and privacy foundation for live personal data.
 
 ## Steps
 
@@ -32,3 +32,8 @@ JOB-011 remains the placement rule for live Jobs destination activation: Jobs is
 - Sending applications: no approved WhatsApp approval method yet (typed YES is never approval).
 - Finding vacancies: criteria for genuine and open (JOB-009) not yet specified.
 - Long-term CV storage: retention period and counsel review of privacy still open.
+
+
+## Dated correction — JOB-012 early synthetic-only exception — 1 January 2027 (SAST)
+
+The original status line and JOB-011 placement wording above are retained unchanged. B later approved a narrow exception by replying exactly: “Yes”, to the explicit question: “Do you explicitly want to amend JOB-011 and move the Jobs/CV build ahead of those phases, authorising me to start a bounded, synthetic-data-only implementation?” The exception permits only isolated pure CV-draft preparation and tests with synthetic data before A0/A/B. It does not change JOB-011's live activation sequence or prerequisites and does not authorise runtime activation, persistence, real candidate data, migrations, deployment, messaging or spending.

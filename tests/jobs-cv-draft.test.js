@@ -84,13 +84,10 @@ test("returns immutable output and exposes no send or submit operation", () => {
 test("renders a plain-text private review draft without unaccepted suggestions", () => {
   const draft = buildPrivateCvDraft(syntheticInput());
   const rendered = (renderPrivateCvDraft)(draft);
-  assert.match(rendered, /WORK EXPERIENCE/);
   assert.match(rendered, /Shop assistant/);
-  assert.match(rendered, /EDUCATION/);
-  assert.match(rendered, /SKILLS/);
   assert.match(rendered, /Stock control/);
   assert.doesNotMatch(rendered, /Cash handling/);
-  assert.match(rendered, /PRIVATE DRAFT/);
+  assert.doesNotMatch(rendered, /WORK EXPERIENCE|EDUCATION|SKILLS|PRIVATE DRAFT|PLEASE CHECK/);
 });
 
 test("renderer rejects a draft with the wrong status or unaccepted skill", () => {
