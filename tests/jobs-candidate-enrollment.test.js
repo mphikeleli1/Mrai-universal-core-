@@ -180,12 +180,13 @@ test("enrolment is idempotent and a concurrent duplicate cannot create a second 
   const { db, service } = setup();
   const identityContext = await identity("user-a");
   const evidence = await consentEvidence(identityContext);
-  const results = await Promise.all([
+  const results = await Promise.allSettled([
     service.enroll({ identityContext, consentEvidence: evidence }),
     service.enroll({ identityContext, consentEvidence: evidence })
   ]);
-  assert.equal(results.filter(x => x.status === "ENROLLED").length, 1);
-  assert.equal(results.filter(x => x.status === "ALREADY_ENROLLED").length, 1);
+  assert.equal(results.filter(x => x.status === "fulfilled").length, 1);
+  assert.equal(results.filter(x => x.status === "rejected").length, 1);
+  assert.match(results.find(x => x.status === "rejected").reason.message, /already been consumed/u);
   assert.equal((await service.enroll({ identityContext, consentEvidence: evidence })).status, "ALREADY_ENROLLED");
   assert.equal(db.prepare("SELECT COUNT(*) AS n FROM jobs_candidates WHERE owner_user_id='user-a'").get().n, 1);
   db.close();
