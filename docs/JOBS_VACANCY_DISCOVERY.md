@@ -1,0 +1,47 @@
+# Jobs vacancy discovery and verification — synthetic implementation boundary
+
+## Purpose
+
+Help a candidate discover a wide range of vacancies while being honest about what is and is not verified. A vacancy is not genuine or open merely because it appears on a job board, social post, recruiter page or search result.
+
+## Evidence classes
+
+- **Verified open:** a reviewed source adapter has confirmed the employer/government source authority, the source explicitly reports the listing as open, and the source was checked within the last 24 hours. A closing date in the past always excludes it.
+- **Recheck required:** the last check is older than 24 hours. It must not be shown as currently open until rechecked.
+- **Unverified lead:** found through a job board, recruiter, social post, unknown source, or without confirmed official-source authority/open status. It may be a lead for later checking, not a confirmed opening.
+- **Closed / expired:** the source marks it closed or its closing timestamp has passed.
+- **Suspicious:** the advert asks the jobseeker to pay a fee or requests sensitive credentials. Exclude it from recommendations and do not direct a candidate to provide those details.
+
+The 24-hour freshness window is a conservative initial engineering rule, not a legal standard or a claim that every employer updates its page daily. It can be revised only through an explicit product decision and evidence.
+
+## South African source coverage to investigate
+
+The initial source research identifies these public discovery channels:
+
+1. South African Government — Government Jobs and links to departmental vacancies: https://www.gov.za/about-government/government-jobs
+2. Department of Public Service and Administration — Public Service Vacancy Circular: https://www.dpsa.gov.za/newsroom/psvc/
+3. Department of Employment and Labour — official vacancy and Employment Services for South Africa (ESSA) information: https://www.labour.gov.za/
+4. Private job boards named by government guidance include PNet, Careers24, CareerJunction, Indeed, LinkedIn and Job Mail.
+5. Employer-owned careers pages and official municipal/provincial/departmental career pages must be searched directly where relevant.
+
+This is a source-discovery list, not a claim of complete coverage, endorsement, API access or permission to scrape. Before any automated access, review each source's terms, robots/access rules, privacy implications, rate limits and permitted use. No external source is fetched by this milestone.
+
+## Deterministic helper boundary
+
+`src/core/jobs/vacancy-discovery.js` accepts structured evidence from a future reviewed source adapter. It validates shape, HTTPS links, timestamps and evidence flags; evaluates the status; groups possible duplicates without deleting/merging records; and reports counts while explicitly marking coverage incomplete.
+
+The helper cannot itself prove that a website belongs to an employer, that a source adapter is honest, that a page was actually fetched, or that a listing was seen by a candidate. The future adapter/Core integration must establish those facts and retain auditable evidence. AI interpretation cannot set authority or open-status fields.
+
+## Rechecks and application boundaries
+
+- Recheck at discovery and before preparing an application.
+- Recheck again immediately before sending an application.
+- A discovery result never authorises CV sharing, application preparation, submission or contact with an employer.
+- Candidate-specific approval of the exact CV and exact application remains mandatory.
+- No candidate fees, paid priority or guaranteed placement.
+- Never ask for passwords, OTPs, banking credentials or other portal credentials.
+- Candidate claims in their CV remain candidate-supplied; vacancy verification is separate and does not become verification of the candidate's qualifications or experience.
+
+## Implementation exclusions
+
+Synthetic test records only. No live search, scraping, source API, external connector, runtime registration, candidate data, persistence, logging of candidate information, uploads, matching/ranking, application preparation/submission, employer features, migrations, deployment, paid service or spending.
