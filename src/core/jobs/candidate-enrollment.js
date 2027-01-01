@@ -56,9 +56,8 @@ export function createJobsCandidateEnrollmentService({ repository, idGenerator, 
         consumeJobsCandidateConsentEvidence(consentEvidence);
         return Object.freeze({ status: "RECOVERY_REQUIRED", candidateId: existing.candidateId });
       }
-      if (!isJobsCandidateConsentEvidence(consentEvidence) ||
-          !consumeJobsCandidateConsentEvidence(consentEvidence)) {
-        throw new Error("Candidate consent evidence has already been consumed");
+      if (!isJobsCandidateConsentEvidence(consentEvidence)) {
+        throw new Error("Core-issued candidate consent evidence is required");
       }
 
       const createdAt = timestamp(clock.now(), "Candidate enrolment time");
@@ -78,8 +77,12 @@ export function createJobsCandidateEnrollmentService({ repository, idGenerator, 
       if (saved.consentRequestId !== consentEvidence.requestId) {
         throw new Error("Candidate enrolment resolved to a different consent request");
       }
+      // Consume only after durable persistence is confirmed. If the write fails,
+      // the candidate can retry with the same still-valid evidence. A concurrent
+      // duplicate that observes the same persisted request is an idempotent replay.
+      const firstConsumption = consumeJobsCandidateConsentEvidence(consentEvidence);
       return Object.freeze({
-        status: result?.created === true ? "ENROLLED" : "ALREADY_ENROLLED",
+        status: result?.created === true && firstConsumption ? "ENROLLED" : "ALREADY_ENROLLED",
         candidateId: saved.candidateId,
         consentStatus: saved.consentStatus,
         candidateStatus: saved.candidateStatus
