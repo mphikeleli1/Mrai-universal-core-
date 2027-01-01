@@ -1,5 +1,5 @@
 import { isAuthenticatedChannelIdentityContext } from "../channel/ingress-orchestrator.js";
-import { consumeJobsCandidateConsentEvidence, isJobsCandidateConsentEvidence } from "./candidate-consent.js";
+import { consumeJobsCandidateConsentEvidence, isJobsCandidateConsentEvidence, isUnconsumedJobsCandidateConsentEvidence } from "./candidate-consent.js";
 
 function id(value, label) {
   if (typeof value !== "string" || !/^[A-Za-z0-9][A-Za-z0-9_-]{2,99}$/u.test(value)) {
@@ -56,8 +56,8 @@ export function createJobsCandidateEnrollmentService({ repository, idGenerator, 
         consumeJobsCandidateConsentEvidence(consentEvidence);
         return Object.freeze({ status: "RECOVERY_REQUIRED", candidateId: existing.candidateId });
       }
-      if (!isJobsCandidateConsentEvidence(consentEvidence)) {
-        throw new Error("Core-issued candidate consent evidence is required");
+      if (!isUnconsumedJobsCandidateConsentEvidence(consentEvidence)) {
+        throw new Error("Unused Core-issued candidate consent evidence is required");
       }
 
       const createdAt = timestamp(clock.now(), "Candidate enrolment time");
@@ -80,9 +80,9 @@ export function createJobsCandidateEnrollmentService({ repository, idGenerator, 
       // Consume only after durable persistence is confirmed. If the write fails,
       // the candidate can retry with the same still-valid evidence. A concurrent
       // duplicate that observes the same persisted request is an idempotent replay.
-      const firstConsumption = consumeJobsCandidateConsentEvidence(consentEvidence);
+      consumeJobsCandidateConsentEvidence(consentEvidence);
       return Object.freeze({
-        status: result?.created === true && firstConsumption ? "ENROLLED" : "ALREADY_ENROLLED",
+        status: result?.created === true ? "ENROLLED" : "ALREADY_ENROLLED",
         candidateId: saved.candidateId,
         consentStatus: saved.consentStatus,
         candidateStatus: saved.candidateStatus
