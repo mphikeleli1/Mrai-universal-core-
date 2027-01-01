@@ -143,3 +143,20 @@ This append-only correction supplements, and does not erase, the earlier JOB-012
 - **Evidence limitation:** The reply is evidence that B authorised proceeding with the bounded candidate-controlled CV intake work discussed immediately beforehand, but the missing verbatim proposal means the precise approved wording cannot be independently reproduced from this record. This limitation remains open for reviewer assessment.
 - **Approval boundary:** This records start/scope approval only. It is not merge approval, deployment approval, migration approval or approval for live actions.
 - **No implementation or runtime changes:** This correction changes documentation only; it does not authorise or perform any merge, deployment, migration, production setting change or live action.
+
+
+## Dated correction — JOB-012 private CV review-preparation scope confirmation — 1 January 2027 (SAST)
+
+This append-only correction records B's explicit confirmation that PR #98's bounded private CV review-preparation slice is covered by JOB-012. It does not alter earlier entries or invent an earlier approval.
+
+- **Assistant's exact scope question:** “Do you confirm PR #98's private CV review-preparation work was covered by JOB-012?”
+- **Question timestamp:** 1 January 2027, immediately before B's reply at 14:29:20 SAST.
+- **B's exact reply:** “Confirmed.”
+- **Reply timestamp:** 1 January 2027, 14:29:20 SAST (12:29:20 UTC).
+- **Scope confirmation:** B confirms that the private CV review-preparation work in PR #98 is within the existing JOB-012 synthetic-only work package. This is scope confirmation for this bounded slice; it is not merge approval, deployment approval, migration approval or approval for live actions.
+- **Assistant's previously stated slice:** “turn the candidate's completed CV answers into a private draft they can review.”
+- **Exact PR head before this correction:** `fb9df013763397220df8caddf1446b328bd1492a`.
+- **Existing exact-head CI evidence:** Workflow run #53137530562 completed successfully on that earlier head. That result does not apply to the new head created by this correction and the additional test.
+- **Synthetic-only boundary:** Invented test data only. No persistence, logging, uploads, runtime/WhatsApp integration, vacancy search, matching, applications, submission, employer features, migrations, deployment, live data or spending.
+- **Additional safety test:** Added a case where the session's name-completion flag is true but the name answer is missing; preparation must fail safely.
+- **Next dependency:** Run CI on the updated exact PR head and obtain independent review of that exact head before requesting merge approval.
