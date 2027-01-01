@@ -36,13 +36,13 @@ export const CAPABILITY_CATALOGUE_ENTRIES = Object.freeze([
     id:"marketplace_os", kind:"os", jurisdictions:Object.freeze(["ZA"]),
     label:"Marketplace OS", status:"coming_soon",
     hint:"Find merchants, products and services to buy.",
-    description:Object.freeze({en:"Discover merchants and compare goods or services across food, groceries, retail, hardware and other legitimate providers, then prepare orders for user approval."})
+    description:Object.freeze({en:"Discover legitimate merchants and compare goods or services in food, groceries, retail, hardware and more. Prepare orders for your approval."})
   }),
   Object.freeze({
     id:"chief_of_staff", kind:"capability", serves:Object.freeze(["professional_os","trades_os"]), jurisdictions:Object.freeze(["ZA"]),
     label:"Chief of Staff", status:"coming_soon",
     hint:"Delegated operations and team coordination.",
-    description:Object.freeze({en:"A Chief of Staff capability for organisations with staff, delegated roles and agents operating under defined authority and oversight, supported by Core-computed operational intelligence."})
+    description:Object.freeze({en:"Support for organisations with staff, delegated roles and agents working under defined authority and oversight. Core computes the operational intelligence."})
   }),
   Object.freeze({
     id:"cv_and_applications", kind:"destination", serves:Object.freeze(["worklife_os","professional_os"]), jurisdictions:Object.freeze(["ZA"]),
@@ -54,7 +54,7 @@ export const CAPABILITY_CATALOGUE_ENTRIES = Object.freeze([
     id:"email_assistant", kind:"destination", serves:Object.freeze(["worklife_os","professional_os"]), jurisdictions:Object.freeze(["ZA"]),
     label:"Email assistant", status:"unconfigured",
     hint:"Read and draft email with account permission.",
-    description:Object.freeze({en:"Email reading and draft preparation require a connected mailbox and explicit permission. This capability is not configured yet."})
+    description:Object.freeze({en:"Email reading and draft preparation need a connected mailbox and your permission. This service is not set up yet."})
   }),
   Object.freeze({
     id:"nsfas", kind:"destination", serves:Object.freeze(["gov_services_os"]), jurisdictions:Object.freeze(["ZA"]),
