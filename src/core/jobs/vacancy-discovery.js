@@ -112,15 +112,18 @@ export function evaluateVacancyEvidence(input, asOf) {
   const closing = record.closingAt === null ? null : Date.parse(record.closingAt);
   let status;
   let reason;
-  if (record.feeRequired || record.sensitiveCredentialsRequested) {
+  const warnings = [];
+  if (record.feeRequired) warnings.push("JOBSEEKER_FEE_REQUESTED");
+  if (record.sensitiveCredentialsRequested) warnings.push("SENSITIVE_CREDENTIALS_REQUESTED");
+  if (closing !== null && closing <= now) {
+    status = "EXPIRED";
+    reason = "CLOSING_DATE_PASSED";
+  } else if (warnings.length > 0) {
     status = "SUSPICIOUS";
-    reason = record.feeRequired ? "JOBSEEKER_FEE_REQUESTED" : "SENSITIVE_CREDENTIALS_REQUESTED";
+    reason = warnings[0]; 
   } else if (record.listingStatus === "CLOSED") {
     status = "CLOSED";
     reason = "SOURCE_MARKS_LISTING_CLOSED";
-  } else if (closing !== null && closing <= now) {
-    status = "EXPIRED";
-    reason = "CLOSING_DATE_PASSED";
   } else if (checked > now) {
     status = "UNVERIFIED_LEAD";
     reason = "CHECK_TIME_IS_IN_FUTURE";
@@ -145,6 +148,7 @@ export function evaluateVacancyEvidence(input, asOf) {
     vacancy: record,
     status,
     reason,
+    warnings: Object.freeze(warnings),
     checkedAt: record.checkedAt,
     evaluatedAt: asOf,
     canRecommendAsOpen: status === "VERIFIED_OPEN",
