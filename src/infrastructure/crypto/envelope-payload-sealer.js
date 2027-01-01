@@ -68,9 +68,10 @@ function validateRecord(record, { allowErased = false } = {}) {
     if (!allowErased) throw Object.assign(new Error("Protected payload has been erased"), { code: "PAYLOAD_ERASED" });
     return identity;
   }
-  for (const key of ["nonceB64", "ciphertextB64", "authTagB64", "wrappedDekNonceB64", "wrappedDekCiphertextB64", "wrappedDekAuthTagB64"]) {
+  for (const key of ["nonceB64", "authTagB64", "wrappedDekNonceB64", "wrappedDekCiphertextB64", "wrappedDekAuthTagB64"]) {
     if (typeof record[key] !== "string" || !record[key]) throw new TypeError("Encrypted payload field is missing: " + key);
   }
+  if (decode(record.ciphertextB64, "Payload ciphertext").byteLength > maximumPlaintextBytes) throw new TypeError("Payload ciphertext exceeds the size limit");
   if (decode(record.nonceB64, "Payload nonce").byteLength !== 12 ||
       decode(record.authTagB64, "Payload tag").byteLength !== 16 ||
       decode(record.wrappedDekNonceB64, "Wrapped DEK nonce").byteLength !== 12 ||
