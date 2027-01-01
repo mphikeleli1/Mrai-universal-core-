@@ -110,8 +110,10 @@ export function recordInterviewAnswer(journey, questionId, response) {
   requireStatus(journey, "ACTIVE");
   question(questionId);
   const answer = text(response, MAX_ANSWER, "Interview answer");
-  const current = journey.answers[questionId] ?? { response: "", attempts: [], status: "READY" };
-  return copy(journey, { answers: { ...journey.answers, [questionId]: { ...current, response: answer, status: "READY" } } });
+  if (journey.answers[questionId]) {
+    throw new Error("An answer already exists; use reviseInterviewAnswer or reopen the skipped question");
+  }
+  return copy(journey, { answers: { ...journey.answers, [questionId]: { response: answer, attempts: [], status: "READY" } } });
 }
 export function reviseInterviewAnswer(journey, questionId, revisedResponse) {
   requireStatus(journey, "ACTIVE");
