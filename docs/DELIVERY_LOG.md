@@ -212,3 +212,16 @@ This append-only correction records B's explicit confirmation that PR #98's boun
 - **Integration boundary:** The future Core caller must pass the exact Core-owned review text successfully presented to the candidate and candidate-supplied revised answers. These pure helpers cannot prove message delivery or identity/authentication.
 - **Non-goals:** No runtime registration, WhatsApp, real candidate data, persistence, logging, uploads, vacancy search, matching, applications, employer features, migrations, deployment, paid services or spending.
 - **Review / merge:** No independent review or merge approval requested or granted.
+
+
+## JOB-013 milestone — private interview preparation journey
+
+- **Date opened:** 1 January 2027 (SAST)
+- **Status:** IN_PROGRESS — implementation opened; exact-head CI and independent review pending.
+- **B's explicit start approval:** B replied “Go” to the stated next milestone: “one substantial Interview Preparation milestone, jobseeker side only.” See JOB-013 in `docs/DECISION_LOG.md`.
+- **Scope:** Pure in-memory jobseeker interview preparation: target role and interview format, fixed general question set, candidate-written answers, retained prior attempts, practice tracking, pause/resume, explicit skip/reopen, progress, completion and a private practice guide.
+- **Implementation:** `src/core/jobs/interview-journey.js`.
+- **Tests:** `tests/jobs-interview-journey.test.js`, using invented examples only.
+- **Honesty boundary:** Questions and guidance are fixed and general. This milestone does not claim role-specific vacancy research, AI coaching, interview outcome prediction or professional advice. Candidate answers are not rewritten or embellished.
+- **Non-goals:** No runtime registration, WhatsApp, real candidate data, persistence, logging, uploads, vacancy search, matching, applications, employer features, migrations, deployment, paid services or spending.
+- **Review / merge:** Exact-head CI and independent review pending; no merge approval requested or granted.
