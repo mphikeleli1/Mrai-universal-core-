@@ -85,8 +85,9 @@ export function createJobsProtectedPayloadLifecycle({
   }
 
   return Object.freeze({
-    async create({ identityContext, purpose, plaintext }) {
-      exactObject({ identityContext, purpose, plaintext }, ["identityContext", "purpose", "plaintext"], "Payload create input");
+    async create(input) {
+      exactObject(input, ["identityContext", "purpose", "plaintext"], "Payload create input");
+      const { identityContext, purpose, plaintext } = input;
       const policy = PURPOSES[purpose];
       if (!policy) throw new TypeError("Payload purpose is not permitted");
       const candidate = await activeCandidate(identityContext);
@@ -104,8 +105,9 @@ export function createJobsProtectedPayloadLifecycle({
       return Object.freeze({ status: "CREATED", payloadId, purpose, expiresAt });
     },
 
-    async read({ identityContext, payloadId, purpose }) {
-      exactObject({ identityContext, payloadId, purpose }, ["identityContext", "payloadId", "purpose"], "Payload read input");
+    async read(input) {
+      exactObject(input, ["identityContext", "payloadId", "purpose"], "Payload read input");
+      const { identityContext, payloadId, purpose } = input;
       const found = await ownedRecord(identityContext, payloadId, purpose, "READ");
       if (!found) return null;
       const now = utc(clock.now(), "Payload read time");
@@ -122,8 +124,9 @@ export function createJobsProtectedPayloadLifecycle({
       return await sealer.open(cryptoRecord(found.record));
     },
 
-    async erase({ identityContext, payloadId, purpose }) {
-      exactObject({ identityContext, payloadId, purpose }, ["identityContext", "payloadId", "purpose"], "Payload erase input");
+    async erase(input) {
+      exactObject(input, ["identityContext", "payloadId", "purpose"], "Payload erase input");
+      const { identityContext, payloadId, purpose } = input;
       const found = await ownedRecord(identityContext, payloadId, purpose, "DELETE");
       if (!found) return Object.freeze({ erased: false });
       const now = utc(clock.now(), "Payload erasure time");
@@ -135,9 +138,9 @@ export function createJobsProtectedPayloadLifecycle({
       return Object.freeze({ erased: changed === true, alreadyErased: found.record.erasedAt !== null });
     },
 
-    async rewrap({ identityContext, payloadId, purpose, expectedKeyId, newKeyId }) {
-      exactObject({ identityContext, payloadId, purpose, expectedKeyId, newKeyId },
-        ["identityContext", "payloadId", "purpose", "expectedKeyId", "newKeyId"], "Payload rewrap input");
+    async rewrap(input) {
+      exactObject(input, ["identityContext", "payloadId", "purpose", "expectedKeyId", "newKeyId"], "Payload rewrap input");
+      const { identityContext, payloadId, purpose, expectedKeyId, newKeyId } = input;
       if (typeof expectedKeyId !== "string" || !KEY_ID.test(expectedKeyId) ||
           typeof newKeyId !== "string" || !KEY_ID.test(newKeyId)) throw new TypeError("Payload key version is invalid");
       const found = await ownedRecord(identityContext, payloadId, purpose, "UPDATE");
