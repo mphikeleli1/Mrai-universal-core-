@@ -55,3 +55,19 @@ It does **not** authorise:
 - Merge. Independent review, exact-head CI evidence and B's separate merge approval remain required.
 
 JOB-011 remains in force for live destination activation: A0, A and B completion criteria and all Jobs-specific live prerequisites still apply. JOB-012 is an early implementation exception, not a privacy or release waiver.
+
+
+
+## 2B. JOB-017 amendment — isolated synthetic persistence only
+
+On 1 January 2027 (SAST), B approved PR #105's consolidated scope for deterministic candidate-to-vacancy matching and synthetic SQLite persistence. This is a narrow amendment to JOB-012 only.
+
+- All seven candidate-matching requirements are retained.
+- The matching engine remains pure and separate from storage; match results are never stored and are recomputed on demand.
+- Persistence is limited to invented records in an isolated in-memory SQLite test database. The test helper is under tests/ and is not a production repository.
+- The supplied retention schedule is recorded in JOB-017 and docs/JOBS_CANDIDATE_MATCHING_AND_RETENTION.md.
+- The test store covers owner-scoped access, individual-record deletion and expiry. Candidate deletion behavior beyond that, backup purge timing and legal holds remain open.
+- Counsel review is not a project gate for this synthetic-only milestone, as expressly directed by B. This does not waive applicable privacy obligations or approve live personal-data processing.
+- No production schema, migration, encryption/key change, production connection, live candidate data, live vacancy fetching, runtime activation, application, employer feature, WhatsApp, deployment, paid service or spending is authorised.
+
+All other JOB-011 and JOB-012 live-use prerequisites and restrictions remain in force.
