@@ -59,8 +59,9 @@ async function request(overrides = {}) {
   return { prepared, approvalRequest };
 }
 function approvalFor(applicationId, candidateId, packageFingerprint) {
-  return { status: "APPROVED_FOR_SIMULATION_ONLY", applicationId, candidateId, packageFingerprint,
-    approvedAt: T1, expiresAt: EXPIRY, liveSubmissionAllowed: false };
+  return { status: "APPROVED_FOR_SIMULATION_ONLY", requestId: "synthetic-request", applicationId, candidateId,
+    candidatePhoneE164: PHONE, packageFingerprint, approvedAt: T1, expiresAt: EXPIRY,
+    approvalPhrase: "approved", liveMessageSent: false, liveSubmissionAllowed: false };
 }
 function reply(overrides = {}) {
   return { fromPhoneE164: PHONE, text: "approved", receivedAt: T1, ...overrides };
