@@ -68,8 +68,9 @@ export function createJobsCandidateConsentFlow({
       });
       // Only the newest consent request for a candidate remains eligible.
       // Replacing this entry immediately supersedes any earlier request.
-      const previous = PENDING_REQUEST_BY_OWNER.get(identityContext.ownerUserId);
-      if (previous) REQUESTS.delete(previous);
+      // Keep the old object recognisable as Core-issued so accept() can
+      // distinguish a superseded request from a forged request; the owner map
+      // below is the authority for whether it is still current.
       REQUESTS.add(request);
       PENDING_REQUEST_BY_OWNER.set(identityContext.ownerUserId, request);
       return request;
