@@ -132,3 +132,14 @@ This correction supplements, and does not erase, the earlier JOB-012 follow-on e
 - **Non-goals:** No message rendering/catalogue changes, runtime registration, WhatsApp, real candidate data, persistence, uploads, vacancy search, matching, applications, migrations, deployment, paid services or spending.
 - **Implementation:** `src/core/jobs/cv-intake-controls.js`; tests in `tests/jobs-cv-intake-controls.test.js`.
 - **Review / merge:** Not yet independently reviewed; no merge approval requested or granted.
+
+## Dated correction — JOB-012 candidate-controlled CV intake approval evidence — 1 January 2027 (SAST)
+
+This append-only correction supplements, and does not erase, the earlier JOB-012 candidate-controlled CV intake entry.
+
+- **B's exact recovered reply:** “Go”.
+- **Reply timestamp:** 1 January 2027, 14:06:35 SAST (12:06:35 UTC).
+- **Assistant proposal:** The exact proposal immediately preceding this reply could not be recovered verbatim from the accessible conversation history. No reconstructed wording is presented as an exact quote.
+- **Evidence limitation:** The reply is evidence that B authorised proceeding with the bounded candidate-controlled CV intake work discussed immediately beforehand, but the missing verbatim proposal means the precise approved wording cannot be independently reproduced from this record. This limitation remains open for reviewer assessment.
+- **Approval boundary:** This records start/scope approval only. It is not merge approval, deployment approval, migration approval or approval for live actions.
+- **No implementation or runtime changes:** This correction changes documentation only; it does not authorise or perform any merge, deployment, migration, production setting change or live action.
