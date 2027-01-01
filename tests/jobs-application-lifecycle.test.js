@@ -58,7 +58,7 @@ async function request(overrides = {}) {
   }, webcrypto);
   return { prepared, approvalRequest };
 }
-function reply(overrides = {}) {
+function approvalFor(applicationId, candidateId, packageFingerprint) {\n  return { status: "APPROVED_FOR_SIMULATION_ONLY", applicationId, candidateId, packageFingerprint,\n    approvedAt: T1, expiresAt: EXPIRY, liveSubmissionAllowed: false };\n}\nfunction reply(overrides = {}) {
   return { fromPhoneE164: PHONE, text: "approved", receivedAt: T1, ...overrides };
 }
 async function approvedFixture() {
@@ -149,7 +149,7 @@ test("pre-submission gate rechecks vacancy and remains simulation-only", async (
 
 test("lifecycle enforces ownership and idempotent action IDs", () => {
   const initial = createApplicationLifecycle({ applicationId: "app-1", candidateId: "candidate-1", packageFingerprint: "abc", createdAt: T0 });
-  const action = { actionId: "action-1", action: "REQUEST_APPROVAL", actorCandidateId: "candidate-1", occurredAt: T1, outcome: null, evidenceClass: null };
+  const action = { actionId: "action-1", action: "REQUEST_APPROVAL", actorCandidateId: "candidate-1", occurredAt: T1, outcome: null, evidenceClass: null, approval: null };
   const waiting = transitionApplicationLifecycle(initial, action);
   assert.equal(waiting.status, "AWAITING_APPROVAL");
   assert.equal(transitionApplicationLifecycle(waiting, action), waiting);
@@ -159,16 +159,16 @@ test("lifecycle enforces ownership and idempotent action IDs", () => {
 
 test("candidate can pause and resume an application without losing its prior state", () => {
   const initial = createApplicationLifecycle({ applicationId: "app-2", candidateId: "candidate-2", packageFingerprint: "abc", createdAt: T0 });
-  const waiting = transitionApplicationLifecycle(initial, { actionId: "a1", action: "REQUEST_APPROVAL", actorCandidateId: "candidate-2", occurredAt: T1, outcome: null, evidenceClass: null });
-  const paused = transitionApplicationLifecycle(waiting, { actionId: "a2", action: "PAUSE", actorCandidateId: "candidate-2", occurredAt: T2, outcome: null, evidenceClass: null });
-  const resumed = transitionApplicationLifecycle(paused, { actionId: "a3", action: "RESUME", actorCandidateId: "candidate-2", occurredAt: EXPIRY, outcome: null, evidenceClass: null });
+  const waiting = transitionApplicationLifecycle(initial, { actionId: "a1", action: "REQUEST_APPROVAL", actorCandidateId: "candidate-2", occurredAt: T1, outcome: null, evidenceClass: null, approval: null });
+  const paused = transitionApplicationLifecycle(waiting, { actionId: "a2", action: "PAUSE", actorCandidateId: "candidate-2", occurredAt: T2, outcome: null, evidenceClass: null, approval: null });
+  const resumed = transitionApplicationLifecycle(paused, { actionId: "a3", action: "RESUME", actorCandidateId: "candidate-2", occurredAt: EXPIRY, outcome: null, evidenceClass: null, approval: null });
   assert.equal(paused.status, "PAUSED");
   assert.equal(resumed.status, "AWAITING_APPROVAL");
 });
 
 test("withdrawal after approval invalidates approval and cancels queued work", () => {
   let state = createApplicationLifecycle({ applicationId: "app-3", candidateId: "candidate-3", packageFingerprint: "abc", createdAt: T0 });
-  const apply = (id, action) => { state = transitionApplicationLifecycle(state, { actionId: id, action, actorCandidateId: "candidate-3", occurredAt: T1, outcome: null, evidenceClass: null }); };
+  const apply = (id, action) => { state = transitionApplicationLifecycle(state, { actionId: id, action, actorCandidateId: "candidate-3", occurredAt: T1, outcome: null, evidenceClass: null, approval: action === "APPROVE" ? approvalFor("app-3", "candidate-3", "abc") : null }); };
   apply("a1", "REQUEST_APPROVAL"); apply("a2", "APPROVE"); apply("a3", "QUEUE");
   assert.equal(state.status, "QUEUED");
   apply("a4", "WITHDRAW");
@@ -180,7 +180,7 @@ test("withdrawal after approval invalidates approval and cancels queued work", (
 
 test("queued applications can be cancelled and outcome evidence is explicitly labelled", () => {
   let state = createApplicationLifecycle({ applicationId: "app-4", candidateId: "candidate-4", packageFingerprint: "abc", createdAt: T0 });
-  const apply = (id, action, outcome = null, evidenceClass = null) => { state = transitionApplicationLifecycle(state, { actionId: id, action, actorCandidateId: "candidate-4", occurredAt: T1, outcome, evidenceClass }); };
+  const apply = (id, action, outcome = null, evidenceClass = null) => { state = transitionApplicationLifecycle(state, { actionId: id, action, actorCandidateId: "candidate-4", occurredAt: T1, outcome, evidenceClass, approval: action === "APPROVE" ? approvalFor("app-4", "candidate-4", "abc") : null }); };
   apply("a1", "REQUEST_APPROVAL"); apply("a2", "APPROVE"); apply("a3", "QUEUE");
   assert.throws(() => apply("a4", "RECORD_OUTCOME", "INTERVIEW", "UNLABELLED"), /evidence class/u);
   apply("a5", "RECORD_OUTCOME", "INTERVIEW", "CANDIDATE_REPORTED");
