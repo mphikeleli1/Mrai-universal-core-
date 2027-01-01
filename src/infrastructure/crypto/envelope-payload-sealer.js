@@ -68,12 +68,18 @@ function validateRecord(record, { allowErased = false } = {}) {
   for (const key of FIELDS) if (!Object.hasOwn(record, key)) throw new TypeError("Encrypted payload record is missing " + key);
   const identity = validateIdentity(record);
   if (!KEY_ID.test(record.keyId) || record.algorithm !== ALGORITHM) throw new TypeError("Encrypted payload algorithm or key ID is invalid");
-  timestamp(record.createdAt, "Payload creation time");
-  if (record.erasedAt !== null) timestamp(record.erasedAt, "Payload erasure time");
+  const createdAt = Date.parse(timestamp(record.createdAt, "Payload creation time"));
+  if (record.erasedAt !== null && Date.parse(timestamp(record.erasedAt, "Payload erasure time")) < createdAt) {
+    throw new TypeError("Payload erasure time cannot precede creation");
+  }
   if (record.erasedAt !== null) {
     if (!allowErased) throw Object.assign(new Error("Protected payload has been erased"), { code: "PAYLOAD_ERASED" });
     return identity;
   }
+  if (typeof record.ciphertextB64 !== "string" || record.ciphertextB64.length > Math.ceil(MAX_PLAINTEXT_BYTES * 4 / 3) + 4) {
+    throw new TypeError("Payload ciphertext is invalid or exceeds the maximum size");
+  }
+  decode(record.ciphertextB64, "Payload ciphertext");
   for (const key of ["nonceB64", "authTagB64", "wrappedDekNonceB64", "wrappedDekCiphertextB64", "wrappedDekAuthTagB64"]) {
     if (typeof record[key] !== "string" || !record[key]) throw new TypeError("Encrypted payload field is missing: " + key);
   }
@@ -215,7 +221,8 @@ export function createEnvelopePayloadSealer({ keyProvider, cryptoImpl = globalTh
 
     erase(record, erasedAt) {
       validateRecord(record);
-      timestamp(erasedAt, "Payload erasure time");
+      const erasedTime = Date.parse(timestamp(erasedAt, "Payload erasure time"));
+      if (erasedTime < Date.parse(record.createdAt)) throw new TypeError("Payload erasure time cannot precede creation");
       return Object.freeze({
         ...record,
         nonceB64: "", ciphertextB64: "", authTagB64: "",
