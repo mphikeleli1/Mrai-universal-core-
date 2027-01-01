@@ -8,6 +8,9 @@ import { createD1JobsCandidateRepository } from "../src/infrastructure/d1/jobs-c
 
 const NOW = "2027-01-01T10:00:00.000Z";
 const NOTICE = "Synthetic test notice: your CV information is used only for your job-search request. You can revoke consent.";
+function consentFlow(options = {}) {
+  return createJobsCandidateConsentFlow({ noticeText: NOTICE, noticeVersion: "jobs-candidate-consent-v1", clock: { now: () => NOW }, ...options });
+}
 
 function createD1(db) {
   return {
@@ -87,16 +90,11 @@ async function identity(ownerUserId, providerMessageId = "provider-1", messageTe
   return result.identityContext;
 }
 async function consentEvidence(identityContext, requestId = "consent-request-1") {
-  const flow = createJobsCandidateConsentFlow({
-    noticeText: NOTICE,
-    noticeVersion: "jobs-candidate-consent-v1"
-  });
+  const flow = consentFlow();
   const request = flow.createRequest({
-    identityContext, requestId, createdAt: NOW,
-    expiresAt: "2027-01-01T10:15:00.000Z"
-  });
+    identityContext, requestId,  });
   const replyIdentity = await identity(identityContext.ownerUserId, "consent-reply-" + requestId);
-  return flow.accept({ identityContext: replyIdentity, request, displayedText: NOTICE, asOf: NOW });
+  return flow.accept({ identityContext: replyIdentity, request, displayedText: NOTICE });
 }
 
 test("enrols only an authenticated ingress owner after exact Core-owned consent acceptance", async () => {
@@ -143,103 +141,85 @@ test("trusted identity context does not expose or serialise inbound message text
 
 test("consent requires the exact displayed notice, exact phrase, same identity and live expiry", async () => {
   const identityContext = await identity("user-a");
-  const flow = createJobsCandidateConsentFlow({ noticeText: NOTICE, noticeVersion: "jobs-candidate-consent-v1" });
+  const flow = consentFlow();
   const request = flow.createRequest({
-    identityContext, requestId: "request-1", createdAt: NOW,
-    expiresAt: "2027-01-01T10:15:00.000Z"
-  });
+    identityContext, requestId: "request-1",  });
   const noticeReplyIdentity = await identity("user-a", "provider-reply-notice");
   assert.throws(() => flow.accept({
-    identityContext: noticeReplyIdentity, request, displayedText: "different notice", asOf: NOW
+    identityContext: noticeReplyIdentity, request, displayedText: "different notice"
   }), /Exact consent notice/u);
   const wrongReplyIdentity = await identity("user-a", "provider-wrong-reply", "YES");
-  const flow2 = createJobsCandidateConsentFlow({ noticeText: NOTICE, noticeVersion: "jobs-candidate-consent-v1" });
+  const flow2 = consentFlow();
   const request2 = flow2.createRequest({
-    identityContext, requestId: "request-2", createdAt: NOW,
-    expiresAt: "2027-01-01T10:15:00.000Z"
-  });
+    identityContext, requestId: "request-2",  });
   assert.throws(() => flow2.accept({
-    identityContext: wrongReplyIdentity, request: request2, displayedText: NOTICE, asOf: NOW
+    identityContext: wrongReplyIdentity, request: request2, displayedText: NOTICE
   }), /Exact consent phrase/u);
   const otherIdentity = await identity("user-b", "provider-2");
-  const flow3 = createJobsCandidateConsentFlow({ noticeText: NOTICE, noticeVersion: "jobs-candidate-consent-v1" });
+  const flow3 = consentFlow();
   const request3 = flow3.createRequest({
-    identityContext, requestId: "request-3", createdAt: NOW,
-    expiresAt: "2027-01-01T10:15:00.000Z"
-  });
+    identityContext, requestId: "request-3",  });
   const otherReplyIdentity = await identity("user-b", "provider-reply-other");
   assert.throws(() => flow3.accept({
-    identityContext: otherReplyIdentity, request: request3, displayedText: NOTICE, asOf: NOW
+    identityContext: otherReplyIdentity, request: request3, displayedText: NOTICE
   }), /another Core identity/u);
-  const flow4 = createJobsCandidateConsentFlow({ noticeText: NOTICE, noticeVersion: "jobs-candidate-consent-v1" });
+  let expiryNow = NOW;
+  const flow4 = consentFlow({ clock: { now: () => expiryNow } });
   const request4 = flow4.createRequest({
-    identityContext, requestId: "request-4", createdAt: NOW,
-    expiresAt: "2027-01-01T10:15:00.000Z"
-  });
+    identityContext, requestId: "request-4",  });
   const expiryReplyIdentity = await identity("user-a", "provider-reply-expiry");
+  expiryNow = "2027-01-01T10:15:00.000Z";
   assert.throws(() => flow4.accept({
-    identityContext: expiryReplyIdentity, request: request4, displayedText: NOTICE, asOf: "2027-01-01T10:15:00.000Z"
+    identityContext: expiryReplyIdentity, request: request4, displayedText: NOTICE
   }), /expired/u);
 });
 
 test("consent phrase matching tolerates phone auto-capitalisation without accepting altered wording", async () => {
   const origin = await identity("user-a", "provider-lowercase-origin");
-  const flow = createJobsCandidateConsentFlow({ noticeText: NOTICE, noticeVersion: "jobs-candidate-consent-v1" });
+  const flow = consentFlow();
   const request = flow.createRequest({
-    identityContext: origin, requestId: "lowercase-reply-request", createdAt: NOW,
-    expiresAt: "2027-01-01T10:15:00.000Z"
-  });
+    identityContext: origin, requestId: "lowercase-reply-request",  });
   const reply = await identity("user-a", "provider-lowercase-reply", "i agree to cv and job search");
-  const accepted = flow.accept({ identityContext: reply, request, displayedText: NOTICE, asOf: NOW });
+  const accepted = flow.accept({ identityContext: reply, request, displayedText: NOTICE });
   assert.equal(accepted.requestId, "lowercase-reply-request");
   const altered = await identity("user-a", "provider-altered-reply", "I AGREE TO CV AND JOB SEARCH NOW");
-  const secondFlow = createJobsCandidateConsentFlow({ noticeText: NOTICE, noticeVersion: "jobs-candidate-consent-v1" });
+  const secondFlow = consentFlow();
   const secondRequest = secondFlow.createRequest({
-    identityContext: origin, requestId: "altered-reply-request", createdAt: NOW,
-    expiresAt: "2027-01-01T10:15:00.000Z"
-  });
-  assert.throws(() => secondFlow.accept({ identityContext: altered, request: secondRequest, displayedText: NOTICE, asOf: NOW }), /Exact consent phrase/u);
+    identityContext: origin, requestId: "altered-reply-request",  });
+  assert.throws(() => secondFlow.accept({ identityContext: altered, request: secondRequest, displayedText: NOTICE }), /Exact consent phrase/u);
+  const lookalike = await identity("user-a", "provider-dotless-i", "ı agree to cv and job search");
+  const thirdFlow = consentFlow();
+  const thirdRequest = thirdFlow.createRequest({ identityContext: origin, requestId: "dotless-i-reply-request" });
+  assert.throws(() => thirdFlow.accept({ identityContext: lookalike, request: thirdRequest, displayedText: NOTICE }), /Exact consent phrase/u);
 });
 
 test("a new consent request supersedes the previous request for the same candidate", async () => {
   const originatingIdentity = await identity("user-a", "provider-request-origin");
-  const flow = createJobsCandidateConsentFlow({
-    noticeText: NOTICE,
-    noticeVersion: "jobs-candidate-consent-v1"
-  });
+  const flow = consentFlow();
   const supersededRequest = flow.createRequest({
     identityContext: originatingIdentity,
-    requestId: "superseded-request",
-    createdAt: NOW,
-    expiresAt: "2027-01-01T10:15:00.000Z"
-  });
+    requestId: "superseded-request",  });
   const currentRequest = flow.createRequest({
     identityContext: originatingIdentity,
-    requestId: "current-request",
-    createdAt: NOW,
-    expiresAt: "2027-01-01T10:15:00.000Z"
-  });
+    requestId: "current-request",  });
   const oneReplyEvent = await identity("user-a", "provider-one-shared-reply");
 
   assert.throws(() => flow.accept({
     identityContext: oneReplyEvent,
     request: supersededRequest,
-    displayedText: NOTICE,
-    asOf: NOW
+    displayedText: NOTICE
   }), /current, non-superseded/u);
 
   const accepted = flow.accept({
     identityContext: oneReplyEvent,
     request: currentRequest,
-    displayedText: NOTICE,
-    asOf: NOW
+    displayedText: NOTICE
   });
   assert.equal(accepted.requestId, "current-request");
   assert.throws(() => flow.accept({
     identityContext: oneReplyEvent,
     request: currentRequest,
-    displayedText: NOTICE,
-    asOf: NOW
+    displayedText: NOTICE
   }), /already been used for a consent request/u);
 });
 
@@ -255,6 +235,18 @@ test("enrolment is idempotent and a concurrent duplicate cannot create a second 
   assert.equal(results.filter(x => x.status === "rejected").length, 0);
   assert.deepEqual(results.map(x => x.value.status).sort(), ["ALREADY_ENROLLED", "ENROLLED"]);
   assert.equal((await service.enroll({ identityContext, consentEvidence: evidence })).status, "ALREADY_ENROLLED");
+  let attemptedWrite = false;
+  const missingRecordService = createJobsCandidateEnrollmentService({
+    repository: {
+      getByOwner: async () => null,
+      async createWithConsent() { attemptedWrite = true; return { created: true }; },
+      async revokeConsent() { return { revoked: false, candidatePaused: false }; }
+    },
+    idGenerator: { next: () => "unused-generated-id" },
+    clock: { now: () => NOW }
+  });
+  await assert.rejects(() => missingRecordService.enroll({ identityContext, consentEvidence: evidence }), /Unused Core-issued candidate consent evidence/u);
+  assert.equal(attemptedWrite, false);
   assert.equal(db.prepare("SELECT COUNT(*) AS n FROM jobs_candidates WHERE owner_user_id='user-a'").get().n, 1);
   db.close();
 });
