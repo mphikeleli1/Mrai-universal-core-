@@ -1,4 +1,4 @@
-import { test,before,after } from "node:test";
+import { test,describe,before,after } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createRequire } from "node:module";
@@ -9,6 +9,7 @@ import { createD1UsageGate,isUsageSettlementSentinelError } from "../../src/infr
 import { createD1InterpretationJobRepository } from "../../src/infrastructure/interpretation/job-repository.js";
 import { sha256Hex } from "../../src/core/security/canonical-json.js";
 
+describe("UsageGate D1 regression suite",{concurrency:false},()=>{
 test("UsageGate sentinel detection accepts only the intentional CHECK failure",()=>{
   assert.equal(isUsageSettlementSentinelError(new Error("CHECK constraint failed: x = 0")),true);
   assert.equal(isUsageSettlementSentinelError({message:"D1_ERROR",cause:{message:"CHECK constraint failed: x = 0"}}),true);
@@ -1189,3 +1190,5 @@ for(const settlement of ["upper-bound","reconciliation"]) {
       .bind(reservation.reservationId,ledgerKind).first()).n,0);
   }));
 }
+
+});
