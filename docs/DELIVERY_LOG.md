@@ -172,3 +172,18 @@ This append-only correction records B's explicit confirmation that PR #98's boun
 - **Tests:** `tests/jobs-cv-review-decision.test.js` covers confirmation, changes requested, invalid/ambiguous responses, invalid draft state and the no-submission boundary.
 - **Non-goals:** No runtime registration, WhatsApp, real candidate data, persistence, uploads, vacancy search, matching, applications, employer features, migrations, deployment, paid services or spending.
 - **Review / merge:** Not yet independently reviewed; no merge approval requested or granted.
+
+
+
+## JOB-012 follow-on — bind CV review response to supplied displayed text
+
+- **Date:** 1 January 2027 (SAST)
+- **Status:** IN_PROGRESS — implementation prepared; exact-head CI and independent review pending.
+- **Scope:** Require the Core caller to supply the exact text it presented for private CV review; reject a response if that text differs from the current rendered draft.
+- **Approval basis:** Existing JOB-012 synthetic-only approval and B's “Go” to continue with the next bounded CV review safety step.
+- **Branch:** `feat/jobs-bind-cv-review-to-displayed-text`.
+- **Implementation:** `src/core/jobs/cv-review-decision.js` now requires `displayedText` and checks byte-for-byte equality with the current private draft rendering before recording either explicit response.
+- **Tests:** `tests/jobs-cv-review-decision.test.js` covers matching text, missing/altered text, explicit response validation, invalid draft state and no-submission boundary, using invented data only.
+- **Important boundary:** This pure helper cannot prove that a message was actually delivered or seen. The future Core integration must source `displayedText` from the exact successfully presented, Core-owned review message. This slice does not implement that integration.
+- **Non-goals:** No runtime registration, WhatsApp, real candidate data, persistence, uploads, vacancy search, matching, applications, employer features, migrations, deployment, paid services or spending.
+- **Review / merge:** Not yet independently reviewed; no merge approval requested or granted.
