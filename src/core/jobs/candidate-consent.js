@@ -110,7 +110,7 @@ export function createJobsCandidateConsentFlow({
       const receivedAt = identityContext.receivedAt;
       const received = timestamp(receivedAt, "Consent reply time");
       const now = timestamp(clock.now(), "Consent evaluation time");
-      removeExpiredRequests(now === Date.parse(now) ? new Date(now).toISOString() : now);
+      removeExpiredRequests(new Date(now).toISOString());
       if (received < created || received >= expires || now >= expires || received > now) {
         throw new Error("Consent request is expired or reply time is invalid");
       }
