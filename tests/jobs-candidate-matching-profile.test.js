@@ -82,6 +82,12 @@ test("validates preference choices and rejects duplicate normalized locations",(
   assert.throws(()=>buildCandidateMatchingProfile(input({preferredWorkArrangements:["ONSITE","REMOTEISH"]})),/unsupported/);
   assert.throws(()=>buildCandidateMatchingProfile(input({preferredEmploymentTypes:["FULL_TIME"]})),/unsupported/);
   assert.throws(()=>buildCandidateMatchingProfile(input({preferredLocations:["Sandton"," sandton "]})),/duplicates/);
+  const sparse=[];
+  sparse.length=1;
+  assert.throws(()=>buildCandidateMatchingProfile(input({preferredLocations:sparse})),/dense data items/);
+  const decorated=["Sandton"];
+  decorated.extra="not allowed";
+  assert.throws(()=>buildCandidateMatchingProfile(input({preferredLocations:decorated})),/extra array properties/);
 });
 
 test("rejects unexpected fields rather than allowing AI or callers to add trusted match inputs",()=>{
