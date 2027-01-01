@@ -92,3 +92,50 @@ export function buildPrivateCvDraft(input = {}) {
     delivery: "PRIVATE_ONLY"
   });
 }
+
+
+/**
+ * Render a private draft as plain text for candidate review.
+ * The renderer does not create a file, persist content or send a message.
+ */
+export function renderPrivateCvDraft(draft) {
+  record(draft, ["version", "kind", "status", "name", "workHistory", "education", "skills", "delivery"], "CV draft");
+  if (draft.version !== 1 || draft.kind !== "private_cv_draft" ||
+      draft.status !== "AWAITING_CANDIDATE_REVIEW" || draft.delivery !== "PRIVATE_ONLY" ||
+      !Array.isArray(draft.workHistory) || !Array.isArray(draft.education) ||
+      !Array.isArray(draft.skills)) {
+    throw new TypeError("CV draft is not ready for private review");
+  }
+  const lines = [requiredText(draft.name, MAX_NAME, "Candidate name")];
+  if (draft.workHistory.length) {
+    lines.push("", "WORK EXPERIENCE");
+    for (const item of draft.workHistory) {
+      record(item, ["role", "description"], "Work history item");
+      lines.push("", requiredText(item.role, MAX_ROLE, "Work role"),
+        requiredText(item.description, MAX_DESCRIPTION, "Work description"));
+    }
+  }
+  if (draft.education.length) {
+    lines.push("", "EDUCATION");
+    for (const item of draft.education) {
+      record(item, ["qualification", "institution", "details"], "Education item");
+      const qualification = requiredText(item.qualification, MAX_QUALIFICATION, "Qualification");
+      const institution = optionalText(item.institution, MAX_INSTITUTION, "Institution");
+      const details = optionalText(item.details, MAX_DESCRIPTION, "Education details");
+      lines.push("", institution ? qualification + " — " + institution : qualification);
+      if (details) lines.push(details);
+    }
+  }
+  if (draft.skills.length) {
+    lines.push("", "SKILLS");
+    for (const item of draft.skills) {
+      record(item, ["text", "origin"], "Skill item");
+      if (item.origin !== "candidate" && item.origin !== "candidate_accepted_suggestion") {
+        throw new TypeError("CV draft contains an unaccepted skill");
+      }
+      lines.push("• " + requiredText(item.text, MAX_SKILL, "Skill"));
+    }
+  }
+  lines.push("", "PRIVATE DRAFT — PLEASE CHECK THAT EVERYTHING IS CORRECT.");
+  return lines.join("\\n");
+}
