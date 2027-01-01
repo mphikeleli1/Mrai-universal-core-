@@ -110,7 +110,7 @@ export async function evaluateCandidateApplicationApproval(input, cryptoImpl = g
   return freeze({
     status: "APPROVED_FOR_SIMULATION_ONLY",
     requestId: req.requestId, applicationId: req.applicationId, candidateId: req.candidateId,
-    candidatePhoneE164: req.candidatePhoneE164, packageFingerprint: actual,
+    candidatePhoneE164: req.candidatePhoneE164, packageFingerprint: actual, expiresAt: req.expiresAt,
     approvedAt: received.receivedAt, approvalPhrase: "approved",
     liveMessageSent: false, liveSubmissionAllowed: false
   });
@@ -139,8 +139,8 @@ export async function evaluateApplicationPreSubmission(input, cryptoImpl = globa
       approval.candidatePhoneE164 !== input.candidatePhoneE164) return fail("CANDIDATE_APPROVAL_MISSING_OR_MISMATCHED");
   const actual = await fingerprint(input.applicationId, input.candidateId, rendered, cryptoImpl);
   if (actual !== approval.packageFingerprint) return fail("PACKAGE_CHANGED_AFTER_APPROVAL");
-  if (canonicalTime(input.asOf, "Evaluation time") >= canonicalTime(approval.approvedAt, "Approval time") + 24 * 60 * 60 * 1000) {
-    return fail("APPROVAL_TOO_OLD");
+  if (canonicalTime(input.asOf, "Evaluation time") >= canonicalTime(approval.expiresAt, "Approval expiry")) {
+    return fail("APPROVAL_EXPIRED");
   }
   return freeze({
     status: "READY_FOR_SIMULATED_HANDOFF_ONLY",
@@ -180,7 +180,7 @@ export function transitionApplicationLifecycle(current, action) {
   canonicalTime(at, "Action time");
   if (action.actorCandidateId !== current.candidateId) throw new Error("Candidate ownership mismatch");
   if (!ACTIONS.includes(action.action)) throw new TypeError("Lifecycle action is invalid");
-  if (current.events.some(e => e.actionId === actionId)) return current;
+  const prior = current.events.find(e => e.actionId === actionId);\n  if (prior) {\n    if (prior.action !== action.action || prior.occurredAt !== action.occurredAt ||\n        prior.outcome !== action.outcome || prior.evidenceClass !== action.evidenceClass) {\n      throw new Error("Action ID was already used for a different action");\n    }\n    return current;\n  }
   if (action.action !== "RECORD_OUTCOME" && (action.outcome !== null || action.evidenceClass !== null)) {
     throw new TypeError("Outcome fields are only valid for outcome actions");
   }
