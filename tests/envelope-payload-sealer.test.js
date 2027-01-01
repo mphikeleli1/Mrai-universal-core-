@@ -93,3 +93,11 @@ test("handles large bounded payloads without argument-stack expansion", async ()
   const record = await sealer.seal({ ...base, plaintext });
   assert.equal((await sealer.open(record)).length, plaintext.length);
 });
+
+test("rejects erasure timestamps before creation and oversized ciphertext metadata", async () => {
+  const sealer = createEnvelopePayloadSealer({ keyProvider: provider(), cryptoImpl: webcrypto });
+  const record = await sealer.seal(base);
+  assert.throws(() => sealer.erase(record, "2026-12-31T10:00:00.000Z"), /cannot precede creation/u);
+  const oversized = { ...record, ciphertextB64: "A".repeat(1_400_000) };
+  await assert.rejects(() => sealer.open(oversized), /exceeds the maximum size/u);
+});
