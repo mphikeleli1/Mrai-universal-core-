@@ -99,4 +99,4 @@ No migration SQL is placed under the active migrations directory by this proposa
 
 ## 8. What this branch does not deliver
 
-It does not yet implement candidate enrolment, persistent Jobs repositories, encrypted payload storage, consent records, deletion/backup purge, live Jobs runtime registration, vacancy fetching, live approval messaging or application handoff. Those require the next approved implementation milestones and, where schema or production data is involved, B's separate explicit approvals.
+This branch adds a tested envelope-encryption primitive in `src/infrastructure/crypto/envelope-payload-sealer.js` (per-payload DEK, KEK wrapping/rewrap and a pure erased-record transformation). It does not yet connect that primitive to a persistent `encrypted_payloads` repository or database-enforced erasure. It also does not implement candidate enrolment, persistent Jobs repositories, consent records, backup purge, live Jobs runtime registration, vacancy fetching, live approval messaging or application handoff. Those require the next approved implementation milestones and, where schema or production data is involved, B's separate explicit approvals.
