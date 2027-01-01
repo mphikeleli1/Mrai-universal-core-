@@ -58,7 +58,11 @@ async function request(overrides = {}) {
   }, webcrypto);
   return { prepared, approvalRequest };
 }
-function approvalFor(applicationId, candidateId, packageFingerprint) {\n  return { status: "APPROVED_FOR_SIMULATION_ONLY", applicationId, candidateId, packageFingerprint,\n    approvedAt: T1, expiresAt: EXPIRY, liveSubmissionAllowed: false };\n}\nfunction reply(overrides = {}) {
+function approvalFor(applicationId, candidateId, packageFingerprint) {
+  return { status: "APPROVED_FOR_SIMULATION_ONLY", applicationId, candidateId, packageFingerprint,
+    approvedAt: T1, expiresAt: EXPIRY, liveSubmissionAllowed: false };
+}
+function reply(overrides = {}) {
   return { fromPhoneE164: PHONE, text: "approved", receivedAt: T1, ...overrides };
 }
 async function approvedFixture() {
