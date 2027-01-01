@@ -93,6 +93,10 @@ test("rejects CV not explicitly confirmed", () => {
   assert.throws(() => preparePrivateApplicationPackage(input({ candidateConfirmedCv: false })), /exact current CV/u);
 });
 
+test("rejects an application identity that differs from the confirmed CV", () => {
+  assert.throws(() => preparePrivateApplicationPackage(input({ candidateName: "Different Synthetic Name" })), /identity must match/u);
+});
+
 test("rejects CV confirmation bound to different or stale text", () => {
   const bad = { status: "CANDIDATE_CONFIRMED_PRIVATE", response: "confirm_correct", reviewedText: "old CV" };
   assert.throws(() => preparePrivateApplicationPackage(input({ cvReview: bad })), /exact current CV/u);
