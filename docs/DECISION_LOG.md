@@ -140,3 +140,12 @@ B's exact reply was: “Go”, on 1 January 2027 (SAST), in response to the requ
 - **Narrow JOB-012 amendment:** This approval adds isolated synthetic SQLite test persistence only. It does not authorise production persistence, production schema, migrations, encryption/key changes, production connections or live personal-data storage. All other JOB-012 and JOB-011 restrictions remain unchanged.
 - **Boundaries:** No live candidate records, real CVs, live vacancy fetching, AI-controlled decisions, applications, employer features, WhatsApp, runtime registration, deployment, paid services or spending.
 - **Approval meaning:** Authorises starting this synthetic-only work package. It is not merge, deployment, migration, live-action or spending approval.
+
+
+### JOB-017 follow-up — retention and payload enforcement — 1 January 2027 (SAST)
+
+- **Earlier CV versions:** Confirmed retention wording: keep at most the latest three earlier versions per owner; each version expires 12 calendar months after its own last-activity timestamp.
+- **Expiry enforcement:** A record is unreadable and cannot be renewed when its expiry timestamp is less than or equal to the operation time, even if the purge has not run.
+- **Payload enforcement:** Each synthetic record type has an exact allow-listed payload shape. Audit and deletion/expiry records contain only bounded identifiers, enumerated metadata and canonical timestamps; free-form text and CV content are rejected. Match results cannot be persisted under any record type.
+- **Scoring clarification:** Experience receives all 15 points only when the minimum is met; otherwise it receives zero. Skill and qualification groups remain proportional.
+- **Scope:** Test-only synthetic persistence and documentation. No production schema, migration, live data, runtime activation, merge or deployment is authorised by this follow-up.
