@@ -374,7 +374,8 @@ export function createD1UsageGate({
           skipped++;
           continue;
         }
-        if(results.length===5 && results.slice(1).every(item=>changes(item)===1)) reconciled++;
+        if(results.length!==5 || results.slice(1).some(item=>changes(item)!==1)) throw new Error("Usage cost reconciliation batch did not apply every guarded statement");
+        reconciled++;
       }
       const pending=await db.prepare(`SELECT reservation_id,est_cost_micro_zar,created_at
         FROM usage_reservations WHERE status='UNCERTAIN' AND updated_at<=? LIMIT 100`).bind(old).all();
@@ -411,7 +412,8 @@ export function createD1UsageGate({
           skipped++;
           continue;
         }
-        if(results.length===5 && results.slice(1).every(item=>changes(item)===1)) settled++;
+        if(results.length!==5 || results.slice(1).some(item=>changes(item)!==1)) throw new Error("Usage upper-bound settlement batch did not apply every guarded statement");
+        settled++;
       }
       const warnings=await sendWarnings(at);
       return Object.freeze({expired,reconciled,settled,skipped,
