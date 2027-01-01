@@ -25,6 +25,10 @@ The general WhatsApp channel already operates. That does not mean the Jobs desti
 - Consent evidence is consumed after persistence is confirmed. Failed writes remain retryable; concurrent replay for the same persisted consent request is idempotent.
 - Consent phrase matching ignores letter case only; wording remains exact.
 - Expired process-local pending requests are pruned during request creation and acceptance. This is housekeeping, not durable storage.
+- Already-consumed consent evidence is rejected when no matching persisted candidate exists; an existing matching candidate remains an idempotent replay.
+- Enrolment status is based on the repository's creation result, not which concurrent caller first consumes the in-memory evidence.
+- Consent phrase matching folds ASCII a–z only; Unicode lookalike characters are not normalised into accepted letters.
+- Consent request creation, expiry calculation, cleanup and acceptance evaluation use the injected trusted Core clock; callers cannot supply request or evaluation timestamps.
 
 ## Release blockers — must be demonstrated, not assumed
 
