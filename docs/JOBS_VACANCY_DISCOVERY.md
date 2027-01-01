@@ -45,3 +45,8 @@ The helper cannot itself prove that a website belongs to an employer, that a sou
 ## Implementation exclusions
 
 Synthetic test records only. No live search, scraping, source API, external connector, runtime registration, candidate data, persistence, logging of candidate information, uploads, matching/ranking, application preparation/submission, employer features, migrations, deployment, paid service or spending.
+
+
+### Expiry precedence
+
+A passed closing date takes precedence for the primary status: the evaluator returns `EXPIRED` even if the source also marks the listing closed or the evidence contains a jobseeker-fee or sensitive-credential warning. Those warnings remain separately visible in the evaluation's `warnings` array and are not discarded.
