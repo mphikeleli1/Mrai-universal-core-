@@ -149,6 +149,8 @@ test("pre-submission gate rechecks vacancy and remains simulation-only", async (
   assert.equal(ready.executionPerformed, false);
   assert.equal((await evaluateApplicationPreSubmission({ ...input, lifecycleStatus: "PAUSED" }, webcrypto)).reason, "APPLICATION_NOT_ACTIVE");
   assert.equal((await evaluateApplicationPreSubmission({ ...input, vacancyRecord: vacancy({ checkedAt: "2026-12-31T00:00:00Z" }) }, webcrypto)).reason, "VACANCY_NOT_VERIFIED_OPEN");
+  assert.equal((await evaluateApplicationPreSubmission({ ...input, vacancyRecord: vacancy({ id: "different-vacancy-020" }) }, webcrypto)).reason, "VACANCY_IDENTITY_MISMATCH");
+  assert.equal((await evaluateApplicationPreSubmission({ ...input, vacancyRecord: vacancy({ applicationUrl: "https://example.org/apply/different-role" }) }, webcrypto)).reason, "VACANCY_IDENTITY_MISMATCH");
   assert.equal((await evaluateApplicationPreSubmission({ ...input, asOf: EXPIRY }, webcrypto)).reason, "APPROVAL_EXPIRED");
 });
 
