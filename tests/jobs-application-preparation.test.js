@@ -5,7 +5,7 @@ import {
   renderPrivateApplicationPackage,
   evaluateApplicationPackageReview
 } from "../src/core/jobs/application-preparation.js";
-import { buildPrivateCvDraft } from "../src/core/jobs/cv-draft.js";
+import { buildPrivateCvDraft, renderPrivateCvDraft } from "../src/core/jobs/cv-draft.js";
 import { evaluatePrivateCvReviewResponse } from "../src/core/jobs/cv-review-decision.js";
 
 const asOf = "2027-01-01T12:00:00Z";
