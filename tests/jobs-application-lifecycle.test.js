@@ -181,11 +181,12 @@ test("withdrawal after approval invalidates approval and cancels queued work", (
 test("queued applications can be cancelled and outcome evidence is explicitly labelled", () => {
   let state = createApplicationLifecycle({ applicationId: "app-4", candidateId: "candidate-4", packageFingerprint: "abc", createdAt: T0 });
   const apply = (id, action, outcome = null, evidenceClass = null) => { state = transitionApplicationLifecycle(state, { actionId: id, action, actorCandidateId: "candidate-4", occurredAt: T1, outcome, evidenceClass }); };
-  apply("a1", "REQUEST_APPROVAL"); apply("a2", "APPROVE"); apply("a3", "QUEUE"); apply("a4", "CANCEL_QUEUED");
+  apply("a1", "REQUEST_APPROVAL"); apply("a2", "APPROVE"); apply("a3", "QUEUE");
+  assert.throws(() => apply("a4", "RECORD_OUTCOME", "INTERVIEW", "UNLABELLED"), /evidence class/u);
+  apply("a5", "RECORD_OUTCOME", "INTERVIEW", "CANDIDATE_REPORTED");
+  assert.deepEqual(state.outcomes[0], { outcome: "INTERVIEW", evidenceClass: "CANDIDATE_REPORTED", occurredAt: T1 });
+  apply("a6", "CANCEL_QUEUED");
   assert.equal(state.status, "CANCELLED");
   assert.equal(state.queueStatus, "CANCELLED");
-  assert.throws(() => apply("a5", "RECORD_OUTCOME", "INTERVIEW", "UNLABELLED"), /evidence class/u);
-  state = transitionApplicationLifecycle(state, { actionId: "a6", action: "RECORD_OUTCOME", actorCandidateId: "candidate-4", occurredAt: T1, outcome: "INTERVIEW", evidenceClass: "CANDIDATE_REPORTED" });
-  assert.deepEqual(state.outcomes[0], { outcome: "INTERVIEW", evidenceClass: "CANDIDATE_REPORTED", occurredAt: T1 });
   assert.equal(state.submission, "NOT_SUBMITTED");
 });
