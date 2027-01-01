@@ -46,6 +46,8 @@ test("job boards and social posts remain unverified even when recently checked",
     assert.equal(result.canRecommendAsOpen, false);
   }
   assert.equal(VACANCY_EVIDENCE_POLICY.jobBoardCanBeVerifiedAlone, false);
+  assert.equal(VACANCY_EVIDENCE_POLICY.maxCheckAgeHours, 24);
+  assert.equal(VACANCY_EVIDENCE_POLICY.maxRecheckWindowHours, 72);
 });
 test("requires independent confirmation of official-source authority", () => {
   const result = evaluateVacancyEvidence(vacancy({
@@ -59,9 +61,24 @@ test("requires a fresh source check within 24 hours", () => {
   assert.equal(result.status, "RECHECK_REQUIRED");
   assert.equal(result.canRecommendAsOpen, false);
 });
-test("treats an exactly 24-hour-old check as stale", () => {
+test("treats an exactly 24-hour-old check as requiring recheck", () => {
   const result = evaluateVacancyEvidence(vacancy({ checkedAt: "2026-12-31T12:00:00Z" }), NOW);
   assert.equal(result.status, "RECHECK_REQUIRED");
+});
+
+test("keeps checks up to and including 72 hours in the recheck-required window", () => {
+  const at72Hours = evaluateVacancyEvidence(vacancy({ checkedAt: "2026-12-29T12:00:00Z" }), NOW);
+  const justUnder72Hours = evaluateVacancyEvidence(vacancy({ checkedAt: "2026-12-29T12:00:01Z" }), NOW);
+  assert.equal(at72Hours.status, "RECHECK_REQUIRED");
+  assert.equal(at72Hours.reason, "SOURCE_CHECK_24_TO_72_HOURS_OLD");
+  assert.equal(justUnder72Hours.status, "RECHECK_REQUIRED");
+});
+
+test("downgrades checks older than 72 hours to unverified leads", () => {
+  const result = evaluateVacancyEvidence(vacancy({ checkedAt: "2026-12-29T11:59:59Z" }), NOW);
+  assert.equal(result.status, "UNVERIFIED_LEAD");
+  assert.equal(result.reason, "SOURCE_CHECK_OLDER_THAN_72_HOURS");
+  assert.equal(result.canRecommendAsOpen, false);
 });
 test("fails closed when the check timestamp is in the future", () => {
   const result = evaluateVacancyEvidence(vacancy({ checkedAt: "2027-01-01T12:00:01Z" }), NOW);
