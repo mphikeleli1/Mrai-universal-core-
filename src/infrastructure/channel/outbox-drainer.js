@@ -1,4 +1,7 @@
 import { withSignature } from "../../core/messages/signature.js";
+import { MESSAGES } from "../../core/messages/message-catalogue.js";
+import { checkPlainText } from "../../core/messages/wording-rules.js";
+import { REPLY_TEMPLATES_V1 } from "../../core/intake/reply-templates.v1.js";
 
 function parseClosedPayload(plaintext, allowedFields, label) {
   let value;
@@ -17,6 +20,14 @@ function readOutboundText(plaintext) {
     throw new TypeError("Invalid outbound payload");
   }
   return value.text;
+}
+
+// The one plain-language check before anything is sent. The fixed emergency message is the
+// only exemption and is matched exactly. Any other text that breaks the wording rules is
+// replaced by the safe fixed reply, so a user is never sent hard-to-read wording.
+function approvedText(text) {
+  if (text === REPLY_TEMPLATES_V1.emergency || checkPlainText(text).ok) return { text, replaced: false };
+  return { text: MESSAGES.reply_fallback, replaced: true };
 }
 
 function readRouteChatId(plaintext, ownerUserId, payload) {
@@ -78,14 +89,16 @@ export function createChannelOutboxDrainer({
             stored.sealed?.purpose !== "whatsapp-outbound") {
           throw new TypeError("Outbound payload ownership or purpose mismatch");
         }
-        const outboundText = readOutboundText(await payloadSealer.open(stored.sealed));
+        const checked = approvedText(readOutboundText(await payloadSealer.open(stored.sealed)));
+        // Fixed line only: never the message text or anything the user wrote.
+        if (checked.replaced) console.warn("OUTBOX_TEXT_REPLACED");
         const addressPayload = await routeRepository.getActiveAddressForOwner(claim.ownerUserId);
         if (!addressPayload) throw new TypeError("Active route address unavailable");
         const chatId = readRouteChatId(await payloadSealer.open(addressPayload), claim.ownerUserId, addressPayload);
         const sent = await channelPort.send({
           deliveryClass: claim.deliveryClass,
           recipient: chatId,
-          text: withSignature(outboundText)
+          text: withSignature(checked.text)
         });
         if (sent?.outcome === "accepted" && typeof sent.providerMessageId === "string" && sent.providerMessageId) {
           outcome = "accepted";
