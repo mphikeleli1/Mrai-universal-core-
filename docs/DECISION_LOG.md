@@ -91,8 +91,8 @@ B's exact reply was: “Go”, on 1 January 2027 (SAST), in response to the requ
 
 ### JOB-013 — synthetic-only interview preparation journey start approval — 1 January 2027 (SAST)
 
-- **B's exact scope proposal:** “Next: one substantial **Interview Preparation** milestone, jobseeker side only.”
-- **B's exact approval:** “Go”.
+- **Assistant's stated scope proposal:** “Next: one substantial **Interview Preparation** milestone, jobseeker side only.”
+- **B's exact start approval:** “Go”.
 - **Scope:** A substantial, pure in-memory interview preparation journey for jobseekers: candidate-selected target role and interview format; a fixed general interview question set; candidate-written answers; preserved prior answer attempts; practice status; pause/resume; explicit skip/reopen controls; progress; completion; and a private practice guide.
 - **Boundaries:** Synthetic test data only. No AI-generated assessment or answer writing, runtime registration, WhatsApp, real candidate data, persistence, logging, uploads, vacancy search, matching, applications, employer-side features, migrations, deployment, paid services or spending.
 - **Approval meaning:** Start/scope approval only. It is not merge approval, deployment approval, migration approval or approval for live actions.
