@@ -5,7 +5,9 @@ import { withSignature } from "../src/core/messages/signature.js";
 import { MESSAGES } from "../src/core/messages/message-catalogue.js";
 import { REPLY_TEMPLATES_V1 } from "../src/core/intake/reply-templates.v1.js";
 
-function build(text, providerResult = { outcome: "accepted", providerMessageId: "provider-1" }) {
+const ACCEPTED = { outcome: "accepted", providerMessageId: "provider-1" };
+
+function build(text, providerResult = ACCEPTED) {
   const sent = [];
   const settled = [];
   let claimed = false;
@@ -91,7 +93,7 @@ test("a changed copy of the emergency message is not exempt", async () => {
 });
 
 test("an unknown provider outcome stays unknown and is never sent again", async () => {
-  const { drain, sent, settled } = build("Got your message. I haven't started anything yet.", undefined);
+  const { drain, sent, settled } = build("Got your message. I haven't started anything yet.", null);
   await withWarnings(() => drain(1));
   assert.equal(settled[0].outcome, "unknown");
   assert.equal((await drain(1)).processed, 0);
