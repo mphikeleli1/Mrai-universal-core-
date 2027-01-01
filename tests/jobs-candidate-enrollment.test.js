@@ -92,7 +92,7 @@ async function identity(ownerUserId, providerMessageId = "provider-1", messageTe
 async function consentEvidence(identityContext, requestId = "consent-request-1") {
   const flow = consentFlow();
   const request = flow.createRequest({
-    identityContext, requestId,  });
+    identityContext, requestId });
   const replyIdentity = await identity(identityContext.ownerUserId, "consent-reply-" + requestId);
   return flow.accept({ identityContext: replyIdentity, request, displayedText: NOTICE });
 }
@@ -143,7 +143,7 @@ test("consent requires the exact displayed notice, exact phrase, same identity a
   const identityContext = await identity("user-a");
   const flow = consentFlow();
   const request = flow.createRequest({
-    identityContext, requestId: "request-1",  });
+    identityContext, requestId: "request-1" });
   const noticeReplyIdentity = await identity("user-a", "provider-reply-notice");
   assert.throws(() => flow.accept({
     identityContext: noticeReplyIdentity, request, displayedText: "different notice"
@@ -151,14 +151,14 @@ test("consent requires the exact displayed notice, exact phrase, same identity a
   const wrongReplyIdentity = await identity("user-a", "provider-wrong-reply", "YES");
   const flow2 = consentFlow();
   const request2 = flow2.createRequest({
-    identityContext, requestId: "request-2",  });
+    identityContext, requestId: "request-2" });
   assert.throws(() => flow2.accept({
     identityContext: wrongReplyIdentity, request: request2, displayedText: NOTICE
   }), /Exact consent phrase/u);
   const otherIdentity = await identity("user-b", "provider-2");
   const flow3 = consentFlow();
   const request3 = flow3.createRequest({
-    identityContext, requestId: "request-3",  });
+    identityContext, requestId: "request-3" });
   const otherReplyIdentity = await identity("user-b", "provider-reply-other");
   assert.throws(() => flow3.accept({
     identityContext: otherReplyIdentity, request: request3, displayedText: NOTICE
@@ -166,7 +166,7 @@ test("consent requires the exact displayed notice, exact phrase, same identity a
   let expiryNow = NOW;
   const flow4 = consentFlow({ clock: { now: () => expiryNow } });
   const request4 = flow4.createRequest({
-    identityContext, requestId: "request-4",  });
+    identityContext, requestId: "request-4" });
   const expiryReplyIdentity = await identity("user-a", "provider-reply-expiry");
   expiryNow = "2027-01-01T10:15:00.000Z";
   assert.throws(() => flow4.accept({
@@ -178,14 +178,14 @@ test("consent phrase matching tolerates phone auto-capitalisation without accept
   const origin = await identity("user-a", "provider-lowercase-origin");
   const flow = consentFlow();
   const request = flow.createRequest({
-    identityContext: origin, requestId: "lowercase-reply-request",  });
+    identityContext: origin, requestId: "lowercase-reply-request" });
   const reply = await identity("user-a", "provider-lowercase-reply", "i agree to cv and job search");
   const accepted = flow.accept({ identityContext: reply, request, displayedText: NOTICE });
   assert.equal(accepted.requestId, "lowercase-reply-request");
   const altered = await identity("user-a", "provider-altered-reply", "I AGREE TO CV AND JOB SEARCH NOW");
   const secondFlow = consentFlow();
   const secondRequest = secondFlow.createRequest({
-    identityContext: origin, requestId: "altered-reply-request",  });
+    identityContext: origin, requestId: "altered-reply-request" });
   assert.throws(() => secondFlow.accept({ identityContext: altered, request: secondRequest, displayedText: NOTICE }), /Exact consent phrase/u);
   const lookalike = await identity("user-a", "provider-dotless-i", "ı agree to cv and job search");
   const thirdFlow = consentFlow();
@@ -198,10 +198,10 @@ test("a new consent request supersedes the previous request for the same candida
   const flow = consentFlow();
   const supersededRequest = flow.createRequest({
     identityContext: originatingIdentity,
-    requestId: "superseded-request",  });
+    requestId: "superseded-request" });
   const currentRequest = flow.createRequest({
     identityContext: originatingIdentity,
-    requestId: "current-request",  });
+    requestId: "current-request" });
   const oneReplyEvent = await identity("user-a", "provider-one-shared-reply");
 
   assert.throws(() => flow.accept({
