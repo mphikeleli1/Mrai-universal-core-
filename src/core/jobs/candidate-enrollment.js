@@ -52,7 +52,7 @@ export function createJobsCandidateEnrollmentService({ repository, idGenerator, 
 
       const createdAt = timestamp(clock.now(), "Candidate enrolment time");
       const acceptedAt = timestamp(consentEvidence.acceptedAt, "Consent acceptance time");
-      if (acceptedAt > Date.parse(createdAt)) throw new Error("Consent cannot be accepted after candidate enrolment");
+      if (Date.parse(acceptedAt) > Date.parse(createdAt)) throw new Error("Consent cannot be accepted after candidate enrolment");
       const candidateId = id(idGenerator.next(), "Candidate ID");
       const consentId = id(idGenerator.next(), "Consent ID");
       const result = await repository.createWithConsent({
