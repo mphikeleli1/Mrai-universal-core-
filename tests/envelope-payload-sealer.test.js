@@ -103,6 +103,17 @@ test("rejects erasure timestamps before creation and oversized ciphertext metada
 });
 
 
+test("repeat erasure clears residual ciphertext when an erasure timestamp already exists", async () => {
+  const sealer = createEnvelopePayloadSealer({ keyProvider: provider(), cryptoImpl: webcrypto });
+  const record = await sealer.seal(base);
+  const partiallyWritten = { ...record, erasedAt: "2027-01-02T10:00:00.000Z" };
+  const erased = sealer.erase(partiallyWritten, "2027-01-03T10:00:00.000Z");
+  for (const field of ["nonceB64", "ciphertextB64", "authTagB64", "wrappedDekNonceB64", "wrappedDekCiphertextB64", "wrappedDekAuthTagB64"]) {
+    assert.equal(erased[field], "");
+  }
+  assert.equal(erased.erasedAt, "2027-01-02T10:00:00.000Z");
+});
+ 
 test("erasure is idempotent and does not depend on valid ciphertext", async () => {
   const sealer = createEnvelopePayloadSealer({ keyProvider: provider(), cryptoImpl: webcrypto });
   const record = await sealer.seal(base);
