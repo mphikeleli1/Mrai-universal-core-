@@ -180,7 +180,14 @@ export function transitionApplicationLifecycle(current, action) {
   canonicalTime(at, "Action time");
   if (action.actorCandidateId !== current.candidateId) throw new Error("Candidate ownership mismatch");
   if (!ACTIONS.includes(action.action)) throw new TypeError("Lifecycle action is invalid");
-  const prior = current.events.find(e => e.actionId === actionId);\n  if (prior) {\n    if (prior.action !== action.action || prior.occurredAt !== action.occurredAt ||\n        prior.outcome !== action.outcome || prior.evidenceClass !== action.evidenceClass) {\n      throw new Error("Action ID was already used for a different action");\n    }\n    return current;\n  }
+  const prior = current.events.find(e => e.actionId === actionId);
+  if (prior) {
+    if (prior.action !== action.action || prior.occurredAt !== action.occurredAt ||
+        prior.outcome !== action.outcome || prior.evidenceClass !== action.evidenceClass) {
+      throw new Error("Action ID was already used for a different action");
+    }
+    return current;
+  }
   if (action.action !== "RECORD_OUTCOME" && (action.outcome !== null || action.evidenceClass !== null)) {
     throw new TypeError("Outcome fields are only valid for outcome actions");
   }
