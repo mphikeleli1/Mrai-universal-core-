@@ -82,12 +82,14 @@ export function createJobsCandidateConsentFlow({
       if (CONSUMED_REPLY_CONTEXTS.has(identityContext)) {
         throw new Error("Authenticated reply event has already been used for a consent request");
       }
-      if (!request || typeof request !== "object" || !REQUESTS.has(request) ||
-          PENDING_REQUEST_BY_OWNER.get(identityContext.ownerUserId) !== request) {
-        throw new TypeError("A current, non-superseded Core-issued consent request is required");
+      if (!request || typeof request !== "object" || !REQUESTS.has(request)) {
+        throw new TypeError("A Core-issued pending consent request is required");
       }
       if (request.ownerUserId !== identityContext.ownerUserId) {
         throw new Error("Consent request belongs to another Core identity");
+      }
+      if (PENDING_REQUEST_BY_OWNER.get(request.ownerUserId) !== request) {
+        throw new TypeError("A current, non-superseded Core-issued consent request is required");
       }
       if (request.requestInboundEventId === identityContext.inboundEventId) throw new Error("Consent reply must be a distinct authenticated inbound event");
       if (displayedText !== request.noticeText) throw new Error("Exact consent notice must be presented");
