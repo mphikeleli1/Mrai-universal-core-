@@ -176,36 +176,43 @@ test("consent requires the exact displayed notice, exact phrase, same identity a
   }), /expired/u);
 });
 
-test("one trusted reply event cannot accept two overlapping consent requests", async () => {
+test("a new consent request supersedes the previous request for the same candidate", async () => {
   const originatingIdentity = await identity("user-a", "provider-request-origin");
   const flow = createJobsCandidateConsentFlow({
     noticeText: NOTICE,
     noticeVersion: "jobs-candidate-consent-v1"
   });
-  const firstRequest = flow.createRequest({
+  const supersededRequest = flow.createRequest({
     identityContext: originatingIdentity,
-    requestId: "overlap-request-1",
+    requestId: "superseded-request",
     createdAt: NOW,
     expiresAt: "2027-01-01T10:15:00.000Z"
   });
-  const secondRequest = flow.createRequest({
+  const currentRequest = flow.createRequest({
     identityContext: originatingIdentity,
-    requestId: "overlap-request-2",
+    requestId: "current-request",
     createdAt: NOW,
     expiresAt: "2027-01-01T10:15:00.000Z"
   });
   const oneReplyEvent = await identity("user-a", "provider-one-shared-reply");
 
+  assert.throws(() => flow.accept({
+    identityContext: oneReplyEvent,
+    request: supersededRequest,
+    displayedText: NOTICE,
+    asOf: NOW
+  }), /current, non-superseded/u);
+
   const accepted = flow.accept({
     identityContext: oneReplyEvent,
-    request: firstRequest,
+    request: currentRequest,
     displayedText: NOTICE,
     asOf: NOW
   });
-  assert.equal(accepted.requestId, "overlap-request-1");
+  assert.equal(accepted.requestId, "current-request");
   assert.throws(() => flow.accept({
     identityContext: oneReplyEvent,
-    request: secondRequest,
+    request: currentRequest,
     displayedText: NOTICE,
     asOf: NOW
   }), /already been used for a consent request/u);
