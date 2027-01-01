@@ -48,6 +48,17 @@ test("records, revises and practises an answer while preserving earlier attempts
   journey = reviseInterviewAnswer(journey, "introduction", "Updated answer after practice");
   assert.equal(journey.answers.introduction.status, "READY");
 });
+test("does not silently overwrite an existing answer", () => {
+  let journey = recordInterviewAnswer(started(), "introduction", "Original candidate wording.");
+  assert.throws(
+    () => recordInterviewAnswer(journey, "introduction", "Replacement wording."),
+    /use reviseInterviewAnswer/
+  );
+  assert.equal(journey.answers.introduction.response, "Original candidate wording.");
+  journey = reviseInterviewAnswer(journey, "introduction", "Explicitly revised wording.");
+  assert.equal(journey.answers.introduction.attempts[0], "Original candidate wording.");
+  assert.equal(journey.answers.introduction.response, "Explicitly revised wording.");
+});
 test("allows explicit skip and reopening before completion", () => {
   let journey = started();
   journey = skipInterviewQuestion(journey, "introduction");
