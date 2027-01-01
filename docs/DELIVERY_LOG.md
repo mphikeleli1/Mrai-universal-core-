@@ -160,3 +160,15 @@ This append-only correction records B's explicit confirmation that PR #98's boun
 - **Synthetic-only boundary:** Invented test data only. No persistence, logging, uploads, runtime/WhatsApp integration, vacancy search, matching, applications, submission, employer features, migrations, deployment, live data or spending.
 - **Additional safety test:** Added a case where the session's name-completion flag is true but the name answer is missing; preparation must fail safely.
 - **Next dependency:** Run CI on the updated exact PR head and obtain independent review of that exact head before requesting merge approval.
+
+
+## JOB-012 follow-on — private CV review response
+
+- **Date:** 1 January 2027 (SAST)
+- **Status:** IN_PROGRESS — implementation prepared; exact-head CI and independent review pending.
+- **Scope:** A pure in-memory helper that interprets only the explicit candidate responses `confirm_correct` or `request_changes` against a draft awaiting private review.
+- **Approval basis:** Existing JOB-012 synthetic-only approval; this is a bounded pure helper and test using invented data only.
+- **Implementation:** `src/core/jobs/cv-review-decision.js`. It validates the draft through the existing private renderer and returns the exact rendered text with a review outcome. Confirmation means only that the candidate confirmed the private draft text; it does not approve an application, sending, storage or any external action.
+- **Tests:** `tests/jobs-cv-review-decision.test.js` covers confirmation, changes requested, invalid/ambiguous responses, invalid draft state and the no-submission boundary.
+- **Non-goals:** No runtime registration, WhatsApp, real candidate data, persistence, uploads, vacancy search, matching, applications, employer features, migrations, deployment, paid services or spending.
+- **Review / merge:** Not yet independently reviewed; no merge approval requested or granted.
