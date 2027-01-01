@@ -11,7 +11,7 @@ const TYPES=Object.freeze(Object.keys(RETENTION));
 function iso(value,label){const t=Date.parse(value);if(typeof value!=="string"||!Number.isFinite(t)||new Date(t).toISOString()!==value)throw new TypeError(label+" must be a canonical ISO timestamp");return t;}
 function plain(value,label){if(!value||typeof value!=="object"||Array.isArray(value))throw new TypeError(label+" is invalid");const p=Object.getPrototypeOf(value);if(p!==Object.prototype&&p!==null)throw new TypeError(label+" is invalid");}
 function expiry(type,anchor){const date=new Date(anchor),policy=RETENTION[type];if(policy.months)date.setUTCMonth(date.getUTCMonth()+policy.months);else date.setTime(date.getTime()+policy.days*86400000);return date.toISOString();}
-function metadataOnly(payload){plain(payload,"Metadata payload");const allowed=["recordId","event","occurredAt","actorCategory","recordType","reason"];for(const key of Reflect.ownKeys(payload))if(typeof key!=="string"||!allowed.includes(key))throw new TypeError("Audit and deletion records must contain metadata only");if(Object.values(payload).some(v=>typeof v!=="string"||v.length>200))throw new TypeError("Audit and deletion records must contain short metadata strings only");}
+function metadataOnly(payload,type){plain(payload,"Metadata payload");const allowed=type==="DELETION_EXPIRY_RECORD"?["recordId","recordType","occurredAt"]:["recordId","event","occurredAt","actorCategory"];for(const key of Reflect.ownKeys(payload))if(typeof key!=="string"||!allowed.includes(key))throw new TypeError(type==="DELETION_EXPIRY_RECORD"?"Deletion records may contain IDs and dates only":"Audit records must contain metadata only");if(Object.values(payload).some(v=>typeof v!=="string"||v.length>200))throw new TypeError("Metadata values must be short strings");}
 /** Test-only repository; caller supplies an isolated SQLite database. Not a production adapter. */
 export function createSyntheticJobsTestStore(db){
  if(!db||typeof db.exec!=="function"||typeof db.prepare!=="function")throw new TypeError("An isolated SQLite test database is required");
@@ -27,13 +27,14 @@ export function createSyntheticJobsTestStore(db){
    if(typeof recordId!=="string"||!recordId.trim()||typeof ownerId!=="string"||!ownerId.trim())throw new TypeError("Synthetic record and owner IDs are required");
    const created=iso(createdAt,"Created time"),activity=iso(lastActivityAt,"Last activity time");
    const anchor=recordType==="VACANCY_EVIDENCE"?iso(checkedAt,"Vacancy checked time"):(recordType==="SECURITY_AUDIT_LOG"||recordType==="DELETION_EXPIRY_RECORD"?created:activity);
-   if(RETENTION[recordType].metadataOnly)metadataOnly(payload);else plain(payload,"Record payload");
+   if(RETENTION[recordType].metadataOnly)metadataOnly(payload,recordType);else plain(payload,"Record payload");
    const expiresAt=expiry(recordType,anchor);
    insert.run(recordId.trim(),ownerId.trim(),recordType,JSON.stringify(payload),createdAt,lastActivityAt,expiresAt);
    if(recordType==="EARLIER_CV_VERSION")for(const row of older.all(ownerId.trim()))remove.run(row.record_id);
    return Object.freeze({recordId:recordId.trim(),recordType,expiresAt});
   },
-  get(recordId){const row=get.get(recordId);return row?Object.freeze({...row,payload:JSON.parse(row.payload_json)}):null;},
+  get(recordId,ownerId){const row=get.get(recordId);if(!row||row.owner_id!==ownerId)return null;return Object.freeze({...row,payload:JSON.parse(row.payload_json)});},
+  deleteRecord(recordId,ownerId){return db.prepare("DELETE FROM synthetic_job_records WHERE record_id=? AND owner_id=?").run(recordId,ownerId).changes===1;},
   touch(recordId,lastActivityAt){const row=get.get(recordId);if(!row)return false;const type=row.record_type;if(["VACANCY_EVIDENCE","SECURITY_AUDIT_LOG","DELETION_EXPIRY_RECORD"].includes(type))throw new Error("This record type cannot extend retention through activity");const at=iso(lastActivityAt,"Last activity time");db.prepare("UPDATE synthetic_job_records SET last_activity_at=?,expires_at=? WHERE record_id=?").run(lastActivityAt,expiry(type,at),recordId);return true;},
   purgeExpired(now){const at=iso(now,"Purge time");return db.prepare("DELETE FROM synthetic_job_records WHERE expires_at<=?").run(new Date(at).toISOString()).changes;},
   count(){return db.prepare("SELECT COUNT(*) AS count FROM synthetic_job_records").get().count;}
