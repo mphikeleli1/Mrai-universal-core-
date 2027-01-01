@@ -94,3 +94,16 @@ Do not write PASS without exact commit and test evidence. Do not write MERGED or
 ## Dated correction — JOB-012 test-count record — 1 January 2027 (SAST)
 
 This correction supplements, and does not erase, the earlier JOB-012 entry above. The earlier “8 passed” figure is not accepted as the correct count for the current test file. The current `tests/jobs-cv-draft.test.js` contains 14 test cases. The focused command is `node --test tests/jobs-cv-draft.test.js` (Node.js v22.16.0). The corrected exact-head run and its commit SHA will be recorded in a further dated evidence entry after the updated branch CI completes; no PASS is claimed here.
+
+
+## JOB-012 follow-on — pure CV intake sequencer
+
+- **Date:** 1 January 2027 (SAST)
+- **Status:** IN_PROGRESS — implementation prepared; CI and independent review pending.
+- **Scope:** Add one pure helper that selects the next approved CV-intake stage from explicit Core-owned completion flags, with synthetic-only unit tests and a dated documentation note.
+- **Approval basis:** Existing JOB-012 synthetic-only approval and B's “Go” to proceed with the bounded next slice in this conversation.
+- **Branch:** `feat/jobs-cv-intake-sequencer`.
+- **Implementation:** `src/core/jobs/cv-intake.js`; stable outputs are `name`, `work_history`, `education`, `skills`, and `review`. It does not author message text or perform side effects.
+- **Tests:** `tests/jobs-cv-intake.test.js` uses invented synthetic progress flags only. Exact-head CI result to be added after verification.
+- **Non-goals:** No runtime registration, WhatsApp, real candidate data, persistence, uploads, vacancy search, matching, applications, migrations, deployment, paid services or spending.
+- **Review / merge:** Not yet independently reviewed; no merge approval requested or granted.
