@@ -3,12 +3,18 @@ import { normalizeChannelMessage } from "./message-normalizer.js";
 import { inboundDedupeKey } from "./dedupe-policy.js";
 
 const TRUSTED_IDENTITY_CONTEXTS = new WeakSet();
+const TRUSTED_MESSAGE_TEXT = new WeakMap();
 function issueTrustedIdentityContext(input) {
-  const context = Object.freeze({ version: 1, channel: "whatsapp", ownerUserId: input.ownerUserId, conversationId: input.conversationId, inboundEventId: input.inboundEventId, receivedAt: input.receivedAt, messageText: input.messageText });
+  const context = Object.freeze({ version: 1, channel: "whatsapp", ownerUserId: input.ownerUserId, conversationId: input.conversationId, inboundEventId: input.inboundEventId, receivedAt: input.receivedAt });
   TRUSTED_IDENTITY_CONTEXTS.add(context);
+  TRUSTED_MESSAGE_TEXT.set(context, input.messageText);
   return context;
 }
 export function isAuthenticatedChannelIdentityContext(value) { return Boolean(value && typeof value === "object" && TRUSTED_IDENTITY_CONTEXTS.has(value)); }
+export function getAuthenticatedChannelMessageText(value) {
+  if (!isAuthenticatedChannelIdentityContext(value)) throw new TypeError("A trusted ingress identity context is required");
+  return TRUSTED_MESSAGE_TEXT.get(value) ?? null;
+}
 
 export function createChannelIngress({
   channelPort, hmac, routeRepository, conversationRepository, payloadSealer,
