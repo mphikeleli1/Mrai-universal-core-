@@ -221,6 +221,10 @@ export function createEnvelopePayloadSealer({ keyProvider, cryptoImpl = globalTh
 
     erase(record, erasedAt) {
       if (!record || typeof record !== "object" || Array.isArray(record) || (Object.getPrototypeOf(record) !== Object.prototype && Object.getPrototypeOf(record) !== null)) throw new TypeError("Encrypted payload record is invalid");
+      for (const key of Reflect.ownKeys(record)) {
+        const descriptor = Object.getOwnPropertyDescriptor(record, key);
+        if (typeof key !== "string" || !FIELDS.includes(key) || !descriptor || !descriptor.enumerable || !Object.prototype.hasOwnProperty.call(descriptor, "value")) throw new TypeError("Encrypted payload record has an unexpected field");
+      }
       const identity = validateIdentity(record);
       const createdAt = timestamp(record.createdAt, "Payload creation time");
       timestamp(erasedAt, "Payload erasure time");

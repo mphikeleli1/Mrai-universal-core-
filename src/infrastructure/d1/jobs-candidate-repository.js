@@ -1,5 +1,5 @@
 function id(value, label) {
-  if (typeof value !== "string" || !value.trim() || value.length > 200 || /[\\u0000-\\u001f\\u007f-\\u009f]/u.test(value)) {
+  if (typeof value !== "string" || !value.trim() || value.length > 200 || /[\x00-\x1f\x7f-\x9f]/u.test(value)) {
     throw new TypeError(label + " is invalid");
   }
   return value;
