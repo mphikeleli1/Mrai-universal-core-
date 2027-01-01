@@ -1,4 +1,4 @@
-import { isAuthenticatedChannelIdentityContext } from "../channel/ingress-orchestrator.js";
+import { getAuthenticatedChannelMessageText, isAuthenticatedChannelIdentityContext } from "../channel/ingress-orchestrator.js";
 
 const PURPOSE = "CV_AND_JOB_SEARCH";
 const REQUESTS = new WeakSet();
@@ -24,7 +24,7 @@ function timestamp(value, label) {
   return Date.parse(value);
 }
 function exactReply(value, phrase) {
-  return typeof value === "string" && value === phrase;
+  return typeof value === "string" && value.toUpperCase() === phrase.toUpperCase();
 }
 
 /**
@@ -44,6 +44,13 @@ export function createJobsCandidateConsentFlow({
     throw new TypeError("Approved Jobs consent catalogue configuration is required");
   }
 
+  function removeExpiredRequests(asOf) {
+    const now = timestamp(asOf, "Consent cleanup time");
+    for (const [ownerUserId, pending] of PENDING_REQUEST_BY_OWNER) {
+      if (now >= timestamp(pending.expiresAt, "Consent expiry")) PENDING_REQUEST_BY_OWNER.delete(ownerUserId);
+    }
+  }
+
   return Object.freeze({
     createRequest({ identityContext, requestId, createdAt, expiresAt }) {
       if (!isAuthenticatedChannelIdentityContext(identityContext)) {
@@ -51,6 +58,7 @@ export function createJobsCandidateConsentFlow({
       }
       const created = timestamp(createdAt, "Consent request time");
       const expires = timestamp(expiresAt, "Consent expiry");
+      removeExpiredRequests(createdAt);
       if (expires <= created || expires - created > maximumValidityMs) {
         throw new TypeError("Consent request expiry is invalid");
       }
@@ -94,12 +102,13 @@ export function createJobsCandidateConsentFlow({
       }
       if (request.requestInboundEventId === identityContext.inboundEventId) throw new Error("Consent reply must be a distinct authenticated inbound event");
       if (displayedText !== request.noticeText) throw new Error("Exact consent notice must be presented");
-      if (!exactReply(identityContext.messageText, request.requiredReply)) throw new Error("Exact consent phrase is required from the authenticated inbound event");
+      if (!exactReply(getAuthenticatedChannelMessageText(identityContext), request.requiredReply)) throw new Error("Exact consent phrase is required from the authenticated inbound event");
       const created = timestamp(request.createdAt, "Consent request time");
       const expires = timestamp(request.expiresAt, "Consent expiry");
       const receivedAt = identityContext.receivedAt;
       const received = timestamp(receivedAt, "Consent reply time");
       const now = timestamp(asOf, "Consent evaluation time");
+      removeExpiredRequests(asOf);
       if (received < created || received >= expires || now >= expires || received > now) {
         throw new Error("Consent request is expired or reply time is invalid");
       }
