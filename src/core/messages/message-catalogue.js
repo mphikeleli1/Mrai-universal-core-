@@ -2,6 +2,7 @@ export const MESSAGES = Object.freeze({
   received_test: "Got your message. I haven't started anything yet.",
   unsupported_media: "I can't read voice notes or pictures yet. Please type your message.",
   clarification_fallback: "Can you tell me a bit more about what you need?",
+  reply_fallback: "Sorry, I can't show that clearly right now. Send Hi to see what I can help with.",
   failure_allowance: "I can't help with that right now. Nothing was started or changed. Please try again later.",
   failure_timeout: "That took too long. Nothing was started or changed. Please try again.",
   failure_understand: "I couldn't understand your message. Nothing was started or changed. Please try again, in fewer words.",

@@ -1,4 +1,6 @@
 import { REPLY_TEMPLATES_V2 } from "./reply-templates.v2.js";
+import { MESSAGES } from "../messages/message-catalogue.js";
+import { checkPlainText } from "../messages/wording-rules.js";
 
 const MAX_WHATSAPP_LENGTH = 4096;
 const STATUS_LABELS = Object.freeze({
@@ -27,6 +29,12 @@ function descriptionFor(entry, language) {
 function fit(text) {
   const chars = Array.from(String(text || ""));
   return chars.length <= MAX_WHATSAPP_LENGTH ? chars.join("") : chars.slice(0,MAX_WHATSAPP_LENGTH).join("");
+}
+// Every composed reply must follow the plain-language rules. If one does not, the
+// safe fixed reply is used instead, so the user is never sent hard-to-read wording.
+// The emergency message is not composed here and is never passed through this check.
+function guarded(text) {
+  return checkPlainText(text).ok ? text : MESSAGES.reply_fallback;
 }
 function overviewLines(entries) {
   const lines = [];
@@ -99,7 +107,7 @@ export function composeIntakeReply({interpretation,catalogue=[],decision=null}={
     reply = "I've recorded your request for " + entry.label + "." +
       (entry.status === "intake_only" ? " Building it is coming soon." : "");
   } else if (decision?.reply === "coming_soon") {
-    reply = comingSoonReply(entry?.label || "This capability",entries);
+    reply = comingSoonReply(entry?.label || "This service",entries);
   } else if (decision?.reply === "unconfigured") {
     reply = notSetUpReply(entry?.label || "This service");
   } else if (entry?.status === "unconfigured" && ["propose","clarify","informational"].includes(interpretation.kind)) {
@@ -125,5 +133,5 @@ export function composeIntakeReply({interpretation,catalogue=[],decision=null}={
   } else {
     reply = descriptionFor(entry,interpretation.language) || ("I've recorded your request for " + entry.label + ".");
   }
-  return fit(reply);
+  return guarded(fit(reply));
 }
