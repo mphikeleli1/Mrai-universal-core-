@@ -35,7 +35,7 @@ export function createSyntheticJobsTestStore(db){
   },
   get(recordId,ownerId){const row=get.get(recordId);if(!row||row.owner_id!==ownerId)return null;return Object.freeze({...row,payload:JSON.parse(row.payload_json)});},
   deleteRecord(recordId,ownerId){return db.prepare("DELETE FROM synthetic_job_records WHERE record_id=? AND owner_id=?").run(recordId,ownerId).changes===1;},
-  touch(recordId,lastActivityAt){const row=get.get(recordId);if(!row)return false;const type=row.record_type;if(["VACANCY_EVIDENCE","SECURITY_AUDIT_LOG","DELETION_EXPIRY_RECORD"].includes(type))throw new Error("This record type cannot extend retention through activity");const at=iso(lastActivityAt,"Last activity time");db.prepare("UPDATE synthetic_job_records SET last_activity_at=?,expires_at=? WHERE record_id=?").run(lastActivityAt,expiry(type,at),recordId);return true;},
+  touch(recordId,ownerId,lastActivityAt){const row=get.get(recordId);if(!row||row.owner_id!==ownerId)return false;const type=row.record_type;if(["VACANCY_EVIDENCE","SECURITY_AUDIT_LOG","DELETION_EXPIRY_RECORD"].includes(type))throw new Error("This record type cannot extend retention through activity");const at=iso(lastActivityAt,"Last activity time");db.prepare("UPDATE synthetic_job_records SET last_activity_at=?,expires_at=? WHERE record_id=? AND owner_id=?").run(lastActivityAt,expiry(type,at),recordId,ownerId);return true;},
   purgeExpired(now){const at=iso(now,"Purge time");return db.prepare("DELETE FROM synthetic_job_records WHERE expires_at<=?").run(new Date(at).toISOString()).changes;},
   count(){return db.prepare("SELECT COUNT(*) AS count FROM synthetic_job_records").get().count;}
  });
