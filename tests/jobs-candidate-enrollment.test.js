@@ -135,6 +135,12 @@ test("rejects forged identity and caller-created consent evidence", async () => 
   db.close();
 });
 
+test("trusted identity context does not expose or serialise inbound message text", async () => {
+  const context = await identity("user-a", "provider-private-message", "private candidate message");
+  assert.equal(Object.hasOwn(context, "messageText"), false);
+  assert.equal(JSON.stringify(context).includes("private candidate message"), false);
+});
+
 test("consent requires the exact displayed notice, exact phrase, same identity and live expiry", async () => {
   const identityContext = await identity("user-a");
   const flow = createJobsCandidateConsentFlow({ noticeText: NOTICE, noticeVersion: "jobs-candidate-consent-v1" });
@@ -174,6 +180,25 @@ test("consent requires the exact displayed notice, exact phrase, same identity a
   assert.throws(() => flow4.accept({
     identityContext: expiryReplyIdentity, request: request4, displayedText: NOTICE, asOf: "2027-01-01T10:15:00.000Z"
   }), /expired/u);
+});
+
+test("consent phrase matching tolerates phone auto-capitalisation without accepting altered wording", async () => {
+  const origin = await identity("user-a", "provider-lowercase-origin");
+  const flow = createJobsCandidateConsentFlow({ noticeText: NOTICE, noticeVersion: "jobs-candidate-consent-v1" });
+  const request = flow.createRequest({
+    identityContext: origin, requestId: "lowercase-reply-request", createdAt: NOW,
+    expiresAt: "2027-01-01T10:15:00.000Z"
+  });
+  const reply = await identity("user-a", "provider-lowercase-reply", "i agree to cv and job search");
+  const accepted = flow.accept({ identityContext: reply, request, displayedText: NOTICE, asOf: NOW });
+  assert.equal(accepted.requestId, "lowercase-reply-request");
+  const altered = await identity("user-a", "provider-altered-reply", "I AGREE TO CV AND JOB SEARCH NOW");
+  const secondFlow = createJobsCandidateConsentFlow({ noticeText: NOTICE, noticeVersion: "jobs-candidate-consent-v1" });
+  const secondRequest = secondFlow.createRequest({
+    identityContext: origin, requestId: "altered-reply-request", createdAt: NOW,
+    expiresAt: "2027-01-01T10:15:00.000Z"
+  });
+  assert.throws(() => secondFlow.accept({ identityContext: altered, request: secondRequest, displayedText: NOTICE, asOf: NOW }), /Exact consent phrase/u);
 });
 
 test("a new consent request supersedes the previous request for the same candidate", async () => {
@@ -226,9 +251,9 @@ test("enrolment is idempotent and a concurrent duplicate cannot create a second 
     service.enroll({ identityContext, consentEvidence: evidence }),
     service.enroll({ identityContext, consentEvidence: evidence })
   ]);
-  assert.equal(results.filter(x => x.status === "fulfilled").length, 1);
-  assert.equal(results.filter(x => x.status === "rejected").length, 1);
-  assert.match(results.find(x => x.status === "rejected").reason.message, /already been consumed/u);
+  assert.equal(results.filter(x => x.status === "fulfilled").length, 2);
+  assert.equal(results.filter(x => x.status === "rejected").length, 0);
+  assert.deepEqual(results.map(x => x.value.status).sort(), ["ALREADY_ENROLLED", "ENROLLED"]);
   assert.equal((await service.enroll({ identityContext, consentEvidence: evidence })).status, "ALREADY_ENROLLED");
   assert.equal(db.prepare("SELECT COUNT(*) AS n FROM jobs_candidates WHERE owner_user_id='user-a'").get().n, 1);
   db.close();
