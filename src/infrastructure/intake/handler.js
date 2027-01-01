@@ -126,7 +126,11 @@ export function createD1IntakeHandler({
     if (decision.reply==="model_clarification") reply=safeClarification(interpretation.clarification);
     else if (decision.reply==="clarification") reply=safeClarification(interpretation.clarification);
     else if (decision.reply==="waiting") reply=template("waiting",decision.capabilityLabel||"your earlier request");
-    else reply=composeIntakeReply({interpretation,decision,catalogue:capabilityRegistry.list()});
+    else {
+      reply=composeIntakeReply({interpretation,decision,catalogue:capabilityRegistry.list()});
+      // Fixed line only: never the reply text or anything the user wrote.
+      if (reply===MESSAGES.reply_fallback) console.warn("INTAKE_REPLY_REPLACED");
+    }
 
     const now=clock.now();
     // Optional preferred-name step: may adjust the reply text and add profile statements that are
