@@ -99,3 +99,19 @@ test("renderer rejects a draft with the wrong status or unaccepted skill", () =>
   const unsafe = { ...draft, skills: [{ text: "Invented", origin: "suggestion" }] };
   assert.throws(() => (renderPrivateCvDraft)(unsafe), /unaccepted skill/);
 });
+
+test("renderer rejects collections larger than the shared item limit", () => {
+  const draft = buildPrivateCvDraft({ name: "Sam Example" });
+  const tooManyWorkItems = { ...draft, workHistory: Array.from({ length: 21 }, () => ({
+    role: "Worker", description: "Candidate statement"
+  })) };
+  const tooManyEducationItems = { ...draft, education: Array.from({ length: 21 }, () => ({
+    qualification: "Grade 12", institution: null, details: null
+  })) };
+  const tooManySkills = { ...draft, skills: Array.from({ length: 21 }, () => ({
+    text: "Customer service", origin: "candidate"
+  })) };
+  assert.throws(() => renderPrivateCvDraft(tooManyWorkItems), /not ready/);
+  assert.throws(() => renderPrivateCvDraft(tooManyEducationItems), /not ready/);
+  assert.throws(() => renderPrivateCvDraft(tooManySkills), /not ready/);
+});
