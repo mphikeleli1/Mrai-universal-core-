@@ -1,7 +1,7 @@
 // One controlled way to erase a person's sealed content (privacy phase P2).
 // Rows are kept so links and audit history survive. Only the content is blanked, and only
-// for the person named in the recorded request. Nothing in src calls this yet: it has no
-// live entry point until a separate, approved change adds one.
+// for the person named in the recorded request. Its only caller is the privacy erase step,
+// which exists only when the setting PRIVACY_COMMANDS is "on" (privacy phase P4).
 const UTC_MILLIS = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
 const isUtcTimestamp = value => typeof value === "string" && UTC_MILLIS.test(value) &&
   Number.isFinite(Date.parse(value)) && new Date(Date.parse(value)).toISOString() === value;
@@ -14,8 +14,9 @@ const COMPLETE_STEP = 10;
 export function createD1ErasureRepository(db) {
   if (!db?.prepare || !db?.batch) throw new TypeError("D1 binding with batch support required");
   return Object.freeze({
-    prepareEraseSubject({ requestId, subjectUserId, now } = {}) {
-      if (!isId(requestId) || !isId(subjectUserId) || !isUtcTimestamp(now)) {
+    prepareEraseSubject({ requestId, subjectUserId, now, confirmationId = null } = {}) {
+      if (!isId(requestId) || !isId(subjectUserId) || !isUtcTimestamp(now) ||
+          (confirmationId !== null && !isId(confirmationId))) {
         throw new TypeError("Invalid erasure request");
       }
       const statements = [
@@ -55,6 +56,16 @@ export function createD1ErasureRepository(db) {
         db.prepare("UPDATE erasure_requests SET completed_at=? WHERE request_id=? AND completed_at IS NULL")
           .bind(now, requestId)
       ];
+      if (confirmationId !== null) {
+        // 11. A request made in WhatsApp: mark its confirmation done and clear the code hash.
+        statements.push(db.prepare(`UPDATE erasure_confirmations SET status='done',request_id=?,code_hash=''
+          WHERE confirmation_id=? AND subject_user_id=? AND status='confirmed'`)
+          .bind(requestId, confirmationId, subjectUserId));
+        // 12. Stop the whole batch if that confirmation was not ready, so nothing is erased.
+        statements.push(db.prepare(`INSERT INTO intake_abort SELECT 1 WHERE NOT EXISTS(
+          SELECT 1 FROM erasure_confirmations WHERE confirmation_id=? AND status='done' AND request_id=?)`)
+          .bind(confirmationId, requestId));
+      }
       return Object.freeze({
         statements: Object.freeze(statements), count: statements.length,
         interpret(results) {
