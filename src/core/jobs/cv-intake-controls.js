@@ -9,7 +9,7 @@ const LIMITS = Object.freeze({
   name: 120, role: 120, description: 2000, qualification: 160,
   institution: 160, details: 2000, text: 160
 });
-const INVALID_TEXT = /[\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029\\u200b\\ufeff]/u;
+const INVALID_TEXT = /[\u0000-\u001f\u007f-\u009f\u2028\u2029\u200b\ufeff]/u;
 
 function record(value, keys, label) {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new TypeError(label + " has an invalid shape");
