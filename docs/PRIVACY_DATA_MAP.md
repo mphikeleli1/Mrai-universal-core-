@@ -1,6 +1,6 @@
-# Privacy data map (phase P1, updated for P2)
+# Privacy data map (phase P1, updated for P2 and P4)
 
-Status: checked against migrations 0001 to 0010, all read in full. Documentation only. `tests/privacy-data-map.test.js` fails if a migration creates a table that is missing from this file.
+Status: checked against migrations 0001 to 0011, all read in full. Documentation only. `tests/privacy-data-map.test.js` fails if a migration creates a table that is missing from this file.
 
 Classes:
 - **Sealed content**: encrypted message text, replies or model output.
@@ -52,12 +52,13 @@ Classes:
 | `erasure_requests` | System | One row per erasure request: who, scope, when asked, when completed. No content. | No (trigger) |
 | `erasure_grants` | System | One row per sealed payload cleared for erasure by a request. Must belong to the person who asked. No content. | No (trigger) |
 | `erasure_log` | System | Content-free record that an erasure happened: person id, how many payloads, method, time. | No (trigger) |
+| `erasure_confirmations` | Linked | One row per "delete my data" request made in WhatsApp: person id, status, wrong-try count, times, and a keyed hash of the one-time code (cleared once erasure is done). Never the code itself and no message text. | No (trigger) |
 | `user_profile` | Linked | The saved display name, stored as plain text (not sealed), plus two flags. Up to 40 characters. | Yes (no trigger found) |
 
 ## Findings
 
 - The display name in `user_profile` is the only personal text stored unsealed. It can be deleted, and erasure deletes it.
-- All message text, replies, model output and WhatsApp addresses sit in `protected_payloads`. A trigger blocks deleting any of it. Since migration 0010 the only allowed change is blanking a person's content through a recorded erasure request, done by `eraseSubject` in `src/infrastructure/d1/erasure-repository.js`. Nothing calls it yet, and nothing can expire content on a schedule (P3), even though the table has an `expires_at` column.
+- All message text, replies, model output and WhatsApp addresses sit in `protected_payloads`. A trigger blocks deleting any of it. Since migration 0010 the only allowed change is blanking a person's content through a recorded erasure request, done by `eraseSubject` in `src/infrastructure/d1/erasure-repository.js`. It is only called by the scheduled privacy step, which is off unless the flag `PRIVACY_COMMANDS` is "on" (P4). Nothing can expire content on a schedule (P3), even though the table has an `expires_at` column.
 - Most other tables cannot be deleted because they link to locked rows. Erasure therefore keeps the rows and removes the content: payloads are blanked, the identity and route are closed with an unmatchable number hash, the saved name is deleted, pending replies are cancelled and waiting approvals are superseded.
 - Migrations 0004, 0006 and 0008 store fixed lists and numbers only. No free text.
 - `usage_ledger` already has a database retention rule (13 months). It is the model for other tables.
