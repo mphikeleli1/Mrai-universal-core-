@@ -42,3 +42,8 @@ The original status line and JOB-011 placement wording above are retained unchan
 ## Dated implementation note — JOB-012 CV intake sequencer — 1 January 2027 (SAST)
 
 A pure helper, `getNextCvIntakeStep`, is being added under the existing synthetic-only JOB-012 approval. It selects only the next stable stage identifier in this order: `name`, `work_history`, `education`, `skills`, then `review`. Each section advances only when the deterministic Core supplies its explicit boolean completion flag. An empty section is not treated as complete unless explicitly marked complete. The helper does not generate user-facing wording, collect or store answers, mutate state, connect to runtime/WhatsApp, or perform actions.
+
+
+## Dated implementation note — JOB-012 candidate controls — 1 January 2027 (SAST)
+
+A synthetic-only pure helper is being added for the candidate-controlled CV journey. It represents the initial explanation stage, pause/resume, correction and deletion of individual answers, and explicit section completion. A paused session cannot proceed to review; changing or deleting an answer reopens the affected section. Empty sections require explicit completion. The helper is in-memory only and does not generate message wording; the Start explanation remains subject to the Core-owned plain-language catalogue and outbox rules. No runtime integration, persistence, real candidate data, messaging, uploads, migration, deployment or spending is included.
