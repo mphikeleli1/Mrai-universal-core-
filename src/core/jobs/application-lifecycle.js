@@ -2,8 +2,8 @@ import { sha256Hex } from "../security/canonical-json.js";
 import { evaluateVacancyEvidence } from "./vacancy-discovery.js";
 import { renderPrivateApplicationPackage } from "./application-preparation.js";
 
-const PHONE = /^\\+[1-9]\\d{7,14}$/u;
-const ISO = /^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,3})?Z$/u;
+const PHONE = /^\+[1-9]\d{7,14}$/u;
+const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/u;
 const OUTCOMES = Object.freeze(["SUBMITTED", "ACKNOWLEDGED", "INTERVIEW", "REJECTED", "OTHER"]);
 const EVIDENCE = Object.freeze(["VERIFIED", "CANDIDATE_REPORTED", "SIMULATED"]);
 const ACTIONS = Object.freeze(["REQUEST_APPROVAL", "APPROVE", "PAUSE", "RESUME", "QUEUE", "CANCEL_QUEUED", "WITHDRAW", "RECORD_OUTCOME"]);
