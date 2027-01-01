@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createChannelIngress } from "../src/core/channel/ingress-orchestrator.js";
+import * as ingressModule from "../src/core/channel/ingress-orchestrator.js";
+import { createChannelIngress, matchesAuthenticatedChannelConsentPhrase } from "../src/core/channel/ingress-orchestrator.js";
 
 function ingressFor({ route = { ownerUserId: "owner-1", status: "active" }, inserted = true, recentCount = 0, event } = {}) {
   let sequence = 0;
@@ -48,4 +49,12 @@ test("status-only provider events never receive trusted identity context", async
   }}).receive({});
   assert.equal(result.status, "status_recorded");
   assert.equal("identityContext" in result, false);
+});
+
+test("raw inbound message text is not exported; ingress exposes only a consent-phrase predicate", async () => {
+  const result = await ingressFor({}).receive({});
+  assert.equal(result.status, "received");
+  assert.equal("getAuthenticatedChannelMessageText" in ingressModule, false);
+  assert.equal(matchesAuthenticatedChannelConsentPhrase(result.identityContext, "HELLO"), true);
+  assert.equal(matchesAuthenticatedChannelConsentPhrase(result.identityContext, "hello changed"), false);
 });
