@@ -103,8 +103,16 @@ export function createEnvelopePayloadSealer({ keyProvider, cryptoImpl = globalTh
     if (!(raw instanceof Uint8Array) || raw.byteLength !== 32) throw new TypeError("AES-256-GCM requires a 32-byte key");
     return cryptoImpl.subtle.importKey("raw", raw, { name: "AES-GCM" }, false, usages);
   }
+  async function getRawKek(keyId) {
+    const supplied = await keyProvider.getEncryptionKey(keyId);
+    if (!(supplied instanceof Uint8Array) || supplied.byteLength !== 32) {
+      throw new TypeError("AES-256-GCM requires a 32-byte key");
+    }
+    // Never wipe or otherwise mutate a provider-owned/shared key buffer.
+    return Uint8Array.from(supplied);
+  }
   async function unwrapDek(record) {
-    const rawKek = await keyProvider.getEncryptionKey(record.keyId);
+    const rawKek = await getRawKek(record.keyId);
     try {
       const kek = await importAesKey(rawKek, ["decrypt"]);
       const combined = joinBytes(
@@ -128,7 +136,7 @@ export function createEnvelopePayloadSealer({ keyProvider, cryptoImpl = globalTh
     }
   }
   async function wrapDek(dek, record, keyId) {
-    const rawKek = await keyProvider.getEncryptionKey(keyId);
+    const rawKek = await getRawKek(keyId);
     try {
       const kek = await importAesKey(rawKek, ["encrypt"]);
       const nonce = cryptoImpl.getRandomValues(new Uint8Array(12));
@@ -154,10 +162,11 @@ export function createEnvelopePayloadSealer({ keyProvider, cryptoImpl = globalTh
       if (!KEY_ID.test(keyId)) throw new TypeError("Key ID is invalid");
       if (typeof input.plaintext !== "string") throw new TypeError("Payload plaintext must be text");
       const clear = new TextEncoder().encode(input.plaintext);
-      if (clear.byteLength > maximumPlaintextBytes) throw new TypeError("Payload plaintext exceeds the size limit");
-      const createdAt = timestamp(input.createdAt, "Payload creation time");
-      const dek = cryptoImpl.getRandomValues(new Uint8Array(32));
+      let dek;
       try {
+        if (clear.byteLength > maximumPlaintextBytes) throw new TypeError("Payload plaintext exceeds the size limit");
+        const createdAt = timestamp(input.createdAt, "Payload creation time");
+        dek = cryptoImpl.getRandomValues(new Uint8Array(32));
         const dataKey = await importAesKey(dek, ["encrypt"]);
         const nonce = cryptoImpl.getRandomValues(new Uint8Array(12));
         const base = { ...identity, keyId, algorithm: ALGORITHM };
@@ -174,7 +183,7 @@ export function createEnvelopePayloadSealer({ keyProvider, cryptoImpl = globalTh
           createdAt, erasedAt: null
         });
       } finally {
-        dek.fill(0);
+        dek?.fill(0);
         clear.fill(0);
       }
     },
@@ -185,20 +194,23 @@ export function createEnvelopePayloadSealer({ keyProvider, cryptoImpl = globalTh
         throw new TypeError("Payload ciphertext exceeds the size limit");
       }
       const dek = await unwrapDek(record);
+      let clear;
       try {
         const dataKey = await importAesKey(dek, ["decrypt"]);
         const combined = joinBytes(
           decode(record.ciphertextB64, "Payload ciphertext"),
           decode(record.authTagB64, "Payload tag")
         );
-        const clear = await cryptoImpl.subtle.decrypt({
+        const decrypted = await cryptoImpl.subtle.decrypt({
           name: "AES-GCM",
           iv: decode(record.nonceB64, "Payload nonce"),
           additionalData: aadForPayload(record),
           tagLength: 128
         }, dataKey, combined);
+        clear = new Uint8Array(decrypted);
         return new TextDecoder().decode(clear);
       } finally {
+        clear?.fill(0);
         dek.fill(0);
       }
     },

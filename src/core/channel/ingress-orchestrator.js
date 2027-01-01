@@ -11,9 +11,17 @@ function issueTrustedIdentityContext(input) {
   return context;
 }
 export function isAuthenticatedChannelIdentityContext(value) { return Boolean(value && typeof value === "object" && TRUSTED_IDENTITY_CONTEXTS.has(value)); }
-export function getAuthenticatedChannelMessageText(value) {
+function asciiCaseFold(value) {
+  return value.replace(/[a-z]/gu, character => character.toUpperCase());
+}
+
+// Raw inbound text never leaves this module. Callers can ask only whether the
+// authenticated message exactly matches the Core-owned consent phrase.
+export function matchesAuthenticatedChannelConsentPhrase(value, expectedPhrase) {
   if (!isAuthenticatedChannelIdentityContext(value)) throw new TypeError("A trusted ingress identity context is required");
-  return TRUSTED_MESSAGE_TEXT.get(value) ?? null;
+  if (typeof expectedPhrase !== "string") return false;
+  const messageText = TRUSTED_MESSAGE_TEXT.get(value);
+  return typeof messageText === "string" && asciiCaseFold(messageText) === asciiCaseFold(expectedPhrase);
 }
 
 export function createChannelIngress({

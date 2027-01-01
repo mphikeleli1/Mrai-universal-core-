@@ -123,3 +123,54 @@ test("erasure is idempotent and does not depend on valid ciphertext", async () =
   assert.equal(erased.wrappedDekCiphertextB64, "");
   assert.deepEqual(sealer.erase(erased, "2027-01-03T10:00:00.000Z"), erased);
 });
+
+test("key provider buffers are not mutated while temporary key copies are used", async () => {
+  const shared = key(19);
+  const expected = Uint8Array.from(shared);
+  const sharedProvider = { getEncryptionKey: async () => shared };
+  const sealer = createEnvelopePayloadSealer({ keyProvider: sharedProvider, cryptoImpl: webcrypto });
+  const record = await sealer.seal(base);
+  assert.deepEqual(shared, expected);
+  assert.equal(await sealer.open(record), base.plaintext);
+  assert.deepEqual(shared, expected);
+});
+
+test("decrypted plaintext byte buffer is wiped after open returns", async () => {
+  let lastDecryptedBuffer;
+  const cryptoImpl = {
+    getRandomValues: webcrypto.getRandomValues.bind(webcrypto),
+    subtle: {
+      importKey: (...args) => webcrypto.subtle.importKey(...args),
+      encrypt: (...args) => webcrypto.subtle.encrypt(...args),
+      decrypt: async (...args) => {
+        const result = await webcrypto.subtle.decrypt(...args);
+        lastDecryptedBuffer = result;
+        return result;
+      }
+    }
+  };
+  const sealer = createEnvelopePayloadSealer({ keyProvider: provider(), cryptoImpl });
+  const record = await sealer.seal(base);
+  assert.equal(await sealer.open(record), base.plaintext);
+  assert.ok(lastDecryptedBuffer instanceof ArrayBuffer);
+  assert.ok(Array.from(new Uint8Array(lastDecryptedBuffer)).every(byte => byte === 0));
+});
+
+test("seal wipes encoded plaintext when encryption fails after allocation", async () => {
+  let plaintextBuffer;
+  const cryptoImpl = {
+    getRandomValues: webcrypto.getRandomValues.bind(webcrypto),
+    subtle: {
+      importKey: (...args) => webcrypto.subtle.importKey(...args),
+      encrypt: async (algorithm, keyMaterial, data) => {
+        plaintextBuffer = data;
+        throw new Error("simulated encryption failure");
+      },
+      decrypt: (...args) => webcrypto.subtle.decrypt(...args)
+    }
+  };
+  const sealer = createEnvelopePayloadSealer({ keyProvider: provider(), cryptoImpl });
+  await assert.rejects(() => sealer.seal(base), /simulated encryption failure/u);
+  assert.ok(plaintextBuffer instanceof Uint8Array);
+  assert.ok(Array.from(plaintextBuffer).every(byte => byte === 0));
+});
