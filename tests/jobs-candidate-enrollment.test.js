@@ -176,6 +176,41 @@ test("consent requires the exact displayed notice, exact phrase, same identity a
   }), /expired/u);
 });
 
+test("one trusted reply event cannot accept two overlapping consent requests", async () => {
+  const originatingIdentity = await identity("user-a", "provider-request-origin");
+  const flow = createJobsCandidateConsentFlow({
+    noticeText: NOTICE,
+    noticeVersion: "jobs-candidate-consent-v1"
+  });
+  const firstRequest = flow.createRequest({
+    identityContext: originatingIdentity,
+    requestId: "overlap-request-1",
+    createdAt: NOW,
+    expiresAt: "2027-01-01T10:15:00.000Z"
+  });
+  const secondRequest = flow.createRequest({
+    identityContext: originatingIdentity,
+    requestId: "overlap-request-2",
+    createdAt: NOW,
+    expiresAt: "2027-01-01T10:15:00.000Z"
+  });
+  const oneReplyEvent = await identity("user-a", "provider-one-shared-reply");
+
+  const accepted = flow.accept({
+    identityContext: oneReplyEvent,
+    request: firstRequest,
+    displayedText: NOTICE,
+    asOf: NOW
+  });
+  assert.equal(accepted.requestId, "overlap-request-1");
+  assert.throws(() => flow.accept({
+    identityContext: oneReplyEvent,
+    request: secondRequest,
+    displayedText: NOTICE,
+    asOf: NOW
+  }), /already been used for a consent request/u);
+});
+
 test("enrolment is idempotent and a concurrent duplicate cannot create a second profile", async () => {
   const { db, service } = setup();
   const identityContext = await identity("user-a");
