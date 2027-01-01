@@ -1,13 +1,22 @@
-import { test,before,after } from "node:test";
+import { test,describe,before,after } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createRequire } from "node:module";
 import { existsSync,mkdirSync,mkdtempSync,readFileSync,realpathSync,rmSync } from "node:fs";
 import { delimiter,dirname,join,resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { createD1UsageGate } from "../../src/infrastructure/interpretation/d1-usage-gate.js";
+import { createD1UsageGate,isUsageSettlementSentinelError } from "../../src/infrastructure/interpretation/d1-usage-gate.js";
 import { createD1InterpretationJobRepository } from "../../src/infrastructure/interpretation/job-repository.js";
 import { sha256Hex } from "../../src/core/security/canonical-json.js";
+
+describe("UsageGate D1 regression suite",{concurrency:false},()=>{
+test("UsageGate sentinel detection accepts only the intentional CHECK failure",()=>{
+  assert.equal(isUsageSettlementSentinelError(new Error("CHECK constraint failed: x = 0")),true);
+  assert.equal(isUsageSettlementSentinelError({message:"D1_ERROR",cause:{message:"CHECK constraint failed: x = 0"}}),true);
+  assert.equal(isUsageSettlementSentinelError({message:"D1_ERROR",cause:"CHECK constraint failed: x = 0"}),true);
+  assert.equal(isUsageSettlementSentinelError(new Error("CHECK constraint failed: y = 0")),false);
+  assert.equal(isUsageSettlementSentinelError(new Error("network unavailable")),false);
+});
 
 function findWrangler() {
   for(const directory of (process.env.PATH??"").split(delimiter)) {
@@ -20,7 +29,7 @@ function findWrangler() {
   }
   throw new Error("Wrangler was not found. Run this file through npm run test:d1.");
 }
-const wrangler=await import(pathToFileURL(findWrangler()).href);
+let wrangler;
 const root=resolve(new URL("../..",import.meta.url).pathname);
 const localDir=join(root,".local");
 mkdirSync(localDir,{recursive:true});
@@ -55,6 +64,7 @@ function splitSqlStatements(sql) {
 }
 
 before(async()=>{
+  wrangler=await import(pathToFileURL(findWrangler()).href);
   execFileSync("wrangler",["d1","migrations","apply","mrai-core-local-tests","--local","--config",configPath,"--persist-to",persistPath],
     {cwd:root,stdio:"inherit",env:{...process.env,CLOUDFLARE_SEND_METRICS:"false"}});
   proxy=await wrangler.getPlatformProxy({configPath,persist:{path:join(persistPath,"v3")},remoteBindings:false});
@@ -902,7 +912,10 @@ for(const loop of ["upper-bound","reconciliation"]) {
       await assertSettlementStartingState(reservation.reservationId);
       await breakSettlementWindow(brokenWindow,reservation.reservationId);
       if(loop==="upper-bound") clockValue="2026-12-28T21:04:00.000Z";
-      await assert.doesNotReject(() => gate().sweep(),"settlement sweep must not throw");
+      const sweep=await gate().sweep();
+      assert.equal(sweep.skipped,1);
+      assert.equal(sweep.settle_blocked,1);
+      assert.equal(sweep.settle_race_skipped,0);
       const status=await db.prepare("SELECT status FROM usage_reservations WHERE reservation_id=?").bind(reservation.reservationId).first();
       const ledgerKind=loop==="upper-bound"?"COST_SETTLED_UPPER_BOUND":"COST_RECONCILED";
       const ledgerCount=(await db.prepare("SELECT COUNT(*) AS n FROM usage_ledger WHERE reservation_id=? AND kind=?")
@@ -942,6 +955,8 @@ test("a blocked settlement does not stop a healthy reservation settling in the s
   clockValue="2026-12-28T21:04:00.000Z";
   const result=await gate().sweep();
   assert.equal(result.skipped,1,"the broken reservation must be counted as skipped");
+  assert.equal(result.settle_blocked,1,"a still-UNCERTAIN reservation is a persistent block");
+  assert.equal(result.settle_race_skipped,0,"a broken window is not a harmless race");
   assert.equal(result.settled,1,"the healthy reservation must still settle in the same sweep");
   assert.equal((await db.prepare("SELECT status FROM usage_reservations WHERE reservation_id=?")
     .bind(broken.reservation.reservationId).first()).status,"UNCERTAIN");
@@ -979,6 +994,8 @@ test("two overlapping UsageGate sweeps settle once and count the other row as sk
   assert.equal(batches,2,"both sweepers must reach the atomic settlement batch");
   assert.equal(results.reduce((sum,item)=>sum+item.settled,0),1);
   assert.equal(results.reduce((sum,item)=>sum+item.skipped,0),1);
+  assert.equal(results.reduce((sum,item)=>sum+item.settle_race_skipped,0),1);
+  assert.equal(results.reduce((sum,item)=>sum+item.settle_blocked,0),0);
   assert.equal((await db.prepare("SELECT status FROM usage_reservations WHERE reservation_id=?")
     .bind(reservation.reservationId).first()).status,"UNCERTAIN_SETTLED");
   assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM usage_ledger WHERE reservation_id=? AND kind='COST_SETTLED_UPPER_BOUND'")
@@ -1146,3 +1163,33 @@ test("stale recovery cannot reset a job after another worker reclaims it with a 
   assert.deepEqual(ledgerAfterStale.results,ledgerBeforeStale.results,"stale recovery must not add or alter ledger rows");
   assert.equal((await db.prepare("SELECT reserved_milli FROM usage_periods WHERE user_id='reclaim-owner'").first()).reserved_milli,1000);
 }));
+
+
+for(const settlement of ["upper-bound","reconciliation"]) {
+  test(`a non-sentinel ${settlement} ledger error propagates and rolls back the full settlement batch`,async()=>withIsolatedUsageD1(async()=>{
+    const reconciliation=settlement==="reconciliation";
+    const {reservation}=await seedUncertainSettlementFixture({
+      owner:`ledger-error-${settlement}-owner`,
+      jobId:`ledger-error-${settlement}-job`,
+      reconciliation
+    });
+    await assertSettlementStartingState(reservation.reservationId);
+    await db.prepare(`CREATE TRIGGER reject_usage_settlement_ledger
+      BEFORE INSERT ON usage_ledger
+      WHEN NEW.kind IN ('COST_SETTLED_UPPER_BOUND','COST_RECONCILED')
+      BEGIN SELECT RAISE(ABORT,'intentional non-sentinel ledger failure'); END`).run();
+    if(!reconciliation) clockValue="2026-12-28T21:04:00.000Z";
+    await assert.rejects(()=>gate().sweep(),/intentional non-sentinel ledger failure/);
+    assert.equal((await db.prepare("SELECT status FROM usage_reservations WHERE reservation_id=?")
+      .bind(reservation.reservationId).first()).status,"UNCERTAIN");
+    for(const [kind,start] of [["day","2026-12-26T00:00:00.000Z"],["month","2026-12-01T00:00:00.000Z"]]) {
+      assert.deepEqual(await db.prepare("SELECT reserved_cost_micro_zar,actual_cost_micro_zar FROM platform_cost_windows WHERE kind=? AND window_start=?")
+        .bind(kind,start).first(),{reserved_cost_micro_zar:3,actual_cost_micro_zar:0});
+    }
+    const ledgerKind=reconciliation?"COST_RECONCILED":"COST_SETTLED_UPPER_BOUND";
+    assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM usage_ledger WHERE reservation_id=? AND kind=?")
+      .bind(reservation.reservationId,ledgerKind).first()).n,0);
+  }));
+}
+
+});
