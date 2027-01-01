@@ -1,0 +1,102 @@
+# Jobs identity and protected-data design
+
+**Status:** Technical proposal only — 1 January 2027. No migration or production data path is authorised by this document.
+
+## 1. Trusted WhatsApp identity boundary
+
+The shared ingress already:
+1. Parses the provider event.
+2. Derives the sender from the provider's `senderChatId` field and normalises the WhatsApp suffix.
+3. Computes lookup digests using each configured HMAC key ID.
+4. Requires a matching active `channel_routes` row joined to an active `identities` row.
+5. Creates/loads the active conversation for that route owner.
+6. seals and persists the inbound content and event.
+7. returns the route's `ownerUserId` only after persistence succeeds.
+
+The identity-context change in this branch adds an opaque, in-process context to step 7. It is issued only after a successful new inbound insert. A duplicate, unallowlisted, status-only or rate-limited event does not receive it. The Jobs owner guard accepts only that branded context, not a caller-supplied owner ID, phone number or AI proposal.
+
+**Important limitation:** the opaque context is a process-local trust marker, not durable authentication, not a candidate account, and not a substitute for provider webhook authentication. It is not persisted and cannot be recovered after a restart. Any future queue or background job must re-resolve the owner from a trusted persisted event/route under Core control; it must not serialise and trust an arbitrary context object.
+
+## 2. Candidate account model — proposal
+
+- Existing Core `ownerUserId` is the authenticated principal. Do not create a second identity namespace based on a phone number.
+- A Jobs candidate profile receives a Core-generated opaque `candidateId` and has a unique, immutable binding to one active `ownerUserId`.
+- A candidate may have at most one active Jobs profile per approved product policy. Any future multiple-profile support must be explicit and must not weaken owner checks.
+- Candidate records carry `ownerUserId`, lifecycle status, created/updated timestamps and a version for optimistic concurrency.
+- Every read, write, deletion, approval request, approval decision and lifecycle transition checks the trusted owner against the stored owner in the same Core-controlled operation.
+- The AI interpreter may propose that a message relates to CV or job search. It cannot supply `candidateId`, `ownerUserId`, sender identity, consent, record key, application ID, approval target or execution decision.
+- A new sender cannot claim an existing account by naming a phone number or ID. Enrolment requires a Core-owned explicit consent step and a verified channel route. Existing allowlist provisioning is not self-service enrolment.
+- Number changes, lost-number recovery, duplicate accounts and route revocation need a separate verified recovery procedure. Until that exists, they require controlled operator handling and must fail closed.
+
+## 3. Proposed purpose-separated records
+
+The following is a logical model, not an approved schema:
+
+| Record | Owner binding | Content / controls |
+|---|---|---|
+| Candidate profile | unique Core owner | minimal profile status and timestamps |
+| CV intake | owner + candidate | encrypted answers, section state, expiry |
+| Confirmed CV | owner + candidate + revision | encrypted rendered CV and source-answer references |
+| Application package | owner + candidate + application | encrypted exact package, immutable fingerprint |
+| Approval request | owner + candidate + application | package fingerprint, expiry, nonce hash, status |
+| Vacancy evidence | source + vacancy identity | source metadata and timestamps; no candidate personal data |
+| Audit event | owner + event ID | metadata only; no CV or message body |
+
+Candidate-owned records must not be keyed solely by phone number. Unique constraints and owner checks must be enforced at the database boundary as well as in Core code.
+
+## 4. Mutable encrypted payload store — proposed Option B
+
+The current `protected_payloads` store is immutable under migration triggers. The Revision 9 record identifies that as incompatible with reliable content erasure. Do not modify or bypass those triggers.
+
+Proposed separate `encrypted_payloads` design:
+- New payload IDs; no reinterpretation of old IDs.
+- Owner ID, purpose, algorithm, key version, nonce, ciphertext, authentication tag, created/expiry timestamps, erased timestamp and version.
+- A purpose allowlist and strict maximum plaintext size per record class.
+- AES-256-GCM authenticated encryption with associated data binding at least owner ID, payload ID, purpose and schema version.
+- Envelope encryption: generate a cryptographically random per-payload data-encryption key (DEK); encrypt content with the DEK; wrap the DEK using a versioned Worker-held key-encryption key (KEK). Store wrapped-DEK nonce/ciphertext/tag and KEK version separately from content ciphertext metadata.
+- Never store plaintext DEKs or KEKs in D1, source, logs, telemetry, errors or AI prompts.
+- Erasure must make the live payload undecryptable and blank both content ciphertext and wrapped DEK in the mutable row. This is not a claim that historical backups are already erased.
+- Key rotation must support multiple KEK versions, rewrapping, inventory of every live wrapped DEK, rollback/compromise procedure and retirement only after live rows and backups are accounted for.
+- Backups need a defined expiry/purge process. A live-row erasure, key destruction and backup expiry are separate evidence events.
+
+The existing AES-GCM sealer uses a configured 32-byte key directly for payload encryption. It binds owner/payload/purpose as AAD, which is useful, but it is not envelope encryption and does not by itself provide per-payload crypto-erasure. Do not describe it as doing so.
+
+## 5. Migration and cutover gates
+
+A later implementation plan must be split into individually approved migration steps and prove:
+- New writer and reader paths are complete before cutover.
+- Old and new payload references cannot be mixed or misinterpreted.
+- All references, foreign keys, background jobs, retry paths, acknowledgements, interpretation readers, privacy commands and recovery tools are inventoried.
+- Dual-read behavior is bounded, observable and removed after verified completion.
+- Row counts, owner counts, purpose counts and deterministic checksums reconcile before and after copy.
+- A rollback plan does not re-enable writes to an unsafe immutable or partially migrated store.
+- Production migration, backup handling and deployment are separately approved by B.
+
+No migration SQL is placed under the active migrations directory by this proposal. No live database is touched.
+
+## 6. Consent, retention and deletion
+
+- A valid WhatsApp route proves control of a channel identity under the provider and Core's verification model; it does not itself prove informed consent for CV processing.
+- Consent must be explicit, purpose-specific, revocable and recorded without retaining unnecessary message content.
+- Candidate can pause or withdraw a journey. Withdrawal blocks pending work and approvals immediately.
+- Retention periods in the existing Jobs test-store document are test-only and must not be treated as production legal policy.
+- The system must separately account for inbound message content, CV answers, confirmed CVs, application packages, approval evidence, vacancy evidence, audit metadata and backups.
+- Do not claim deletion is complete until all applicable live references and backup obligations have been verified.
+- B owns legal choices and counsel engagement. Technical design and synthetic testing can proceed, but legal release gates are not deemed satisfied.
+
+## 7. Required adversarial tests before live use
+
+- Unallowlisted sender cannot create a candidate or receive a trusted identity context.
+- Duplicate provider event cannot create a second context or duplicate candidate action.
+- Revoked route, closed identity and inactive route fail closed.
+- Candidate A cannot read, update, delete, approve or withdraw Candidate B's records.
+- Caller-supplied phone, owner ID, candidate ID, AI proposal and serialized identity context never establish authority.
+- Background jobs re-resolve owner from persisted Core-owned event/task data.
+- Concurrent enrolment cannot create duplicate active candidate profiles.
+- Number-change and recovery cannot silently rebind an existing profile.
+- Erasure prevents reads and pending work, while backup expiry is separately evidenced.
+- KEK rotation, missing key, wrong owner, wrong purpose, altered ciphertext and erased payload all fail closed.
+
+## 8. What this branch does not deliver
+
+It does not yet implement candidate enrolment, persistent Jobs repositories, encrypted payload storage, consent records, deletion/backup purge, live Jobs runtime registration, vacancy fetching, live approval messaging or application handoff. Those require the next approved implementation milestones and, where schema or production data is involved, B's separate explicit approvals.
