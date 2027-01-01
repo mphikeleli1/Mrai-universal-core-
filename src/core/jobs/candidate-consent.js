@@ -1,0 +1,102 @@
+import { isAuthenticatedChannelIdentityContext } from "../channel/identity-context.js";
+
+const PURPOSE = "CV_AND_JOB_SEARCH";
+const REQUESTS = new WeakSet();
+const ACCEPTED_EVIDENCE = new WeakSet();
+
+function id(value, label) {
+  if (typeof value !== "string" || !/^[A-Za-z0-9][A-Za-z0-9_-]{2,99}$/u.test(value)) {
+    throw new TypeError(label + " is invalid");
+  }
+  return value;
+}
+function timestamp(value, label) {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/u.test(value) ||
+      !Number.isFinite(Date.parse(value)) || new Date(value).toISOString() !== value) {
+    throw new TypeError(label + " must be canonical UTC");
+  }
+  return Date.parse(value);
+}
+function exactReply(value, phrase) {
+  return typeof value === "string" && value === phrase;
+}
+
+/**
+ * Creates an explicit, purpose-bound consent exchange.
+ * The notice text/version and exact reply phrase must come from a Core-owned,
+ * separately approved catalogue. This module does not author legal notice text.
+ */
+export function createJobsCandidateConsentFlow({
+  noticeText, noticeVersion, replyPhrase = "I AGREE TO CV AND JOB SEARCH",
+  maximumValidityMs = 15 * 60 * 1000
+}) {
+  if (typeof noticeText !== "string" || !noticeText.trim() || noticeText.length > 4000 ||
+      typeof noticeVersion !== "string" || !/^[a-z0-9][a-z0-9-]{2,63}$/u.test(noticeVersion) ||
+      typeof replyPhrase !== "string" || !/^[A-Z0-9 ]{8,100}$/u.test(replyPhrase) ||
+      !Number.isSafeInteger(maximumValidityMs) || maximumValidityMs < 60_000 ||
+      maximumValidityMs > 60 * 60 * 1000) {
+    throw new TypeError("Approved Jobs consent catalogue configuration is required");
+  }
+
+  return Object.freeze({
+    createRequest({ identityContext, requestId, createdAt, expiresAt }) {
+      if (!isAuthenticatedChannelIdentityContext(identityContext)) {
+        throw new TypeError("A trusted ingress identity context is required");
+      }
+      const created = timestamp(createdAt, "Consent request time");
+      const expires = timestamp(expiresAt, "Consent expiry");
+      if (expires <= created || expires - created > maximumValidityMs) {
+        throw new TypeError("Consent request expiry is invalid");
+      }
+      const request = Object.freeze({
+        version: 1,
+        requestId: id(requestId, "Consent request ID"),
+        ownerUserId: identityContext.ownerUserId,
+        purpose: PURPOSE,
+        noticeVersion,
+        noticeText,
+        requiredReply: replyPhrase,
+        createdAt,
+        expiresAt
+      });
+      REQUESTS.add(request);
+      return request;
+    },
+
+    accept({ identityContext, request, displayedText, reply, receivedAt, asOf }) {
+      if (!isAuthenticatedChannelIdentityContext(identityContext)) {
+        throw new TypeError("A trusted ingress identity context is required");
+      }
+      if (!request || typeof request !== "object" || !REQUESTS.has(request)) {
+        throw new TypeError("A Core-issued pending consent request is required");
+      }
+      if (request.ownerUserId !== identityContext.ownerUserId) {
+        throw new Error("Consent request belongs to another Core identity");
+      }
+      if (displayedText !== request.noticeText) throw new Error("Exact consent notice must be presented");
+      if (!exactReply(reply, request.requiredReply)) throw new Error("Exact consent phrase is required");
+      const created = timestamp(request.createdAt, "Consent request time");
+      const expires = timestamp(request.expiresAt, "Consent expiry");
+      const received = timestamp(receivedAt, "Consent reply time");
+      const now = timestamp(asOf, "Consent evaluation time");
+      if (received < created || received >= expires || now >= expires || received > now) {
+        throw new Error("Consent request is expired or reply time is invalid");
+      }
+      REQUESTS.delete(request);
+      const evidence = Object.freeze({
+        version: 1,
+        requestId: request.requestId,
+        ownerUserId: request.ownerUserId,
+        purpose: request.purpose,
+        noticeVersion: request.noticeVersion,
+        acceptedAt: receivedAt
+      });
+      ACCEPTED_EVIDENCE.add(evidence);
+      return evidence;
+    }
+  });
+}
+
+export function isJobsCandidateConsentEvidence(value) {
+  return Boolean(value && typeof value === "object" && ACCEPTED_EVIDENCE.has(value));
+}
