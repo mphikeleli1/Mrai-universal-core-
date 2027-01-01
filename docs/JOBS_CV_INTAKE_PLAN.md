@@ -32,3 +32,8 @@ JOB-011 (approved): Jobs is a destination on the shared Core (Phase C). Phases A
 - Sending applications: no approved WhatsApp approval method yet (typed YES is never approval).
 - Finding vacancies: criteria for genuine and open (JOB-009) not yet specified.
 - Long-term CV storage: retention period and counsel review of privacy still open.
+
+
+## Dated correction — JOB-012 early synthetic-only exception — 1 January 2027 (SAST)
+
+The original status line and JOB-011 placement wording above are retained unchanged. B later approved a narrow exception by replying exactly: “Yes”, to the explicit question: “Do you explicitly want to amend JOB-011 and move the Jobs/CV build ahead of those phases, authorising me to start a bounded, synthetic-data-only implementation?” The exception permits only isolated pure CV-draft preparation and tests with synthetic data before A0/A/B. It does not change JOB-011's live activation sequence or prerequisites and does not authorise runtime activation, persistence, real candidate data, migrations, deployment, messaging or spending.
