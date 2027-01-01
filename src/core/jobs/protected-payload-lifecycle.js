@@ -8,6 +8,8 @@ const PURPOSES = Object.freeze({
 });
 const ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,79}$/u;
 const KEY_ID = /^[a-z0-9][a-z0-9-]{2,31}$/u;
+const SEALED_FIELDS = Object.freeze(["payloadId", "ownerUserId", "purpose", "keyId", "algorithm", "nonceB64", "ciphertextB64", "authTagB64", "wrappedDekNonceB64", "wrappedDekCiphertextB64", "wrappedDekAuthTagB64", "createdAt", "erasedAt"]);
+function cryptoRecord(record) { return Object.freeze(Object.fromEntries(SEALED_FIELDS.map(key => [key, record[key]]))); }
 
 function exactObject(value, keys, label) {
   if (!value || typeof value !== "object" || Array.isArray(value) ||
@@ -109,7 +111,7 @@ export function createJobsProtectedPayloadLifecycle({
       const now = utc(clock.now(), "Payload read time");
       if (found.record.erasedAt !== null || found.record.expiresAt <= now) {
         if (found.record.erasedAt === null) {
-          const erased = sealer.erase(found.record, now);
+          const erased = sealer.erase(cryptoRecord(found.record), now);
           await payloadRepository.replaceOwned({
             payloadId, ownerUserId: identityContext.ownerUserId, purpose,
             record: erased, expiresAt: found.record.expiresAt
@@ -117,7 +119,7 @@ export function createJobsProtectedPayloadLifecycle({
         }
         return null;
       }
-      return await sealer.open(found.record);
+      return await sealer.open(cryptoRecord(found.record));
     },
 
     async erase({ identityContext, payloadId, purpose }) {
@@ -125,7 +127,7 @@ export function createJobsProtectedPayloadLifecycle({
       const found = await ownedRecord(identityContext, payloadId, purpose, "DELETE");
       if (!found) return Object.freeze({ erased: false });
       const now = utc(clock.now(), "Payload erasure time");
-      const erased = sealer.erase(found.record, now);
+      const erased = sealer.erase(cryptoRecord(found.record), now);
       const changed = await payloadRepository.replaceOwned({
         payloadId, ownerUserId: identityContext.ownerUserId, purpose,
         record: erased, expiresAt: found.record.expiresAt
@@ -141,7 +143,7 @@ export function createJobsProtectedPayloadLifecycle({
       const found = await ownedRecord(identityContext, payloadId, purpose, "UPDATE");
       if (!found || found.record.erasedAt !== null || found.record.expiresAt <= utc(clock.now(), "Payload rotation time") ||
           found.record.keyId !== expectedKeyId) return Object.freeze({ rotated: false });
-      const next = await sealer.rewrap(found.record, newKeyId);
+      const next = await sealer.rewrap(cryptoRecord(found.record), newKeyId);
       const changed = await payloadRepository.replaceOwned({
         payloadId, ownerUserId: identityContext.ownerUserId, purpose,
         record: next, expiresAt: found.record.expiresAt
