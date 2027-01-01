@@ -60,7 +60,7 @@ test("denies a record belonging to another candidate", () => {
   }), { allowed: false, reason: "OWNER_MISMATCH" });
 });
 
-test("denies deleted and suspended records even when owner matches", () => {
+test("denies paused and closed records even when owner matches", () => {
   for (const recordStatus of ["PAUSED", "CLOSED"]) {
     assert.deepEqual(evaluateJobsOwnerAccess({ ...base, recordStatus }), {
       allowed: false, reason: "RECORD_NOT_ACTIVE"
