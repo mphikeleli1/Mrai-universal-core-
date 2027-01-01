@@ -21,7 +21,7 @@ function exactRecord(value, keys, label) {
 }
 function boundedText(value, max, label) {
   if (typeof value !== "string" || !value.trim() || value.length > max ||
-      /[\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029\\u200b\\ufeff]/u.test(value)) {
+      /[\u0000-\u001f\u007f-\u009f\u2028\u2029\u200b\ufeff]/u.test(value)) {
     throw new TypeError(label + " is invalid");
   }
   return value.trim();
