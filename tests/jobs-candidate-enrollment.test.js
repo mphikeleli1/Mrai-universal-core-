@@ -38,6 +38,7 @@ function setup() {
       updated_at TEXT NOT NULL,
       version INTEGER NOT NULL CHECK(version >= 1),
       consent_id TEXT NOT NULL UNIQUE,
+      consent_request_id TEXT NOT NULL UNIQUE,
       consent_purpose TEXT NOT NULL CHECK(consent_purpose='CV_AND_JOB_SEARCH'),
       consent_notice_version TEXT NOT NULL,
       consent_status TEXT NOT NULL CHECK(consent_status IN ('ACTIVE','REVOKED')),
@@ -114,6 +115,7 @@ test("enrols only an authenticated ingress owner after exact Core-owned consent 
   assert.equal(saved.candidateId, result.candidateId);
   assert.equal(saved.purpose, "CV_AND_JOB_SEARCH");
   assert.equal(saved.noticeVersion, "jobs-candidate-consent-v1");
+  assert.equal(saved.consentRequestId, "consent-request-1");
   assert.equal(db.prepare("SELECT COUNT(*) AS n FROM jobs_candidates").get().n, 1);
   db.close();
 });
