@@ -49,13 +49,15 @@ export function createD1JobsCandidateRepository(db) {
     async createWithConsent(input) {
       if (!input || typeof input !== "object" || Array.isArray(input) ||
           Object.keys(input).sort().join(",") !== [
-            "acceptedAt", "candidateId", "consentId", "consentRequestId", "noticeVersion", "ownerUserId", "purpose"
+            "acceptedAt", "candidateId", "createdAt", "consentId", "consentRequestId", "noticeVersion", "ownerUserId", "purpose"
           ].sort().join(",")) throw new TypeError("Candidate and consent input is invalid");
       const candidateId = id(input.candidateId, "Candidate ID");
       const consentId = id(input.consentId, "Consent ID");
       const consentRequestId = id(input.consentRequestId, "Consent request ID");
       const ownerUserId = id(input.ownerUserId, "Owner ID");
       const acceptedAt = utc(input.acceptedAt, "Consent acceptance time");
+      const createdAt = utc(input.createdAt, "Candidate creation time");
+      if (Date.parse(acceptedAt) > Date.parse(createdAt)) throw new TypeError("Consent acceptance cannot follow candidate creation");
       if (input.purpose !== "CV_AND_JOB_SEARCH" || input.noticeVersion !== "jobs-candidate-consent-v1") {
         throw new TypeError("Candidate consent purpose or notice version is invalid");
       }
@@ -68,7 +70,7 @@ export function createD1JobsCandidateRepository(db) {
         VALUES(?,?,'ACTIVE',?,?,1,?,?,?,?,'ACTIVE',?,NULL)
         ON CONFLICT(owner_user_id) DO NOTHING
       `).bind(
-        candidateId, ownerUserId, acceptedAt, acceptedAt, consentId, consentRequestId,
+        candidateId, ownerUserId, createdAt, createdAt, consentId, consentRequestId,
         input.purpose, input.noticeVersion, acceptedAt
       ).run();
       return Object.freeze({ created: changes(result) === 1 });
