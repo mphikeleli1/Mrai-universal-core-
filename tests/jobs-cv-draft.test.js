@@ -152,14 +152,14 @@ test("rejects sparse arrays and accessor array entries", () => {
 });
 
 test("rejects control characters in candidate text fields", () => {
-  assert.throws(() => buildPrivateCvDraft({ name: "Sam\\nExample" }), /Candidate name is invalid/);
+  assert.throws(() => buildPrivateCvDraft({ name: "Sam\nExample" }), /Candidate name is invalid/);
   assert.throws(() => buildPrivateCvDraft({
-    name: "Sam", workHistory: [{ role: "Worker", description: "Line\\nbreak" }]
+    name: "Sam", workHistory: [{ role: "Worker", description: "Line\nbreak" }]
   }), /Work description is invalid/);
   assert.throws(() => buildPrivateCvDraft({
-    name: "Sam", education: [{ qualification: "Grade 12", details: "Bad\\u0000text" }]
+    name: "Sam", education: [{ qualification: "Grade 12", details: "Bad\u0000text" }]
   }), /Education details is invalid/);
   assert.throws(() => buildPrivateCvDraft({
-    name: "Sam", skills: [{ text: "Bad\\u007fskill", origin: "candidate" }]
+    name: "Sam", skills: [{ text: "Bad\u007fskill", origin: "candidate" }]
   }), /Skill is invalid/);
 });
