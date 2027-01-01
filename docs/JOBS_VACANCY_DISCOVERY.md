@@ -12,7 +12,7 @@ Help a candidate discover a wide range of vacancies while being honest about wha
 - **Closed / expired:** the source marks it closed or its closing timestamp has passed.
 - **Suspicious:** the advert asks the jobseeker to pay a fee or requests sensitive credentials. Exclude it from recommendations and do not direct a candidate to provide those details.
 
-The 24-hour freshness window is a conservative initial engineering rule, not a legal standard or a claim that every employer updates its page daily. It can be revised only through an explicit product decision and evidence.
+The 24-hour freshness window is a conservative proposed engineering rule, not a legal standard or a claim that every employer updates its page daily. It is implemented in this synthetic evaluator but remains a proposed product criterion: B must explicitly approve it before any live source integration or candidate-facing workflow relies on it.
 
 ## South African source coverage to investigate
 
@@ -21,7 +21,7 @@ The initial source research identifies these public discovery channels:
 1. South African Government — Government Jobs and links to departmental vacancies: https://www.gov.za/about-government/government-jobs
 2. Department of Public Service and Administration — Public Service Vacancy Circular: https://www.dpsa.gov.za/newsroom/psvc/
 3. Department of Employment and Labour — official vacancy and Employment Services for South Africa (ESSA) information: https://www.labour.gov.za/
-4. Private job boards named by government guidance include PNet, Careers24, CareerJunction, Indeed, LinkedIn and Job Mail.
+4. Separate private-sector discovery channels to investigate include PNet, Careers24, CareerJunction, Indeed, LinkedIn and Job Mail. This list is not attributed to or endorsed by the South African Government guidance above; each provider must be assessed independently.
 5. Employer-owned careers pages and official municipal/provincial/departmental career pages must be searched directly where relevant.
 
 This is a source-discovery list, not a claim of complete coverage, endorsement, API access or permission to scrape. Before any automated access, review each source's terms, robots/access rules, privacy implications, rate limits and permitted use. No external source is fetched by this milestone.
@@ -30,7 +30,7 @@ This is a source-discovery list, not a claim of complete coverage, endorsement, 
 
 `src/core/jobs/vacancy-discovery.js` accepts structured evidence from a future reviewed source adapter. It validates shape, HTTPS links, timestamps and evidence flags; evaluates the status; groups possible duplicates without deleting/merging records; and reports counts while explicitly marking coverage incomplete.
 
-The helper cannot itself prove that a website belongs to an employer, that a source adapter is honest, that a page was actually fetched, or that a listing was seen by a candidate. The future adapter/Core integration must establish those facts and retain auditable evidence. AI interpretation cannot set authority or open-status fields.
+The helper cannot itself prove that a website belongs to an employer, that a source adapter is honest, that a page was actually fetched, or that a listing was seen by a candidate. The future adapter/Core integration must establish those facts and retain auditable evidence. The two suspicious indicators are structured flags only; this milestone does not inspect advert text or perform fraud detection. HTTPS syntax validation is not protection against private-network/localhost destinations; any future fetcher must implement strict destination/SSRF controls before making requests. AI interpretation cannot set authority or open-status fields.
 
 ## Rechecks and application boundaries
 
