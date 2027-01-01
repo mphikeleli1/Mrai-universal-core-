@@ -172,3 +172,12 @@ test("rejects Unicode line and paragraph separators in candidate text", () => {
     name: "Sam", workHistory: [{ role: "Worker", description: "Line\u2028break" }]
   }), /Work description is invalid/);
 });
+
+
+test("rejects zero-width space and byte-order mark in candidate text", () => {
+  assert.throws(() => buildPrivateCvDraft({ name: "Sam\\u200bExample" }), /Candidate name is invalid/);
+  assert.throws(() => buildPrivateCvDraft({ name: "Sam\\ufeffExample" }), /Candidate name is invalid/);
+  assert.throws(() => buildPrivateCvDraft({
+    name: "Sam", skills: [{ text: "Customer\\u200bservice", origin: "candidate" }]
+  }), /Skill is invalid/);
+});
