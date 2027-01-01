@@ -137,5 +137,5 @@ export function renderPrivateCvDraft(draft) {
     }
   }
   lines.push("", "PRIVATE DRAFT — PLEASE CHECK THAT EVERYTHING IS CORRECT.");
-  return lines.join("\\n");
+  return lines.join("\n");
 }
