@@ -45,7 +45,8 @@ test("records, revises and practises an answer while preserving earlier attempts
   assert.equal(journey.answers.introduction.attempts[0], "I have customer service experience.");
   journey = markInterviewAnswerPractised(journey, "introduction");
   assert.equal(journey.answers.introduction.status, "PRACTISED");
-  assert.throws(() => reviseInterviewAnswer(journey, "introduction", "Updated answer"), /must be ACTIVE/);
+  journey = reviseInterviewAnswer(journey, "introduction", "Updated answer after practice");
+  assert.equal(journey.answers.introduction.status, "READY");
 });
 test("allows explicit skip and reopening before completion", () => {
   let journey = started();
@@ -87,7 +88,7 @@ test("rejects invalid questions, empty answers, invalid setup and excessive revi
   assert.throws(() => recordInterviewAnswer(active, "introduction", " "), /is invalid/);
   assert.throws(() => startInterviewPreparationJourney(createInterviewPreparationJourney(), { role: " ", interviewFormat: "fax" }), /format is invalid/);
   let journey = recordInterviewAnswer(active, "introduction", "Attempt 0");
-  for (let i = 1; i < 10; i += 1) journey = reviseInterviewAnswer(journey, "introduction", "Attempt " + i);
+  for (let i = 1; i <= 10; i += 1) journey = reviseInterviewAnswer(journey, "introduction", "Attempt " + i);
   assert.throws(() => reviseInterviewAnswer(journey, "introduction", "Attempt 10"), /limit reached/);
 });
 test("completed journey is immutable and cannot be changed", () => {
