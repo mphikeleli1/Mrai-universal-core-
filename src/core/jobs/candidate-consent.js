@@ -60,8 +60,9 @@ export function createJobsCandidateConsentFlow({
       if (!isAuthenticatedChannelIdentityContext(identityContext)) {
         throw new TypeError("A trusted ingress identity context is required");
       }
-      const createdAt = timestamp(clock.now(), "Consent request time");
-      const expiresAt = new Date(Date.parse(createdAt) + maximumValidityMs).toISOString();
+      const createdAt = clock.now();
+      const created = timestamp(createdAt, "Consent request time");
+      const expiresAt = new Date(created + maximumValidityMs).toISOString();
       const expires = timestamp(expiresAt, "Consent expiry");
       removeExpiredRequests(createdAt);
       const request = Object.freeze({
