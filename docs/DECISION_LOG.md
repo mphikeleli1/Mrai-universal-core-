@@ -73,6 +73,7 @@ Never change a proposal's status to APPROVED_BY_B based on assistant interpretat
 ### Approval procedure for B's decisions
 
 - **Date:** 1 January 2027 (SAST)
-- **Status:** PROPOSED until B approves this entry in writing
+- **Status:** APPROVED_BY_B
 - **Decision owner:** B
 - **Decision:** For each decision needing B's approval, the assistant posts a numbered request naming the exact DECISION_LOG entry and commit. B approves by replying "approved" to that numbered request. The word counts only when it answers that request. It does not cover any other item, commit or future request.
+- **B's explicit approval evidence:** On 1 January 2027 (SAST), B replied "Approved" to numbered Approval request #1, which named this exact entry and commit `95bb3f2419fd92abcf4786c36dd9ca4a5eaca690`. This approval covers this procedure only.
