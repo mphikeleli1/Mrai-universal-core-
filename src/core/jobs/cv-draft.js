@@ -14,7 +14,7 @@ function record(value, allowedKeys, label) {
 }
 function requiredText(value, max, label) {
   if (typeof value !== "string" || value.trim().length === 0 ||
-      value.length > max || /[\\u0000-\\u001f\\u007f-\\u009f]/u.test(value)) {
+      value.length > max || /[\u0000-\u001f\u007f-\u009f]/u.test(value)) {
     throw new TypeError(label + " is invalid");
   }
   return value.trim();
