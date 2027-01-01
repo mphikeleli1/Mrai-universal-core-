@@ -134,6 +134,12 @@ export async function evaluateApplicationPreSubmission(input, cryptoImpl = globa
   if (rendered !== input.displayedPackageText) return fail("DISPLAYED_PACKAGE_MISMATCH");
   const evidence = evaluateVacancyEvidence(input.vacancyRecord, input.asOf);
   if (evidence.status !== "VERIFIED_OPEN" || !evidence.canRecommendAsOpen) return fail("VACANCY_NOT_VERIFIED_OPEN");
+  const packageVacancy = input.applicationPackage.vacancy;
+  const recheckedVacancy = evidence.vacancy;
+  const identityFields = ["id", "title", "employer", "location", "sourceUrl", "applicationUrl"];
+  if (!packageVacancy || identityFields.some(field => packageVacancy[field] !== recheckedVacancy[field])) {
+    return fail("VACANCY_IDENTITY_MISMATCH");
+  }
   const approval = input.approval;
   if (!approval || approval.status !== "APPROVED_FOR_SIMULATION_ONLY" ||
       approval.applicationId !== input.applicationId || approval.candidateId !== input.candidateId ||
