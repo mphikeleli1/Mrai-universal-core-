@@ -8,10 +8,46 @@ const RETENTION=Object.freeze({
  DELETION_EXPIRY_RECORD:Object.freeze({months:12,from:"CREATED_AT",metadataOnly:true})
 });
 const TYPES=Object.freeze(Object.keys(RETENTION));
+const ID=/^[A-Za-z0-9][A-Za-z0-9._:-]{0,79}$/;
+const AUDIT_EVENTS=Object.freeze(["CREATED","READ","UPDATED","DELETED","EXPIRED","ACCESS_DENIED"]);
+const ACTORS=Object.freeze(["CANDIDATE","SYSTEM","CORE"]);
+const DELETION_TYPES=Object.freeze(["IN_PROGRESS_CV_ANSWERS","CONFIRMED_PRIVATE_CV_DRAFT","EARLIER_CV_VERSION","INTERVIEW_PRACTICE_ANSWERS","VACANCY_EVIDENCE"]);
 function iso(value,label){const t=Date.parse(value);if(typeof value!=="string"||!Number.isFinite(t)||new Date(t).toISOString()!==value)throw new TypeError(label+" must be a canonical ISO timestamp");return t;}
 function plain(value,label){if(!value||typeof value!=="object"||Array.isArray(value))throw new TypeError(label+" is invalid");const p=Object.getPrototypeOf(value);if(p!==Object.prototype&&p!==null)throw new TypeError(label+" is invalid");}
+function exactKeys(payload,keys,label){plain(payload,label);const actual=Reflect.ownKeys(payload);if(actual.some(k=>typeof k!=="string"||!keys.includes(k))||keys.some(k=>!Object.hasOwn(payload,k)))throw new TypeError(label+" has an unexpected or missing field");}
+function safeId(value,label){if(typeof value!=="string"||!ID.test(value))throw new TypeError(label+" must be a bounded identifier");}
+function safeText(value,label,max=200){if(typeof value!=="string"||!value.trim()||value.length>max)throw new TypeError(label+" must be bounded non-empty text");}
+function validatePayload(type,payload){
+ if(type==="IN_PROGRESS_CV_ANSWERS"||type==="INTERVIEW_PRACTICE_ANSWERS"){
+  exactKeys(payload,["answer"],"Answer payload");safeText(payload.answer,"Answer",4000);return;
+ }
+ if(type==="CONFIRMED_PRIVATE_CV_DRAFT"){
+  exactKeys(payload,["draftText"],"Private draft payload");safeText(payload.draftText,"Private draft",12000);return;
+ }
+ if(type==="EARLIER_CV_VERSION"){
+  exactKeys(payload,["version"],"Earlier CV version payload");
+  if(!Number.isSafeInteger(payload.version)||payload.version<1)throw new TypeError("Version must be a positive integer");return;
+ }
+ if(type==="VACANCY_EVIDENCE"){
+  exactKeys(payload,["synthetic"],"Vacancy evidence payload");
+  if(payload.synthetic!==true)throw new TypeError("Vacancy evidence fixture must be synthetic");return;
+ }
+ if(type==="SECURITY_AUDIT_LOG"){
+  exactKeys(payload,["recordId","event","occurredAt","actorCategory"],"Audit metadata");
+  safeId(payload.recordId,"Audit record ID");
+  if(!AUDIT_EVENTS.includes(payload.event))throw new TypeError("Audit event is not permitted");
+  iso(payload.occurredAt,"Audit occurrence time");
+  if(!ACTORS.includes(payload.actorCategory))throw new TypeError("Audit actor category is not permitted");return;
+ }
+ if(type==="DELETION_EXPIRY_RECORD"){
+  exactKeys(payload,["recordId","recordType","occurredAt"],"Deletion metadata");
+  safeId(payload.recordId,"Deletion record ID");
+  if(!DELETION_TYPES.includes(payload.recordType))throw new TypeError("Deletion record type is not permitted");
+  iso(payload.occurredAt,"Deletion occurrence time");return;
+ }
+ throw new TypeError("Record type is not permitted; match results are never stored");
+}
 function expiry(type,anchor){const date=new Date(anchor),policy=RETENTION[type];if(policy.months)date.setUTCMonth(date.getUTCMonth()+policy.months);else date.setTime(date.getTime()+policy.days*86400000);return date.toISOString();}
-function metadataOnly(payload,type){plain(payload,"Metadata payload");const allowed=type==="DELETION_EXPIRY_RECORD"?["recordId","recordType","occurredAt"]:["recordId","event","occurredAt","actorCategory"];for(const key of Reflect.ownKeys(payload))if(typeof key!=="string"||!allowed.includes(key))throw new TypeError(type==="DELETION_EXPIRY_RECORD"?"Deletion records may contain IDs and dates only":"Audit records must contain metadata only");if(Object.values(payload).some(v=>typeof v!=="string"||v.length>200))throw new TypeError("Metadata values must be short strings");}
 /** Test-only repository; caller supplies an isolated SQLite database. Not a production adapter. */
 export function createSyntheticJobsTestStore(db){
  if(!db||typeof db.exec!=="function"||typeof db.prepare!=="function")throw new TypeError("An isolated SQLite test database is required");
@@ -24,18 +60,32 @@ export function createSyntheticJobsTestStore(db){
  return Object.freeze({
   save({recordId,ownerId,recordType,payload,createdAt,lastActivityAt=createdAt,checkedAt=null}){
    if(!TYPES.includes(recordType))throw new TypeError("Record type is not permitted; match results are never stored");
-   if(typeof recordId!=="string"||!recordId.trim()||typeof ownerId!=="string"||!ownerId.trim())throw new TypeError("Synthetic record and owner IDs are required");
+   safeId(recordId,"Synthetic record ID");safeId(ownerId,"Synthetic owner ID");
    const created=iso(createdAt,"Created time"),activity=iso(lastActivityAt,"Last activity time");
-   const anchor=recordType==="VACANCY_EVIDENCE"?iso(checkedAt,"Vacancy checked time"):(recordType==="SECURITY_AUDIT_LOG"||recordType==="DELETION_EXPIRY_RECORD"?created:activity);
-   if(RETENTION[recordType].metadataOnly)metadataOnly(payload,recordType);else plain(payload,"Record payload");
+   const anchor=recordType==="VACANCY_EVIDENCE"?iso(checkedAt,"Vacancy checked time"):(RETENTION[recordType].metadataOnly?created:activity);
+   if(activity<created)throw new TypeError("Last activity cannot precede creation");
+   validatePayload(recordType,payload);
    const expiresAt=expiry(recordType,anchor);
-   insert.run(recordId.trim(),ownerId.trim(),recordType,JSON.stringify(payload),createdAt,lastActivityAt,expiresAt);
-   if(recordType==="EARLIER_CV_VERSION")for(const row of older.all(ownerId.trim()))remove.run(row.record_id);
-   return Object.freeze({recordId:recordId.trim(),recordType,expiresAt});
+   insert.run(recordId,ownerId,recordType,JSON.stringify(payload),createdAt,lastActivityAt,expiresAt);
+   if(recordType==="EARLIER_CV_VERSION")for(const row of older.all(ownerId))remove.run(row.record_id);
+   return Object.freeze({recordId,recordType,expiresAt});
   },
-  get(recordId,ownerId){const row=get.get(recordId);if(!row||row.owner_id!==ownerId)return null;return Object.freeze({...row,payload:JSON.parse(row.payload_json)});},
+  get(recordId,ownerId,now){
+   const at=iso(now,"Read time"),row=get.get(recordId);
+   if(!row||row.owner_id!==ownerId||row.expires_at<=new Date(at).toISOString())return null;
+   return Object.freeze({...row,payload:JSON.parse(row.payload_json)});
+  },
   deleteRecord(recordId,ownerId){return db.prepare("DELETE FROM synthetic_job_records WHERE record_id=? AND owner_id=?").run(recordId,ownerId).changes===1;},
-  touch(recordId,ownerId,lastActivityAt){const row=get.get(recordId);if(!row||row.owner_id!==ownerId)return false;const type=row.record_type;if(["VACANCY_EVIDENCE","SECURITY_AUDIT_LOG","DELETION_EXPIRY_RECORD"].includes(type))throw new Error("This record type cannot extend retention through activity");const at=iso(lastActivityAt,"Last activity time");db.prepare("UPDATE synthetic_job_records SET last_activity_at=?,expires_at=? WHERE record_id=? AND owner_id=?").run(lastActivityAt,expiry(type,at),recordId,ownerId);return true;},
+  touch(recordId,ownerId,lastActivityAt,now=lastActivityAt){
+   const at=iso(now,"Touch time"),row=get.get(recordId);
+   if(!row||row.owner_id!==ownerId||row.expires_at<=new Date(at).toISOString())return false;
+   const type=row.record_type;
+   if(["VACANCY_EVIDENCE","SECURITY_AUDIT_LOG","DELETION_EXPIRY_RECORD"].includes(type))throw new Error("This record type cannot extend retention through activity");
+   const activity=iso(lastActivityAt,"Last activity time");
+   if(activity>at)throw new TypeError("Last activity cannot be in the future");
+   db.prepare("UPDATE synthetic_job_records SET last_activity_at=?,expires_at=? WHERE record_id=? AND owner_id=?").run(lastActivityAt,expiry(type,activity),recordId,ownerId);
+   return true;
+  },
   purgeExpired(now){const at=iso(now,"Purge time");return db.prepare("DELETE FROM synthetic_job_records WHERE expires_at<=?").run(new Date(at).toISOString()).changes;},
   count(){return db.prepare("SELECT COUNT(*) AS count FROM synthetic_job_records").get().count;}
  });
