@@ -107,3 +107,17 @@ This correction supplements, and does not erase, the earlier JOB-012 entry above
 - **Tests:** `tests/jobs-cv-intake.test.js` uses invented synthetic progress flags only. Exact-head CI result to be added after verification.
 - **Non-goals:** No runtime registration, WhatsApp, real candidate data, persistence, uploads, vacancy search, matching, applications, migrations, deployment, paid services or spending.
 - **Review / merge:** Not yet independently reviewed; no merge approval requested or granted.
+
+
+## Dated correction — JOB-012 CV intake sequencer approval evidence — 1 January 2027 (SAST)
+
+This correction supplements, and does not erase, the earlier JOB-012 follow-on entry.
+
+- **Exact proposal from the assistant:** “The next safe step is a synthetic CV-intake flow: a pure helper that determines the next question in the approved sequence—name, work history, education and skills—while preserving free-text answers and requiring acceptance of suggestions. That fits JOB-012's existing synthetic-only boundary. It will not connect to WhatsApp, store real CVs or activate Jobs in mrAI. I’ll keep the work to that boundary and bring you the PR for review and merge approval.”
+- **Proposal timestamp:** 1 January 2027, 13:19:10 SAST.
+- **B's exact reply:** “Go”
+- **Reply timestamp:** 1 January 2027, 13:19:34 SAST.
+- **Scope determination:** The proposal explicitly authorised the pure synthetic CV-intake sequencer described in PR #96. B's “Go” accepted that bounded proposal. This is start/scope approval only, not merge approval or deployment approval.
+- **Implementation clarification:** The approved intake plan groups “Education and skills” in one plan step. This sequencer represents that content as two deterministic sub-stages, `education` then `skills`, so each section requires its own explicit completion flag. It does not add new CV content or change the approved information categories.
+- **Remaining boundaries:** The plan's Start step and the candidate's ability to pause, change or delete answers are not implemented by this slice and remain future requirements.
+- **Exact implementation commit reviewed initially:** `9ee3e6266e0da60006b59556a47816040453fca3`. Its Batch A validation workflow run #557 (run ID `53131286472`) completed successfully on 1 January 2027; core checks and isolated local D1 tests passed. This result applies to that exact commit only. A subsequent documentation correction creates a new head and requires fresh exact-head CI and independent review.
