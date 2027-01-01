@@ -107,3 +107,13 @@ B's exact reply was: “Go”, on 1 January 2027 (SAST), in response to the requ
 - **Source research:** Government Jobs, DPSA vacancy circular, Department of Employment and Labour/ESSA, employer career pages, and job boards named in official government guidance are documented as sources to investigate. No source scraping/API access is enabled; permissions and terms must be checked first.
 - **Explicit exclusions:** No live vacancy search, scraping, source API, external connector, runtime registration, real candidate data, persistence, logging of candidate information, uploads, candidate matching/ranking, application preparation/submission, employer features, migrations, deployment, paid services or spending.
 - **Approval meaning:** Start/scope approval only. It is not merge approval or permission for live search, external access, deployment or candidate-facing actions.
+
+
+### JOB-015 — vacancy evidence freshness and recheck windows — 1 January 2027 (SAST)
+
+- **Status:** APPROVED_BY_B
+- **Decision:** A vacancy checked less than 24 hours ago may qualify as fresh evidence for verified-open status, provided all other official-source and open-status criteria are met. A vacancy checked from 24 hours through exactly 72 hours ago is RECHECK_REQUIRED and must not be presented as currently open until rechecked. A vacancy checked more than 72 hours ago is downgraded to UNVERIFIED_LEAD until rechecked. A passed closing date always makes the vacancy EXPIRED.
+- **B's exact approval:** “Ok...approved.” in response to the proposed 24–72 hour recheck window and over-72-hour unverified-lead rule on 1 January 2027 (SAST).
+- **Rationale:** Avoid hiding potentially valid vacancies solely because a check is older than 24 hours, while preventing stale listings from being presented as currently open.
+- **Implementation scope:** Apply this policy to the synthetic vacancy evidence evaluator, tests and documentation in PR #104. This approval does not authorise live searching, external fetching, scraping, source APIs, candidate-facing activation, merge, deployment, spending or any other live action.
+- **Related:** JOB-009 and JOB-014. This decision supersedes JOB-014's initial proposed 24-hour-only freshness window.
