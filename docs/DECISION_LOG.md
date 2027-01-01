@@ -117,3 +117,11 @@ B's exact reply was: “Go”, on 1 January 2027 (SAST), in response to the requ
 - **Rationale:** Avoid hiding potentially valid vacancies solely because a check is older than 24 hours, while preventing stale listings from being presented as currently open.
 - **Implementation scope:** Apply this policy to the synthetic vacancy evidence evaluator, tests and documentation in PR #104. This approval does not authorise live searching, external fetching, scraping, source APIs, candidate-facing activation, merge, deployment, spending or any other live action.
 - **Related:** JOB-009 and JOB-014. This decision supersedes JOB-014's initial proposed 24-hour-only freshness window.
+
+
+### JOB-016 — closing-date expiry precedence — 1 January 2027 (SAST)
+
+- **Status:** Approved implementation correction under JOB-015.
+- **Rule:** A passed closing date determines the primary status as `EXPIRED`, regardless of simultaneous source-closed, fee-requested or sensitive-credential-requested evidence. Fee and credential warnings remain separately represented in the evaluation's `warnings` array.
+- **Basis:** Independent review of PR #104 identified that the prior evaluator checked suspicious/closed flags before expiry, violating JOB-015's “always expired” rule.
+- **Scope:** Synthetic evaluator, regression tests and documentation only. No live integration, merge or deployment authorised.
