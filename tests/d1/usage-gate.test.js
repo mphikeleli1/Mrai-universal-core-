@@ -29,7 +29,7 @@ function findWrangler() {
   }
   throw new Error("Wrangler was not found. Run this file through npm run test:d1.");
 }
-const wrangler=await import(pathToFileURL(findWrangler()).href);
+let wrangler;
 const root=resolve(new URL("../..",import.meta.url).pathname);
 const localDir=join(root,".local");
 mkdirSync(localDir,{recursive:true});
@@ -64,6 +64,7 @@ function splitSqlStatements(sql) {
 }
 
 before(async()=>{
+  wrangler=await import(pathToFileURL(findWrangler()).href);
   execFileSync("wrangler",["d1","migrations","apply","mrai-core-local-tests","--local","--config",configPath,"--persist-to",persistPath],
     {cwd:root,stdio:"inherit",env:{...process.env,CLOUDFLARE_SEND_METRICS:"false"}});
   proxy=await wrangler.getPlatformProxy({configPath,persist:{path:join(persistPath,"v3")},remoteBindings:false});
