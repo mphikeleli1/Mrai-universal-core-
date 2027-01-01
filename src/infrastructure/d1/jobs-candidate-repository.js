@@ -21,7 +21,7 @@ export function createD1JobsCandidateRepository(db) {
       id(ownerUserId, "Owner ID");
       const row = await db.prepare(`
         SELECT candidate_id, owner_user_id, status AS candidate_status,
-               created_at, updated_at, version, consent_id, consent_purpose,
+               created_at, updated_at, version, consent_id, consent_request_id, consent_purpose,
                consent_notice_version, consent_status, consent_accepted_at,
                consent_revoked_at
         FROM jobs_candidates
