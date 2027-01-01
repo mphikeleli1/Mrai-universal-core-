@@ -67,7 +67,7 @@ test("does not include a suggested skill the candidate rejected",()=>{
 test("rejects an unconfirmed CV and a changed displayed CV text",()=>{
   const cv=confirmedCv();
   assert.throws(()=>buildCandidateMatchingProfile(input({confirmedCvJourney:{...cv,status:"AWAITING_CANDIDATE_REVIEW",reviewResponse:null}})),/candidate-confirmed/);
-  assert.throws(()=>buildCandidateMatchingProfile(input({confirmedCvJourney:{...cv,reviewText:cv.reviewText+" altered"}}),/does not match/);
+  assert.throws(()=>buildCandidateMatchingProfile(input({confirmedCvJourney:{...cv,reviewText:cv.reviewText+" altered"}})),/does not match/);
 });
 
 test("requires explicit candidate-stated experience and location; does not infer from work history",()=>{
