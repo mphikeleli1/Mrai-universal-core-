@@ -70,3 +70,13 @@ Copy this section for each new material decision.
 - **Supersedes / related entries:**
 
 Never change a proposal's status to APPROVED_BY_B based on assistant interpretation or silence.
+
+
+### JOB-012 implementation boundary acknowledgement
+
+- **Date:** 1 January 2027 (SAST)
+- **Status:** APPROVED_BY_B — implementation constraint acknowledged
+- **Decision owner:** B
+- **Decision:** For the bounded synthetic-only CV draft helper, the documented trusted-input boundary is accepted: the deterministic Core must pass fresh, trusted, validated/decoded in-process data objects. The helper does not claim to detect hostile JavaScript Proxy objects; caller-controlled objects and objects with executable traps must not be passed to it.
+- **Evidence:** B replied “Go” on 1 January 2027 (SAST), in response to the explicit request to accept the Proxy boundary and proceed with the remaining text-validation hardening.
+- **Scope:** This acknowledgement does not approve live inputs, runtime integration, persistence, uploads, migrations, deployment, messaging, spending or merge.
