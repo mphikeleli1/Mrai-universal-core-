@@ -1,20 +1,8 @@
 import { REPLY_TEMPLATES_V2 } from "./reply-templates.v2.js";
-import { MESSAGES } from "../messages/message-catalogue.js";
+import { MESSAGES, STATUS_LABELS, STATUS_HEADINGS, COMPOSER_MESSAGES as C } from "../messages/message-catalogue.js";
 import { checkPlainText } from "../messages/wording-rules.js";
 
 const MAX_WHATSAPP_LENGTH = 4096;
-const STATUS_LABELS = Object.freeze({
-  available:"available",
-  intake_only:"I can start this",
-  coming_soon:"coming soon",
-  unconfigured:"not set up yet"
-});
-const STATUS_HEADINGS = Object.freeze({
-  available:"Available:",
-  intake_only:"What I can do now:",
-  coming_soon:"Coming soon:",
-  unconfigured:"Not set up yet:"
-});
 function entriesOf(catalogue) {
   if (Array.isArray(catalogue)) return catalogue;
   return typeof catalogue?.list === "function" ? catalogue.list() : [];
@@ -48,7 +36,7 @@ function overviewLines(entries) {
     for (const os of operatingSystems) {
       lines.push("• " + os.label);
       for (const capability of capabilities.filter(item => item.serves?.includes(os.id))) {
-        lines.push("  ◦ " + capability.label + " — " + (STATUS_LABELS[capability.status] || "status unavailable"));
+        lines.push("  ◦ " + capability.label + " — " + (STATUS_LABELS[capability.status] || C.status_unavailable));
       }
     }
     // A capability belongs under its serving OSs, never as a separate product.
@@ -56,19 +44,19 @@ function overviewLines(entries) {
     for (const capability of capabilities) {
       const parents = entries.filter(item => item.kind === "os" && capability.serves?.includes(item.id));
       if (!parents.some(parent => parent.status === status)) {
-        const parentLabels = parents.map(parent => parent.label).join(" and ");
-        lines.push("• " + capability.label + (parentLabels ? " (for " + parentLabels + ")" : ""));
+        const parentLabels = parents.map(parent => parent.label).join(C.and_join);
+        lines.push("• " + capability.label + (parentLabels ? C.for_services(parentLabels) : ""));
       }
     }
     for (const entry of topLevel) {
-      lines.push("• " + entry.label + " — " + (STATUS_LABELS[entry.status] || "status unavailable"));
+      lines.push("• " + entry.label + " — " + (STATUS_LABELS[entry.status] || C.status_unavailable));
     }
   }
   return lines;
 }
 function overview(entries) {
   if (!entries.length) return REPLY_TEMPLATES_V2.informational_empty;
-  return fit("Hi! I'm mrAI.\n" + overviewLines(entries).join("\n") + "\n…and other government services.");
+  return fit(C.greeting_line + "\n" + overviewLines(entries).join("\n") + "\n" + C.more_services);
 }
 const HEADING_LINES = new Set(Object.values(STATUS_HEADINGS));
 // The same list as the "Hi" overview, without the greeting line and with the group
@@ -77,12 +65,12 @@ export function composeMenuList(catalogue) {
   const entries = entriesOf(catalogue);
   if (!entries.length) return "";
   const lines = overviewLines(entries).map(line => HEADING_LINES.has(line) ? "*" + line + "*" : line);
-  return fit(lines.join("\n") + "\n…and other government services.");
+  return fit(lines.join("\n") + "\n" + C.more_services);
 }
 function nextStep(entries) {
   const working = entries.filter(entry => entry.status === "available" || entry.status === "intake_only")
     .map(entry => entry.label).filter(Boolean);
-  const now = working.length ? " Right now I can help with: " + working.join(", ") + "." : "";
+  const now = working.length ? C.right_now_help + working.join(", ") + "." : "";
   return now + REPLY_TEMPLATES_V2.unsupported_hint;
 }
 function unsupportedReply(entries) {
@@ -90,9 +78,6 @@ function unsupportedReply(entries) {
 }
 function comingSoonReply(label, entries) {
   return REPLY_TEMPLATES_V2.coming_soon.replace("{{capability_label}}",label) + nextStep(entries);
-}
-function notSetUpReply(label) {
-  return label + " is not set up yet, so I can't use or start it.";
 }
 export function composeIntakeReply({interpretation,catalogue=[],decision=null}={}) {
   if (!interpretation || !["propose","clarify","informational","unsupported","refuse"].includes(interpretation.kind)) {
@@ -104,14 +89,13 @@ export function composeIntakeReply({interpretation,catalogue=[],decision=null}={
     entries.find(item => (item.id || item.capability_id) === id) || null;
   let reply;
   if (decision?.reply === "recorded" && decision.createTask === true && entry) {
-    reply = "I've recorded your request for " + entry.label + "." +
-      (entry.status === "intake_only" ? " Building it is coming soon." : "");
+    reply = C.recorded(entry.label) + (entry.status === "intake_only" ? C.building_soon : "");
   } else if (decision?.reply === "coming_soon") {
-    reply = comingSoonReply(entry?.label || "This service",entries);
+    reply = comingSoonReply(entry?.label || C.this_service,entries);
   } else if (decision?.reply === "unconfigured") {
-    reply = notSetUpReply(entry?.label || "This service");
+    reply = C.not_set_up(entry?.label || C.this_service);
   } else if (entry?.status === "unconfigured" && ["propose","clarify","informational"].includes(interpretation.kind)) {
-    reply = notSetUpReply(entry.label);
+    reply = C.not_set_up(entry.label);
   } else if (interpretation.kind === "refuse") reply = REPLY_TEMPLATES_V2.refuse;
   else if (entry?.status === "coming_soon" && ["propose","clarify"].includes(interpretation.kind)) {
     reply = comingSoonReply(entry.label,entries);
@@ -121,9 +105,9 @@ export function composeIntakeReply({interpretation,catalogue=[],decision=null}={
     else {
       const description = descriptionFor(entry,interpretation.language);
       if (entry.status === "coming_soon") {
-        reply = /coming soon/i.test(description) ? description : description + " It is coming soon and isn't available yet.";
+        reply = /coming soon/i.test(description) ? description : description + C.coming_soon_suffix;
       }
-      else if (entry.status === "intake_only") reply = "Right now: " + description;
+      else if (entry.status === "intake_only") reply = C.right_now_prefix + description;
       else reply = description;
     }
   } else if (interpretation.kind === "unsupported") {
@@ -131,7 +115,7 @@ export function composeIntakeReply({interpretation,catalogue=[],decision=null}={
   } else if (!entry) {
     reply = unsupportedReply(entries);
   } else {
-    reply = descriptionFor(entry,interpretation.language) || ("I've recorded your request for " + entry.label + ".");
+    reply = descriptionFor(entry,interpretation.language) || C.recorded(entry.label);
   }
   return guarded(fit(reply));
 }
