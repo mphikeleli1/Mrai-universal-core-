@@ -28,7 +28,13 @@ The identity-context change in this branch adds an opaque, in-process context to
 - A new sender cannot claim an existing account by naming a phone number or ID. Enrolment requires a Core-owned explicit consent step and a verified channel route. Existing allowlist provisioning is not self-service enrolment.
 - Number changes, lost-number recovery, duplicate accounts and route revocation need a separate verified recovery procedure. Until that exists, they require controlled operator handling and must fail closed.
 
-## 3. Proposed purpose-separated records
+## 3. Candidate enrolment and consent implementation boundary
+
+This branch now contains a synthetic-testable Core enrolment flow and a D1 repository adapter. It requires an ingress-issued identity context plus a one-time consent-evidence object produced only after the exact injected notice text and exact consent phrase are checked. The repository enforces one candidate row per Core owner and stores the consent request reference, purpose, notice version, acceptance time and revocation state. Revocation changes the candidate to PAUSED and prevents the service from returning an active candidate.
+
+The test suite creates the candidate table only in an isolated in-memory SQLite database. There is no production migration, no active runtime registration, no public self-enrolment path for unallowlisted senders and no approved production consent notice text. The injected notice text used in tests is synthetic and is not suitable for real candidates. Consent request state is process-local; a production implementation must persist request/nonce/expiry and consume it atomically before enabling enrolment.
+
+## 4. Proposed purpose-separated records
 
 The following is a logical model, not an approved schema:
 
@@ -44,7 +50,7 @@ The following is a logical model, not an approved schema:
 
 Candidate-owned records must not be keyed solely by phone number. Unique constraints and owner checks must be enforced at the database boundary as well as in Core code.
 
-## 4. Mutable encrypted payload store — proposed Option B
+## 5. Mutable encrypted payload store — proposed Option B
 
 The current `protected_payloads` store is immutable under migration triggers. The Revision 9 record identifies that as incompatible with reliable content erasure. Do not modify or bypass those triggers.
 
@@ -61,7 +67,7 @@ Proposed separate `encrypted_payloads` design:
 
 The existing AES-GCM sealer uses a configured 32-byte key directly for payload encryption. It binds owner/payload/purpose as AAD, which is useful, but it is not envelope encryption and does not by itself provide per-payload crypto-erasure. Do not describe it as doing so.
 
-## 5. Migration and cutover gates
+## 6. Migration and cutover gates
 
 A later implementation plan must be split into individually approved migration steps and prove:
 - New writer and reader paths are complete before cutover.
@@ -74,7 +80,7 @@ A later implementation plan must be split into individually approved migration s
 
 No migration SQL is placed under the active migrations directory by this proposal. No live database is touched.
 
-## 6. Consent, retention and deletion
+## 7. Consent, retention and deletion
 
 - A valid WhatsApp route proves control of a channel identity under the provider and Core's verification model; it does not itself prove informed consent for CV processing.
 - Consent must be explicit, purpose-specific, revocable and recorded without retaining unnecessary message content.
@@ -84,7 +90,7 @@ No migration SQL is placed under the active migrations directory by this proposa
 - Do not claim deletion is complete until all applicable live references and backup obligations have been verified.
 - B owns legal choices and counsel engagement. Technical design and synthetic testing can proceed, but legal release gates are not deemed satisfied.
 
-## 7. Required adversarial tests before live use
+## 8. Required adversarial tests before live use
 
 - Unallowlisted sender cannot create a candidate or receive a trusted identity context.
 - Duplicate provider event cannot create a second context or duplicate candidate action.
@@ -97,6 +103,6 @@ No migration SQL is placed under the active migrations directory by this proposa
 - Erasure prevents reads and pending work, while backup expiry is separately evidenced.
 - KEK rotation, missing key, wrong owner, wrong purpose, altered ciphertext and erased payload all fail closed.
 
-## 8. What this branch does not deliver
+## 9. What this branch does not deliver
 
-This branch adds a tested envelope-encryption primitive in `src/infrastructure/crypto/envelope-payload-sealer.js` (per-payload DEK, KEK wrapping/rewrap and a pure erased-record transformation). It does not yet connect that primitive to a persistent `encrypted_payloads` repository or database-enforced erasure. It also does not implement candidate enrolment, persistent Jobs repositories, consent records, backup purge, live Jobs runtime registration, vacancy fetching, live approval messaging or application handoff. Those require the next approved implementation milestones and, where schema or production data is involved, B's separate explicit approvals.
+This branch adds a tested envelope-encryption primitive in `src/infrastructure/crypto/envelope-payload-sealer.js` (per-payload DEK, KEK wrapping/rewrap and a pure erased-record transformation). It does not yet connect that primitive to a persistent `encrypted_payloads` repository or database-enforced erasure. It also does not implement production schema/migrations, durable consent request/nonce storage, backup purge, live Jobs runtime registration, a public sender enrolment route, vacancy fetching, live approval messaging or application handoff. Those require the next approved implementation milestones and, where schema or production data is involved, B's separate explicit approvals.
