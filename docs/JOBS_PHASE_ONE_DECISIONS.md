@@ -32,3 +32,26 @@ The approved CV intake plan is in docs/JOBS_CV_INTAKE_PLAN.md.
 - Retention period for stored CVs and profiles, and deletion on request.
 - Which public vacancy sources may be used, and under what permissions. A source needs permission where its terms require it.
 - The earlier repository is `mphikeleli1/Zweepee-`. Its files `jobOnboarding.js`, `vacancyFeeds.js` and `cvBuilder.js` contain job-domain knowledge that has not yet been fully reviewed. A new developer must obtain authorised read-only access to that repository, or receive reviewed knowledge extracts in this repository. Only domain knowledge may be rewritten. No source code or old plumbing may be reused. The Jobs knowledge record must remain marked incomplete until this review is finished.
+
+
+## 2A. Early synthetic build exception — JOB-012
+
+**Status:** APPROVED_BY_B on 1 January 2027 (SAST).
+
+B approved the following exact scope in conversation: “Do you explicitly want to amend JOB-011 and move the Jobs/CV build ahead of those phases, authorising me to start a bounded, synthetic-data-only implementation?” B replied: “Yes”.
+
+This amends JOB-011 only to permit the following before A0/A/B:
+- Pure Jobs/CV domain helpers and deterministic validation.
+- Automated tests using invented synthetic candidate data only.
+- Private draft construction in memory, with no persistence or external side effects.
+- Documentation and test fixtures needed for this bounded implementation.
+
+It does **not** authorise:
+- Registering Jobs in the active interpretation/runtime capability registry.
+- Live WhatsApp intake, real candidate data, real CV uploads or storage.
+- Database schema or migrations, encryption/key changes, or production connections.
+- Vacancy search, employer features, candidate matching/ranking, application sending or portal automation.
+- Deployment, live flag changes, external messages, paid services or spending.
+- Merge. Independent review, exact-head CI evidence and B's separate merge approval remain required.
+
+JOB-011 remains in force for live destination activation: A0, A and B completion criteria and all Jobs-specific live prerequisites still apply. JOB-012 is an early implementation exception, not a privacy or release waiver.
