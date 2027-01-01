@@ -2,15 +2,12 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import { createChannelIngress } from "../src/core/channel/ingress-orchestrator.js";
+import { createJobsCandidateConsentFlow } from "../src/core/jobs/candidate-consent.js";
 import { createJobsCandidateEnrollmentService } from "../src/core/jobs/candidate-enrollment.js";
 import { createD1JobsCandidateRepository } from "../src/infrastructure/d1/jobs-candidate-repository.js";
 
 const NOW = "2027-01-01T10:00:00.000Z";
-const CONSENT = Object.freeze({
-  accepted: true,
-  purpose: "CV_AND_JOB_SEARCH",
-  noticeVersion: "jobs-candidate-consent-v1"
-});
+const NOTICE = "Synthetic test notice: your CV information is used only for your job-search request. You can revoke consent.";
 
 function createD1(db) {
   return {
@@ -88,11 +85,28 @@ async function identity(ownerUserId, providerMessageId = "provider-1") {
   assert.equal(result.status, "received");
   return result.identityContext;
 }
+function consentEvidence(identityContext, requestId = "consent-request-1") {
+  const flow = createJobsCandidateConsentFlow({
+    noticeText: NOTICE,
+    noticeVersion: "jobs-candidate-consent-v1"
+  });
+  const request = flow.createRequest({
+    identityContext, requestId, createdAt: NOW,
+    expiresAt: "2027-01-01T10:15:00.000Z"
+  });
+  return flow.accept({
+    identityContext, request, displayedText: NOTICE,
+    reply: "I AGREE TO CV AND JOB SEARCH",
+    receivedAt: NOW, asOf: NOW
+  });
+}
 
-test("enrols only an authenticated ingress owner after explicit purpose-specific consent", async () => {
+test("enrols only an authenticated ingress owner after exact Core-owned consent acceptance", async () => {
   const { db, service } = setup();
   const identityContext = await identity("user-a");
-  const result = await service.enroll({ identityContext, consent: CONSENT });
+  const result = await service.enroll({
+    identityContext, consentEvidence: consentEvidence(identityContext)
+  });
   assert.equal(result.status, "ENROLLED");
   assert.equal(result.consentStatus, "ACTIVE");
   const saved = await service.getForCurrentCandidate(identityContext);
@@ -104,30 +118,73 @@ test("enrols only an authenticated ingress owner after explicit purpose-specific
   db.close();
 });
 
-test("rejects forged identity, absent consent, wrong purpose and obsolete notice", async () => {
+test("rejects forged identity and caller-created consent evidence", async () => {
   const { db, service } = setup();
   await assert.rejects(() => service.enroll({
-    identityContext: { ownerUserId: "user-a" }, consent: CONSENT
+    identityContext: { ownerUserId: "user-a" }, consentEvidence: {}
   }), /trusted ingress identity context is required/u);
   const identityContext = await identity("user-a");
-  for (const consent of [
-    { ...CONSENT, accepted: false },
-    { ...CONSENT, purpose: "GENERAL_CHAT" },
-    { ...CONSENT, noticeVersion: "old-version" },
-    { ...CONSENT, extra: "untrusted" }
-  ]) {
-    await assert.rejects(() => service.enroll({ identityContext, consent }));
-  }
+  await assert.rejects(() => service.enroll({
+    identityContext,
+    consentEvidence: {
+      version: 1, requestId: "request-1", ownerUserId: "user-a",
+      purpose: "CV_AND_JOB_SEARCH", noticeVersion: "jobs-candidate-consent-v1",
+      acceptedAt: NOW
+    }
+  }), /Core-issued candidate consent evidence is required/u);
   assert.equal(db.prepare("SELECT COUNT(*) AS n FROM jobs_candidates").get().n, 0);
   db.close();
+});
+
+test("consent requires the exact displayed notice, exact phrase, same identity and live expiry", async () => {
+  const identityContext = await identity("user-a");
+  const flow = createJobsCandidateConsentFlow({ noticeText: NOTICE, noticeVersion: "jobs-candidate-consent-v1" });
+  const request = flow.createRequest({
+    identityContext, requestId: "request-1", createdAt: NOW,
+    expiresAt: "2027-01-01T10:15:00.000Z"
+  });
+  assert.throws(() => flow.accept({
+    identityContext, request, displayedText: "different notice",
+    reply: "I AGREE TO CV AND JOB SEARCH", receivedAt: NOW, asOf: NOW
+  }), /Exact consent notice/u);
+  const flow2 = createJobsCandidateConsentFlow({ noticeText: NOTICE, noticeVersion: "jobs-candidate-consent-v1" });
+  const request2 = flow2.createRequest({
+    identityContext, requestId: "request-2", createdAt: NOW,
+    expiresAt: "2027-01-01T10:15:00.000Z"
+  });
+  assert.throws(() => flow2.accept({
+    identityContext, request: request2, displayedText: NOTICE,
+    reply: "YES", receivedAt: NOW, asOf: NOW
+  }), /Exact consent phrase/u);
+  const otherIdentity = await identity("user-b", "provider-2");
+  const flow3 = createJobsCandidateConsentFlow({ noticeText: NOTICE, noticeVersion: "jobs-candidate-consent-v1" });
+  const request3 = flow3.createRequest({
+    identityContext, requestId: "request-3", createdAt: NOW,
+    expiresAt: "2027-01-01T10:15:00.000Z"
+  });
+  assert.throws(() => flow3.accept({
+    identityContext: otherIdentity, request: request3, displayedText: NOTICE,
+    reply: "I AGREE TO CV AND JOB SEARCH", receivedAt: NOW, asOf: NOW
+  }), /another Core identity/u);
+  const flow4 = createJobsCandidateConsentFlow({ noticeText: NOTICE, noticeVersion: "jobs-candidate-consent-v1" });
+  const request4 = flow4.createRequest({
+    identityContext, requestId: "request-4", createdAt: NOW,
+    expiresAt: "2027-01-01T10:15:00.000Z"
+  });
+  assert.throws(() => flow4.accept({
+    identityContext, request: request4, displayedText: NOTICE,
+    reply: "I AGREE TO CV AND JOB SEARCH",
+    receivedAt: "2027-01-01T10:15:00.000Z", asOf: "2027-01-01T10:15:00.000Z"
+  }), /expired/u);
 });
 
 test("enrolment is idempotent and a concurrent duplicate cannot create a second profile", async () => {
   const { db, service } = setup();
   const identityContext = await identity("user-a");
+  const evidence = consentEvidence(identityContext);
   const results = await Promise.all([
-    service.enroll({ identityContext, consent: CONSENT }),
-    service.enroll({ identityContext, consent: CONSENT })
+    service.enroll({ identityContext, consentEvidence: evidence }),
+    service.enroll({ identityContext, consentEvidence: evidence })
   ]);
   assert.equal(results.filter(x => x.status === "ENROLLED").length, 1);
   assert.equal(results.filter(x => x.status === "ALREADY_ENROLLED").length, 1);
@@ -139,7 +196,9 @@ test("candidate ownership is isolated and consent revocation pauses access", asy
   const { db, service } = setup();
   const a = await identity("user-a");
   const b = await identity("user-b", "provider-2");
-  const enrolled = await service.enroll({ identityContext: a, consent: CONSENT });
+  const enrolled = await service.enroll({
+    identityContext: a, consentEvidence: consentEvidence(a)
+  });
   assert.equal(await service.getForCurrentCandidate(b), null);
   assert.deepEqual(await service.revokeCurrentCandidateConsent(b), {
     revoked: false, candidatePaused: false
@@ -153,7 +212,9 @@ test("candidate ownership is isolated and consent revocation pauses access", asy
   assert.equal(row.status, "PAUSED");
   assert.equal(row.consent_status, "REVOKED");
   assert.equal(row.consent_revoked_at, NOW);
-  assert.equal((await service.enroll({ identityContext: a, consent: CONSENT })).status, "RECOVERY_REQUIRED");
+  assert.equal((await service.enroll({
+    identityContext: a, consentEvidence: consentEvidence(a, "consent-request-2")
+  })).status, "RECOVERY_REQUIRED");
   db.close();
 });
 
