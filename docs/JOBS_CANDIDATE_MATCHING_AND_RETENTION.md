@@ -29,7 +29,7 @@ The fixed 100-point weighting is:
 - Work arrangement: 3
 - Employment type: 2
 
-Within a requirement group, points are proportional to the exact items matched. Empty requirement groups receive their full neutral weight. A missing required qualification or insufficient minimum experience is a hard blocker and results in POOR_MATCH even if the arithmetic score is high. Missing required skills reduce the score and are named explicitly, but are not automatically treated as a legal or absolute blocker.
+Within required skills, preferred skills and required qualifications, points are proportional to the exact items matched. Experience points are all-or-nothing: the full 15 points are awarded only when the candidate meets the minimum experience; otherwise zero points are awarded. Location, work arrangement and employment type are each all-or-nothing. Empty requirement groups receive their full neutral weight. A missing required qualification or insufficient minimum experience is a hard blocker and results in POOR_MATCH even if the arithmetic score is high. Missing required skills reduce the score and are named explicitly, but are not automatically treated as a legal or absolute blocker.
 
 Every result includes matched/missing items, experience, location, work arrangement, employment type, blocking requirements, the score explanation and the source-evidence label. Sorting is deterministic: match category, verified-open evidence, score, then vacancy ID.
 
@@ -49,7 +49,7 @@ Matching never changes evidence status, fetches vacancy pages, or proves source 
 
 The storage helper is intentionally located under tests/ and accepts a caller-provided isolated SQLite database. Tests use DatabaseSync(':memory:') and invented records. This is a test persistence implementation, not a production repository, runtime integration or production schema. No migration file or production database was changed.
 
-The test store enforces owner-scoped reads, retention updates and individual deletion. Tests cover access isolation. Expiry purges individual expired records; it does not erase an entire owner. Audit and deletion metadata have restricted payload shapes.
+The test store enforces owner-scoped reads, retention updates and individual deletion. Reads and activity updates refuse records at or after the exact expiry timestamp, even if the purge has not run. Activity cannot revive an expired record. Tests cover the instant immediately before expiry, the exact deadline and after it. Every record type has an exact payload schema; unexpected fields and free-form audit/deletion values are rejected. Match-result fields cannot be smuggled into another record type.
 
 | Data type | Retention rule implemented in test store |
 |---|---|
@@ -70,7 +70,7 @@ The 72-hour vacancy-evidence retention is the maximum test-store retention windo
 - Owner scoping is tested with synthetic owner IDs. Production authentication, authorization, encryption, key management and access-control integration are not implemented.
 - No production migration, schema rollout, backup operation or real-data purge is included.
 - Candidate deletion behavior beyond individual-record deletion, backup purge timing, legal holds, replicas, restore handling and proof of deletion remain open design decisions. The test store cannot prove deletion from backups.
-- The test store records only metadata in security/audit records and deletion/expiry records. It does not store CV content in logs.
+- The test store records only allow-listed metadata in security/audit records and IDs, enumerated record types and canonical dates in deletion/expiry records. Free-form text and CV content are rejected in those record types.
 - The matching engine is not connected to the CV journey or vacancy source adapter. Callers must supply the structured data and evidence status; trusted Core integration remains future work.
 - No AI-generated evaluation, candidate scoring model, employer features, live candidate data, real CVs, vacancy fetching, scraping, applications, WhatsApp, runtime activation, deployment, spending or paid services are included.
 - Counsel review is not a project gate for this synthetic-only milestone, as expressly directed by B. This statement is not a legal conclusion or permission for live personal-data processing. Applicable privacy obligations remain relevant before live use.
@@ -78,3 +78,12 @@ The 72-hour vacancy-evidence retention is the maximum test-store retention windo
 ## Safety boundary
 
 This milestone is synthetic-only. It does not authorise live candidate records, live vacancy fetching, production persistence, migration, runtime activation, candidate-facing matching, application preparation/submission, employer features, WhatsApp messaging, deployment, paid services or spending. Independent review and exact-head CI are required before a merge request is considered; B's separate merge approval remains required.
+
+
+## JOB-017 follow-up — expiry and payload enforcement — 1 January 2027 (SAST)
+
+- Reads now require an explicit operation timestamp and return no record when `expires_at <= now`; the record is unreadable at the exact deadline even before purge.
+- Activity updates check the current expiry before extending retention and return false at or after the deadline. They cannot revive an expired record.
+- Every record type has an exact payload schema. Audit and deletion records accept only bounded identifiers, enumerated event/actor/type values and canonical timestamps; free-form text and CV content are rejected. Match-result fields and shapes are rejected under other record types as well.
+- Earlier CV versions remain capped at the latest three per owner; each version's 12-month expiry is calculated from that version's own last-activity timestamp.
+- Experience contributes either all 15 points when the minimum is met or zero otherwise. Skill and qualification groups remain proportional.
