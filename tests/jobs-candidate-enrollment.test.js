@@ -142,8 +142,9 @@ test("consent requires the exact displayed notice, exact phrase, same identity a
     identityContext, requestId: "request-1", createdAt: NOW,
     expiresAt: "2027-01-01T10:15:00.000Z"
   });
+  const noticeReplyIdentity = await identity("user-a", "provider-reply-notice");
   assert.throws(() => flow.accept({
-    identityContext: await identity("user-a", "provider-reply-notice"), request, displayedText: "different notice", asOf: NOW
+    identityContext: noticeReplyIdentity, request, displayedText: "different notice", asOf: NOW
   }), /Exact consent notice/u);
   const wrongReplyIdentity = await identity("user-a", "provider-wrong-reply", "YES");
   const flow2 = createJobsCandidateConsentFlow({ noticeText: NOTICE, noticeVersion: "jobs-candidate-consent-v1" });
@@ -160,16 +161,18 @@ test("consent requires the exact displayed notice, exact phrase, same identity a
     identityContext, requestId: "request-3", createdAt: NOW,
     expiresAt: "2027-01-01T10:15:00.000Z"
   });
+  const otherReplyIdentity = await identity("user-b", "provider-reply-other");
   assert.throws(() => flow3.accept({
-    identityContext: await identity("user-b", "provider-reply-other"), request: request3, displayedText: NOTICE, asOf: NOW
+    identityContext: otherReplyIdentity, request: request3, displayedText: NOTICE, asOf: NOW
   }), /another Core identity/u);
   const flow4 = createJobsCandidateConsentFlow({ noticeText: NOTICE, noticeVersion: "jobs-candidate-consent-v1" });
   const request4 = flow4.createRequest({
     identityContext, requestId: "request-4", createdAt: NOW,
     expiresAt: "2027-01-01T10:15:00.000Z"
   });
+  const expiryReplyIdentity = await identity("user-a", "provider-reply-expiry");
   assert.throws(() => flow4.accept({
-    identityContext: await identity("user-a", "provider-reply-expiry"), request: request4, displayedText: NOTICE, asOf: "2027-01-01T10:15:00.000Z"
+    identityContext: expiryReplyIdentity, request: request4, displayedText: NOTICE, asOf: "2027-01-01T10:15:00.000Z"
   }), /expired/u);
 });
 
@@ -217,6 +220,7 @@ test("candidate ownership is isolated and consent revocation pauses access", asy
 test("candidate repository rejects invalid IDs, purposes and timestamps", async () => {
   const { db, repository } = setup();
   await assert.rejects(() => repository.getByOwner(""), /Owner ID is invalid/u);
+  assert.equal(await repository.getByOwner("core:owner/opaque-123"), null);
   await assert.rejects(() => repository.createWithConsent({
     candidateId: "candidate-1", consentId: "consent-1", consentRequestId: "request-1",
     ownerUserId: "owner-1", createdAt: NOW,
