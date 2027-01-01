@@ -1,4 +1,4 @@
-import { getAuthenticatedChannelMessageText, isAuthenticatedChannelIdentityContext } from "../channel/ingress-orchestrator.js";
+import { isAuthenticatedChannelIdentityContext, matchesAuthenticatedChannelConsentPhrase } from "../channel/ingress-orchestrator.js";
 
 const PURPOSE = "CV_AND_JOB_SEARCH";
 const REQUESTS = new WeakSet();
@@ -23,13 +23,6 @@ function timestamp(value, label) {
   }
   return Date.parse(value);
 }
-function asciiCaseFold(value) {
-  return value.replace(/[a-z]/gu, character => character.toUpperCase());
-}
-function exactReply(value, phrase) {
-  return typeof value === "string" && asciiCaseFold(value) === asciiCaseFold(phrase);
-}
-
 /**
  * Creates an explicit, purpose-bound consent exchange.
  * The notice text/version and exact reply phrase must come from a Core-owned,
@@ -105,7 +98,7 @@ export function createJobsCandidateConsentFlow({
       }
       if (request.requestInboundEventId === identityContext.inboundEventId) throw new Error("Consent reply must be a distinct authenticated inbound event");
       if (displayedText !== request.noticeText) throw new Error("Exact consent notice must be presented");
-      if (!exactReply(getAuthenticatedChannelMessageText(identityContext), request.requiredReply)) throw new Error("Exact consent phrase is required from the authenticated inbound event");
+      if (!matchesAuthenticatedChannelConsentPhrase(identityContext, request.requiredReply)) throw new Error("Exact consent phrase is required from the authenticated inbound event");
       const created = timestamp(request.createdAt, "Consent request time");
       const expires = timestamp(request.expiresAt, "Consent expiry");
       const receivedAt = identityContext.receivedAt;
