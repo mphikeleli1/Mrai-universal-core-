@@ -1,6 +1,7 @@
 import {
   changeCvIntakeAnswer,
   createCvIntakeSession,
+  getNextCvIntakeJourneyStep,
   deleteCvIntakeAnswer,
   isCvIntakeReadyForReview,
   pauseCvIntakeSession,
@@ -44,6 +45,10 @@ function assertJourney(journey) {
       !(journey.reviewResponse === null || ["confirm_correct", "request_changes"].includes(journey.reviewResponse))) {
     throw new TypeError("CV journey has an invalid state");
   }
+  const intakeStep = getNextCvIntakeJourneyStep(journey.intakeSession);
+  if (journey.status === "NOT_STARTED" && intakeStep !== "start") throw new TypeError("CV journey has an inconsistent intake stage");
+  if (journey.status === "ACTIVE" && (journey.intakeSession.status !== "ACTIVE" || !journey.intakeSession.started)) throw new TypeError("CV journey has an inconsistent active intake");
+  if (journey.status === "PAUSED" && (journey.intakeSession.status !== "PAUSED" || !journey.intakeSession.started)) throw new TypeError("CV journey has an inconsistent paused intake");
   if (journey.status === "NOT_STARTED" || journey.status === "ACTIVE" || journey.status === "PAUSED") {
     if (journey.draft !== null || journey.reviewText !== null || journey.reviewResponse !== null) {
       throw new TypeError("CV journey has inconsistent draft state");
@@ -86,6 +91,17 @@ export function createPrivateCvJourney() {
     revisionCount: 0,
     reviewResponse: null
   });
+}
+
+/** Return the next stable journey stage; wording and prompts remain Core-owned. */
+export function getPrivateCvJourneyNextStep(journey) {
+  assertJourney(journey);
+  if (journey.status === "NOT_STARTED") return "start";
+  if (journey.status === "PAUSED") return "paused";
+  if (journey.status === "AWAITING_CANDIDATE_REVIEW") return "candidate_review";
+  if (journey.status === "CHANGES_REQUESTED") return "revision";
+  if (journey.status === "CANDIDATE_CONFIRMED_PRIVATE") return "complete";
+  return getNextCvIntakeJourneyStep(journey.intakeSession);
 }
 
 export function startPrivateCvJourney(journey) {
