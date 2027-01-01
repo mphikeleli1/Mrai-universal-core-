@@ -224,7 +224,8 @@ test("candidate repository rejects invalid IDs, purposes and timestamps", async 
   const { db, repository } = setup();
   await assert.rejects(() => repository.getByOwner(""), /Owner ID is invalid/u);
   await assert.rejects(() => repository.createWithConsent({
-    candidateId: "candidate-1", consentId: "consent-1", ownerUserId: "owner-1",
+    candidateId: "candidate-1", consentId: "consent-1", consentRequestId: "request-1",
+    ownerUserId: "owner-1", createdAt: NOW,
     purpose: "OTHER", noticeVersion: "jobs-candidate-consent-v1",
     acceptedAt: NOW
   }), /purpose or notice version is invalid/u);
