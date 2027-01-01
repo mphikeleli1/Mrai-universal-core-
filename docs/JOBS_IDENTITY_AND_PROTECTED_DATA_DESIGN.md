@@ -13,7 +13,7 @@ The shared ingress already:
 6. seals and persists the inbound content and event.
 7. returns the route's `ownerUserId` only after persistence succeeds.
 
-The identity-context change in this branch adds an opaque, in-process context to step 7. It is issued only after a successful new inbound insert. A duplicate, unallowlisted, status-only or rate-limited event does not receive it. The Jobs owner guard accepts only that branded context, not a caller-supplied owner ID, phone number or AI proposal.
+The identity-context change in this branch adds an opaque, in-process context to step 7. It is issued only after a successful new inbound insert. A duplicate, unallowlisted, status-only or rate-limited event does not receive it. The Jobs owner guard accepts only that branded context, not a caller-supplied owner ID, phone number or AI proposal. The raw text needed for exact consent-phrase evaluation is held in a private ingress-owned WeakMap keyed by the context; it is not an enumerable context property and is not included by JSON serialisation. Only the consent evaluator can retrieve it through the trusted-context accessor. It must never be logged, persisted or copied into telemetry, errors or AI prompts.
 
 **Important limitation:** the opaque context is a process-local trust marker, not durable authentication, not a candidate account, and not a substitute for provider webhook authentication. It is not persisted and cannot be recovered after a restart. Any future queue or background job must re-resolve the owner from a trusted persisted event/route under Core control; it must not serialise and trust an arbitrary context object.
 
@@ -32,7 +32,7 @@ The identity-context change in this branch adds an opaque, in-process context to
 
 This branch now contains a synthetic-testable Core enrolment flow and a D1 repository adapter. It requires an ingress-issued identity context plus a one-time consent-evidence object produced only after the exact injected notice text and exact consent phrase are checked. The repository enforces one candidate row per Core owner and stores the consent request reference, purpose, notice version, acceptance time and revocation state. Revocation changes the candidate to PAUSED and prevents the service from returning an active candidate.
 
-The test suite creates the candidate table only in an isolated in-memory SQLite database. There is no production migration, no active runtime registration, no public self-enrolment path for unallowlisted senders and no approved production consent notice text. The injected notice text used in tests is synthetic and is not suitable for real candidates. Consent request state is process-local; a production implementation must persist request/nonce/expiry and consume it atomically before enabling enrolment.
+The test suite creates the candidate table only in an isolated in-memory SQLite database. There is no production migration, no active runtime registration, no public self-enrolment path for unallowlisted senders and no approved production consent notice text. The injected notice text used in tests is synthetic and is not suitable for real candidates. Consent request state is process-local; expired pending entries are pruned during request creation and acceptance, but this does not make the state durable. A production implementation must persist request/nonce/expiry and consume it atomically before enabling enrolment. Consent evidence is consumed only after the candidate row is confirmed persisted; a failed write leaves evidence retryable, and a concurrent replay resolving to the same consent request returns idempotently. The exact consent phrase is matched case-insensitively to tolerate handset auto-capitalisation, while all other wording remains an exact match.
 
 ## 4. Proposed purpose-separated records
 
@@ -61,7 +61,7 @@ Proposed separate `encrypted_payloads` design:
 - AES-256-GCM authenticated encryption with associated data binding at least owner ID, payload ID, purpose and schema version.
 - Envelope encryption: generate a cryptographically random per-payload data-encryption key (DEK); encrypt content with the DEK; wrap the DEK using a versioned Worker-held key-encryption key (KEK). Store wrapped-DEK nonce/ciphertext/tag and KEK version separately from content ciphertext metadata.
 - Never store plaintext DEKs or KEKs in D1, source, logs, telemetry, errors or AI prompts.
-- Erasure must make the live payload undecryptable and blank both content ciphertext and wrapped DEK in the mutable row. This is not a claim that historical backups are already erased.
+- Erasure must make the live payload undecryptable and blank all content and wrapped-DEK cryptographic fields in the mutable row, including when an earlier partial operation already set erasedAt. Repeated erasure must repair residual ciphertext rather than treating the timestamp alone as proof of completion. This is not a claim that historical backups are already erased.
 - Key rotation must support multiple KEK versions, rewrapping, inventory of every live wrapped DEK, rollback/compromise procedure and retirement only after live rows and backups are accounted for.
 - Backups need a defined expiry/purge process. A live-row erasure, key destruction and backup expiry are separate evidence events.
 
