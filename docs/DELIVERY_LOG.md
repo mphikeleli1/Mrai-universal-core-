@@ -238,3 +238,12 @@ This append-only correction records B's explicit confirmation that PR #98's boun
 - **Source research and boundary:** `docs/JOBS_VACANCY_DISCOVERY.md` records South African public source categories and explicitly leaves automated access disabled pending terms/permission review. The helper cannot prove that a source adapter fetched a page or independently establish source ownership.
 - **Non-goals:** No live search, scraping, external API/connector, runtime registration, real candidate data, persistence, candidate matching/ranking, applications, employer features, migrations, deployment, paid services or spending.
 - **Review / merge:** Exact-head CI and independent review pending; no merge approval requested or granted.
+
+
+## JOB-014 policy decision — vacancy freshness windows
+
+- **Date:** 1 January 2027 (SAST)
+- **Decision:** B approved JOB-015: checks less than 24 hours old can support verified-open status; checks 24 through 72 hours old require rechecking; checks older than 72 hours are unverified leads until rechecked; passed closing dates are expired.
+- **B's exact approval:** “Ok...approved.”
+- **Implementation:** Updating the synthetic evaluator, boundary tests and vacancy-discovery documentation on `feat/jobs-vacancy-discovery-verification`.
+- **Approval boundary:** Product-policy approval only. No live source integration, candidate-facing activation, merge, deployment, external fetching or spending is authorised.
