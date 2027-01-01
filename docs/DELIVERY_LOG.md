@@ -88,4 +88,4 @@ Do not write PASS without exact commit and test evidence. Do not write MERGED or
 - **Independent review:** Not yet performed. No Claude PASS claimed.
 - **Merge approval:** Not requested or granted.
 - **Migration / deployment / live actions:** None. No real candidate data, uploads, WhatsApp messages or runtime activation.
-- **Next dependency:** Extend the pure CV preparation slice with a safe plain-text renderer and additional adversarial tests, then run exact-head repository CI and obtain independent review before any merge request is considered.
+- **Next dependency:** Run exact-head repository CI, perform adversarial review of the pure helper and obtain independent review before any merge approval is considered.
