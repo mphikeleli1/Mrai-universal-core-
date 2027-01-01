@@ -199,3 +199,16 @@ This append-only correction records B's explicit confirmation that PR #98's boun
 - **Tests:** `tests/jobs-cv-revision.test.js` uses invented data only; exact-head CI pending.
 - **Non-goals:** No runtime registration, WhatsApp, real candidate data, persistence, uploads, vacancy search, matching, applications, employer features, migrations, deployment, paid services or spending.
 - **Review / merge:** Independent review and exact-head CI pending; no merge approval requested or granted.
+
+
+## JOB-012 milestone — complete synthetic private CV candidate journey
+
+- **Date:** 1 January 2027 (SAST)
+- **Status:** IMPLEMENTATION PREPARED — exact-head CI and independent review pending.
+- **Scope:** Orchestrate the complete candidate-controlled CV journey using the existing bounded intake, private draft, exact-text review and revision helpers.
+- **Implementation:** `src/core/jobs/cv-journey.js` provides immutable journey transitions for start, answer, explicit section completion, pause/resume, answer deletion, private draft preparation, exact displayed-text review, repeated candidate-requested revisions and final candidate confirmation.
+- **Tests:** `tests/jobs-cv-journey.test.js` covers the complete path from start to confirmation, repeated revisions, pause/resume, correction/deletion, empty-section completion, exact-text binding, invalid transitions, immutable prior states and private-only boundaries. Synthetic examples only.
+- **Meaning of confirmation:** `CANDIDATE_CONFIRMED_PRIVATE` means only that the candidate confirmed the current private CV text supplied as displayed. It does not authorise sending, storage, vacancy matching, applications or submission.
+- **Integration boundary:** The future Core caller must pass the exact Core-owned review text successfully presented to the candidate and candidate-supplied revised answers. These pure helpers cannot prove message delivery or identity/authentication.
+- **Non-goals:** No runtime registration, WhatsApp, real candidate data, persistence, logging, uploads, vacancy search, matching, applications, employer features, migrations, deployment, paid services or spending.
+- **Review / merge:** No independent review or merge approval requested or granted.
