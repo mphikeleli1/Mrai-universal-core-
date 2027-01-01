@@ -1,13 +1,13 @@
-# Privacy data map (phase P1)
+# Privacy data map (phase P1, updated for P2)
 
-Status: checked against migrations 0001 to 0009, all read in full. Documentation only. `tests/privacy-data-map.test.js` fails if a migration creates a table that is missing from this file.
+Status: checked against migrations 0001 to 0010, all read in full. Documentation only. `tests/privacy-data-map.test.js` fails if a migration creates a table that is missing from this file.
 
 Classes:
 - **Sealed content**: encrypted message text, replies or model output.
 - **Linked**: no message text, but tied to a person by an internal user id or a provider message id.
 - **System**: configuration or counters, no person.
 
-"Erasable" was worked out by reading the triggers and foreign keys in the migrations. No delete was run. "No (trigger)" means a database trigger blocks the delete. "No (linked to locked rows)" means the row has no trigger of its own but other rows that are locked point to it, so the database refuses the delete.
+"Erasable" was worked out by reading the triggers and foreign keys in the migrations. "No (trigger)" means a database trigger blocks the delete. "No (linked to locked rows)" means the row has no trigger of its own but other rows that are locked point to it, so the database refuses the delete. Erasure of a person (migration 0010) keeps these rows and removes the content, as described under Findings.
 
 ## Tables
 
@@ -17,13 +17,13 @@ Classes:
 | `core_tasks` | Linked | Task state, owner id, plan hash. No message text. | No (linked to locked rows) |
 | `core_task_events` | Linked | One event per state change, type `TASK_<state>`. Payload is set by the caller; the intake handler stores only an interpretation id. | No (trigger) |
 | `allowed_transitions` | System | Legal state changes. | n/a |
-| `protected_payloads` | Sealed content | Encrypted payloads: message text, replies, model output, phone addresses. Has an `expires_at` column that nothing can act on. | No (trigger) |
+| `protected_payloads` | Sealed content | Encrypted payloads: message text, replies, model output, phone addresses. Has an `expires_at` column that nothing can act on. Migration 0010 adds `erased_at`. | Content only, by blanking through a recorded erasure request (migration 0010). The row is never deleted |
 | `approvals` | Linked | Approval requests and decisions bound to a plan hash. Holds a hash of the summary, not the text. | Yes (no trigger found) |
 | `idempotency_records` | Linked | Replay-protection keys and a link to a sealed response. | Yes (no trigger found) |
 | `assurance_grants` | Linked | Assurance level grants with times. | Yes (no trigger found) |
 | `reconciliation_records` | Linked | Outcome checks for uncertain actions, with a link to sealed evidence. | No (trigger) |
 | `conversations` | Linked | One active conversation per user and channel. | No (linked to locked rows) |
-| `channel_routes` | Linked | Links a user to a WhatsApp address. The address is sealed; a lookup hash is stored beside it. | Row yes; the sealed address stays |
+| `channel_routes` | Linked | Links a user to a WhatsApp address. The address is sealed; a lookup hash is stored beside it. | Row yes. Erasure revokes it and its sealed address is blanked |
 | `inbound_events` | Linked | Received events: provider message id, times, status, link to the sealed message. | No (linked to locked rows) |
 | `outbound_messages` | Linked | Queued and sent replies: status, provider message id, link to the sealed reply. | No (linked to locked rows) |
 | `outbound_attempts` | Linked | Send attempts and fixed-list results. | No (trigger) |
@@ -49,22 +49,26 @@ Classes:
 | `usage_warnings_sent` | Linked | Which usage warnings were sent. | Yes (no trigger found) |
 | `usage_abort` | System | Migration guard table. | n/a |
 | `interpretation_runner_daily` | System | Daily counters with no user, job, phone or message identifiers (migration 0006). | n/a |
+| `erasure_requests` | System | One row per erasure request: who, scope, when asked, when completed. No content. | No (trigger) |
+| `erasure_grants` | System | One row per sealed payload cleared for erasure by a request. Must belong to the person who asked. No content. | No (trigger) |
+| `erasure_log` | System | Content-free record that an erasure happened: person id, how many payloads, method, time. | No (trigger) |
 | `user_profile` | Linked | The saved display name, stored as plain text (not sealed), plus two flags. Up to 40 characters. | Yes (no trigger found) |
 
 ## Findings
 
-- The display name in `user_profile` is the only personal text stored unsealed. It can be deleted.
-- All message text, replies, model output and WhatsApp addresses sit in `protected_payloads`, and a trigger blocks deleting or changing any of it. Nothing can expire it, even though the table has an `expires_at` column.
-- Most other tables cannot be deleted because they link to locked rows. Erasing one person therefore needs a designed method (phase P2), not a delete statement.
+- The display name in `user_profile` is the only personal text stored unsealed. It can be deleted, and erasure deletes it.
+- All message text, replies, model output and WhatsApp addresses sit in `protected_payloads`. A trigger blocks deleting any of it. Since migration 0010 the only allowed change is blanking a person's content through a recorded erasure request, done by `eraseSubject` in `src/infrastructure/d1/erasure-repository.js`. Nothing calls it yet, and nothing can expire content on a schedule (P3), even though the table has an `expires_at` column.
+- Most other tables cannot be deleted because they link to locked rows. Erasure therefore keeps the rows and removes the content: payloads are blanked, the identity and route are closed with an unmatchable number hash, the saved name is deleted, pending replies are cancelled and waiting approvals are superseded.
 - Migrations 0004, 0006 and 0008 store fixed lists and numbers only. No free text.
 - `usage_ledger` already has a database retention rule (13 months). It is the model for other tables.
 - Migration 0007 rebuilds `interpretation_handling` and drops the old copy. Nothing is left behind.
 
 ## Logging rule
 
-Every log line must be a fixed code, optionally with a fixed reason. It must never include message text, names, phone numbers or chat ids. `tests/log-no-personal-data.test.js` scans every file under `src/` and fails on a log call that names such a value. The log lines read so far (worker, outbox, intake handler) are fixed codes. `INGRESS_NOT_ALLOWLISTED` logs a sender shape, not the number.
+Every log line must be a fixed code, optionally with a fixed reason. It must never include message text, names, phone numbers or chat ids. `tests/log-no-personal-data.test.js` scans every file under `src/` and fails on a log call that names such a value. `INGRESS_NOT_ALLOWLISTED` logs a sender shape, not the number.
 
-## Not done in P1
+## Not done yet
 
-- Event payloads are not restricted by code yet. The rule that they hold only ids and fixed codes is enforced in P2.
+- Event payloads are not restricted by code yet. The rule that they hold only ids and fixed codes still needs its own change.
+- Erasure leaves open tasks as they are. They have no owner who can act on them, and closing them belongs to the task path.
 - No retention periods are set. Those are decisions PR-1 to PR-8 in `docs/PRIVACY_RETENTION_FOUNDATION_PLAN.md`.
