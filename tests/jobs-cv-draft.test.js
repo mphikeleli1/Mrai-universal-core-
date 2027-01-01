@@ -1,8 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildPrivateCvDraft } from "../src/core/jobs/cv-draft.js";
+import { buildPrivateCvDraft, renderPrivateCvDraft } from "../src/core/jobs/cv-draft.js";
 
-const syntheticInput = () => ({
+const awaitImportRenderer = draft => renderPrivateCvDraft(draft);\n\nconst syntheticInput = () => ({
   name: "Sam Example",
   workHistory: [
     { role: "Shop assistant", description: "Helped customers and packed shelves." }
@@ -78,4 +78,24 @@ test("returns immutable output and exposes no send or submit operation", () => {
   assert.equal(Object.isFrozen(draft.workHistory), true);
   assert.equal("send" in draft, false);
   assert.equal("submit" in draft, false);
+});
+
+
+test("renders a plain-text private review draft without unaccepted suggestions", () => {
+  const draft = buildPrivateCvDraft(syntheticInput());
+  const rendered = (awaitImportRenderer)(draft);
+  assert.match(rendered, /WORK EXPERIENCE/);
+  assert.match(rendered, /Shop assistant/);
+  assert.match(rendered, /EDUCATION/);
+  assert.match(rendered, /SKILLS/);
+  assert.match(rendered, /Stock control/);
+  assert.doesNotMatch(rendered, /Cash handling/);
+  assert.match(rendered, /PRIVATE DRAFT/);
+});
+
+test("renderer rejects a draft with the wrong status or unaccepted skill", () => {
+  const draft = buildPrivateCvDraft(syntheticInput());
+  assert.throws(() => (awaitImportRenderer)({ ...draft, status: "SUBMITTED" }), /not ready/);
+  const unsafe = { ...draft, skills: [{ text: "Invented", origin: "suggestion" }] };
+  assert.throws(() => (awaitImportRenderer)(unsafe), /unaccepted skill/);
 });
