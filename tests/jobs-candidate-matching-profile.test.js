@@ -9,6 +9,7 @@ import {
   startPrivateCvJourney
 } from "../src/core/jobs/cv-journey.js";
 import { buildCandidateMatchingProfile } from "../src/core/jobs/candidate-matching-profile.js";
+import { matchCandidateToVacancy } from "../src/core/jobs/vacancy-matching.js";
 
 function confirmedCv() {
   let journey=startPrivateCvJourney(createPrivateCvJourney());
@@ -85,4 +86,26 @@ test("validates preference choices and rejects duplicate normalized locations",(
 
 test("rejects unexpected fields rather than allowing AI or callers to add trusted match inputs",()=>{
   assert.throws(()=>buildCandidateMatchingProfile({...input(),verified:true}),/unexpected field/);
+});
+
+
+test("assembled candidate profile feeds deterministic matching without adding inferred claims",()=>{
+  const profile=buildCandidateMatchingProfile(input());
+  const match=matchCandidateToVacancy(profile.candidate,{
+    vacancyId:"vacancy-synthetic-profile-001",
+    title:"Retail Assistant",
+    employer:"Example Retail",
+    location:"Johannesburg, Gauteng",
+    workArrangement:"ONSITE",
+    employmentType:"PERMANENT",
+    requiredSkills:["Customer service","Stock control"],
+    preferredSkills:[],
+    requiredQualifications:["Grade 12"],
+    minimumExperienceYears:2,
+    evidenceStatus:"VERIFIED_OPEN"
+  });
+  assert.equal(match.matchStatus,"STRONG_MATCH");
+  assert.equal(match.canPresentAsOpen,true);
+  assert.equal(match.canPrepareApplication,false);
+  assert.equal(profile.provenance.candidateClaimsVerified,false);
 });
