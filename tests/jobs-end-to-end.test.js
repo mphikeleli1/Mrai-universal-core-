@@ -23,6 +23,8 @@ import {
 const T0 = "2027-01-01T12:00:00.000Z";
 const T1 = "2027-01-01T12:02:00.000Z";
 const T2 = "2027-01-01T12:03:00.000Z";
+const T3 = "2027-01-01T12:04:00.000Z";
+const T4 = "2027-01-01T12:05:00.000Z";
 const EXPIRY = "2027-01-01T12:15:00.000Z";
 const PHONE = "+27820000001";
 const CANDIDATE_ID = "candidate-e2e-synthetic-001";
@@ -56,11 +58,8 @@ function completeCandidateCv() {
     accepted: false
   });
   journey = completePrivateCvJourneySection(journey, "skills");
-  return recordPrivateCvJourneyReview(
-    preparePrivateCvJourneyReview(journey),
-    "confirm_correct",
-    preparePrivateCvJourneyReview(journey).reviewText
-  );
+  const review = preparePrivateCvJourneyReview(journey);
+  return recordPrivateCvJourneyReview(review, "confirm_correct", review.reviewText);
 }
 
 function vacancyRecord(overrides = {}) {
@@ -121,7 +120,7 @@ function lifecycleAction(actionId, action, approval = null) {
     actionId,
     action,
     actorCandidateId: CANDIDATE_ID,
-    occurredAt: action === "APPROVE" ? T2 : T1,
+    occurredAt: action === "APPROVE" ? T2 : action === "QUEUE" ? T3 : action === "WITHDRAW" ? T4 : T1,
     outcome: null,
     evidenceClass: null,
     approval
