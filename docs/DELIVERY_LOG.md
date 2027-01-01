@@ -71,3 +71,21 @@ Do not write PASS without exact commit and test evidence. Do not write MERGED or
 - **Evidence link or artifact:**
 - **Outcome / remaining issue:**
 - **Next action and owner:**
+
+
+## JOB-012 — synthetic-only CV draft foundation
+
+- **Date opened:** 1 January 2027 (SAST)
+- **Status:** IN_PROGRESS — first bounded implementation slice committed; full Jobs journey not complete.
+- **Scope:** Pure in-memory CV draft construction, deterministic input bounds, candidate-claim preservation, and tests using invented synthetic data only.
+- **B's explicit start approval:** B replied “Yes” on 1 January 2027 (SAST) to the exact question authorising amendment of JOB-011 and a bounded synthetic-data-only implementation. See JOB-012 in `docs/DECISION_LOG.md`.
+- **Repository / branch:** `mphikeleli1/Mrai-universal-core-` / `feat/jobs-cv-synthetic-foundation`.
+- **Starting commit:** `486430eabd8ce8729976f0cee2decb5c7715efc0`.
+- **Commits so far:** `53ce067d2e3f69f0a2761e15f229f6a7a63d7a8a` (pure draft builder); `bebf214d190c540f542b5a089a1efb611c5d4a34` (tests); `9225770fed0b5e1719b48d7fcb4a45bfdb797f24`, `bb575209cd7fd9571693823322e879112e4c9130`, `3977755996b1eb9846dd0ceb318fed2510d24703` (approval and scope records).
+- **Implementation:** Added `src/core/jobs/cv-draft.js`. It builds an immutable private draft from candidate-provided name, work-history statements, education and skills. Candidate statements are preserved. Suggested skills are included only when explicitly accepted. It has no persistence, logging, messaging, vacancy, employer, approval or submission capability.
+- **Tests:** Added `tests/jobs-cv-draft.test.js`. Executed `node --test tests/jobs-cv-draft.test.js` with Node v22.16.0 in an isolated local test directory using the exact source and test contents committed above: 6 passed, 0 failed.
+- **Not run:** Full repository test suite, migration validation and exact-head CI. No claim of full-suite PASS.
+- **Independent review:** Not yet performed. No Claude PASS claimed.
+- **Merge approval:** Not requested or granted.
+- **Migration / deployment / live actions:** None. No real candidate data, uploads, WhatsApp messages or runtime activation.
+- **Next dependency:** Extend the pure CV preparation slice with a safe plain-text renderer and additional adversarial tests, then run exact-head repository CI and obtain independent review before any merge request is considered.
