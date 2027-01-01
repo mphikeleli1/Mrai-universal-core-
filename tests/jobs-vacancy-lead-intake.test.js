@@ -48,6 +48,16 @@ test("job-board source retains its written-permission block",()=>{
   assert.equal(result.evidence.status,"UNVERIFIED_LEAD");
 });
 
+test("Indeed, LinkedIn and Job Mail leads retain manual-only source restrictions",()=>{
+  for(const sourceId of ["za_indeed","za_linkedin_jobs","za_jobmail"]) {
+    const result=captureVacancyLead({...BASE,sourceId});
+    assert.equal(result.sourceAccess.status,"BLOCKED_PENDING_WRITTEN_PERMISSION");
+    assert.equal(result.sourceAccess.automatedAccessAllowed,false);
+    assert.equal(result.automationAllowed,false);
+    assert.equal(result.evidence.status,"UNVERIFIED_LEAD");
+  }
+});
+
 test("fee and credential warnings are carried through and marked suspicious",()=>{
   const fee=captureVacancyLead({...BASE,feeRequested:true});
   assert.equal(fee.evidence.status,"SUSPICIOUS");
