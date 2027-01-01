@@ -83,7 +83,7 @@ export function matchCandidateToVacancy(candidateInput, vacancyInput) {
   const canPresentAsOpen=v.evidenceStatus==="VERIFIED_OPEN";
   return Object.freeze({candidateId:c.candidateId,vacancyId:v.vacancyId,vacancyTitle:v.title,employer:v.employer,matchStatus,score,
     scoreExplanation:"Fixed weighted points: required skills 40, preferred skills 10, required qualifications 25, experience 15, location 5, work arrangement 3, employment type 2. Empty requirement groups receive their full neutral weight.",
-    blockingRequirements:Object.freeze(blockers),reasons:Object.freeze(reasons.map(x=>Object.freeze(x))),
+    blockingRequirements:Object.freeze(blockers),reasons:Object.freeze(reasons.map(x=>Object.freeze({...x,...(Array.isArray(x.items)?{items:Object.freeze([...x.items])}:{})}))),
     evidenceStatus:v.evidenceStatus,evidenceLabel:canPresentAsOpen?"VERIFIED_OPEN":v.evidenceStatus==="RECHECK_REQUIRED"?"RECHECK_REQUIRED":v.evidenceStatus==="UNVERIFIED_LEAD"?"UNVERIFIED_LEAD":"NOT_CURRENTLY_RECOMMENDABLE",
     canPresentAsOpen,canPrepareApplication:false,requiresCandidateSpecificApproval:true});
 }
