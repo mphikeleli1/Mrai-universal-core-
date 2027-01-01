@@ -121,7 +121,7 @@ test("rejects changed package text, another candidate and package tampering", as
   assert.equal((await evaluateCandidateApplicationApproval({ ...base, displayedPackageText: base.displayedPackageText + " changed" }, webcrypto)).reason, "DISPLAYED_PACKAGE_MISMATCH");
   const changed = { ...f.prepared.package, candidateId: "candidate-other" };
   assert.equal((await evaluateCandidateApplicationApproval({ ...base, applicationPackage: changed }, webcrypto)).reason, "PACKAGE_OWNER_OR_STATE_MISMATCH");
-  assert.throws(() => createCandidateApplicationApprovalRequest({
+  await assert.rejects(createCandidateApplicationApprovalRequest({
     requestId: "r2", applicationId: "a2", candidateId: "candidate-synthetic-019",
     candidatePhoneE164: PHONE, applicationPackage: f.prepared.package,
     displayedPackageText: base.displayedPackageText + " altered", requestedAt: T0, expiresAt: EXPIRY
