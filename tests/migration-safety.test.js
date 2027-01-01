@@ -6,7 +6,7 @@ import { createHash } from "node:crypto";
 test("new Core keeps the immutable foundation and includes usage metering plus runner diagnostics migrations", async () => {
   const directory = new URL("../migrations/", import.meta.url);
   const names = (await readdir(directory)).filter(name => name.endsWith(".sql")).sort();
-  assert.deepEqual(names, ["0001_core_foundation.sql", "0002_channel_ingress.sql", "0003_interpretation.sql", "0004_intake.sql", "0005_usage_metering.sql", "0006_interpretation_runner_diagnostics.sql", "0007_interpretation_handling_reply_kinds.sql", "0008_interpretation_attempt_diagnostics.sql", "0009_user_profile.sql", "0010_erasure.sql"]);
+  assert.deepEqual(names, ["0001_core_foundation.sql", "0002_channel_ingress.sql", "0003_interpretation.sql", "0004_intake.sql", "0005_usage_metering.sql", "0006_interpretation_runner_diagnostics.sql", "0007_interpretation_handling_reply_kinds.sql", "0008_interpretation_attempt_diagnostics.sql", "0009_user_profile.sql", "0010_erasure.sql", "0011_erasure_confirmations.sql"]);
   const expected = {
     "0001_core_foundation.sql": "ac4af964b0a505e4f79aaeff8657918ad2bc7f2c",
     "0002_channel_ingress.sql": "dbaff559a950e908768249fe1cc74b26aa231b93",
@@ -28,6 +28,7 @@ test("new Core keeps the immutable foundation and includes usage metering plus r
   const attemptDiagnosticsSql = await readFile(new URL("0008_interpretation_attempt_diagnostics.sql", directory), "utf8");
   const profileSql = await readFile(new URL("0009_user_profile.sql", directory), "utf8");
   const erasureSql = await readFile(new URL("0010_erasure.sql", directory), "utf8");
+  const confirmationsSql = await readFile(new URL("0011_erasure_confirmations.sql", directory), "utf8");
   assert.match(interpretationSql,/CREATE TABLE interpretation_jobs/);
   assert.match(interpretationSql,/generation INTEGER NOT NULL DEFAULT 0/);
   assert.match(interpretationSql,/current_reservation_id TEXT/);
@@ -64,6 +65,11 @@ test("new Core keeps the immutable foundation and includes usage metering plus r
   assert.match(erasureSql,/CREATE TRIGGER protected_payloads_erase_only BEFORE UPDATE ON protected_payloads/);
   assert.doesNotMatch(erasureSql,/DROP TRIGGER protected_payloads_no_delete/);
   assert.doesNotMatch(erasureSql,/DROP TABLE|DELETE FROM/i);
+  assert.match(confirmationsSql,/CREATE TABLE erasure_confirmations/);
+  assert.match(confirmationsSql,/CREATE UNIQUE INDEX idx_one_live_erasure_confirmation/);
+  assert.match(confirmationsSql,/CREATE TRIGGER erasure_confirmations_no_delete BEFORE DELETE ON erasure_confirmations/);
+  assert.doesNotMatch(confirmationsSql,/DROP |ALTER TABLE|DELETE FROM|UPDATE /i);
+  assert.doesNotMatch(confirmationsSql,/\b(message_body|phone_number|preferred_name|plaintext)\b/i);
 });
 
 test("local Wrangler configuration cannot target a remote or disable enforcement", async () => {

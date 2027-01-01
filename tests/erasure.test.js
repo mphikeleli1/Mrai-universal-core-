@@ -208,7 +208,7 @@ test("reading an erased payload fails closed with a clear code", async () => {
   await assert.rejects(sealer.open(erased), error => error.code === "PAYLOAD_ERASED");
 });
 
-test("nothing in src calls erasure yet, so there is no live entry point", async () => {
+test("erasure is only reachable from the privacy step, and only when the flag is on", async () => {
   const sources = [];
   const walk = async dir => {
     for (const entry of await readdir(dir, { withFileTypes: true })) {
@@ -220,5 +220,31 @@ test("nothing in src calls erasure yet, so there is no live entry point", async 
   await walk(new URL("../src/", import.meta.url).pathname);
   assert.ok(sources.length > 10);
   const callers = sources.filter(([, source]) => /eraseSubject|prepareEraseSubject|createD1ErasureRepository|erasure-repository/.test(source));
-  assert.deepEqual(callers.map(([path]) => path), []);
+  assert.deepEqual(callers.map(([path]) => path.split("/src/")[1]).sort(),
+    ["infrastructure/channel/runtime.js", "infrastructure/intake/privacy-eraser.js"]);
+  const runtime = callers.find(([path]) => path.endsWith("channel/runtime.js"))[1];
+  assert.match(runtime, /const privacyEnabled = env\.PRIVACY_COMMANDS === "on";/);
+  assert.match(runtime, /privacyEnabled \? createPrivacyEraser\(/);
+  assert.match(runtime, /privacyEnabled \? createD1PrivacyRepository\(/);
+});
+
+test("a request made from WhatsApp is refused unless its confirmation is ready", async () => {
+  const { db, repo } = await setup();
+  try {
+    db.exec(await readFile(new URL("../migrations/0003_interpretation.sql", import.meta.url), "utf8"));
+    db.exec(await readFile(new URL("../migrations/0004_intake.sql", import.meta.url), "utf8"));
+    db.exec(await readFile(new URL("../migrations/0011_erasure_confirmations.sql", import.meta.url), "utf8"));
+    const insert = "INSERT INTO erasure_confirmations(confirmation_id,subject_user_id,scope,code_hash,code_key_id,status,created_at,expires_at) VALUES(?,?,'all_content','hash','key-1',?,?,?)";
+    db.prepare(insert).run("conf-pending", "u1", "pending", AT, NOW);
+    await assert.rejects(repo.eraseSubject({ requestId: "req-1", subjectUserId: "u1", now: NOW, confirmationId: "conf-pending" }));
+    assert.equal(one(db, "SELECT COUNT(*) AS n FROM erasure_requests").n, 0);
+    assert.equal(one(db, "SELECT COUNT(*) AS n FROM protected_payloads WHERE erased_at IS NOT NULL").n, 0);
+    db.prepare("UPDATE erasure_confirmations SET status='confirmed'").run();
+    await assert.rejects(repo.eraseSubject({ requestId: "req-1", subjectUserId: "u2", now: NOW, confirmationId: "conf-pending" }));
+    assert.equal(one(db, "SELECT COUNT(*) AS n FROM erasure_requests").n, 0);
+    const result = await repo.eraseSubject({ requestId: "req-1", subjectUserId: "u1", now: NOW, confirmationId: "conf-pending" });
+    assert.equal(result.payloadsErased, 3);
+    const row = one(db, "SELECT status,request_id,code_hash FROM erasure_confirmations WHERE confirmation_id='conf-pending'");
+    assert.deepEqual({ ...row }, { status: "done", request_id: "req-1", code_hash: "" });
+  } finally { db.close(); }
 });

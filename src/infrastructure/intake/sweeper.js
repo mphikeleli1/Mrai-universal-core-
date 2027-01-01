@@ -1,9 +1,10 @@
 import { sha256Hex } from "../../core/security/canonical-json.js";
 
-export function createIntakeSweeper({db,handler,taskRepository,clock,idGenerator,enabled}) {
+export function createIntakeSweeper({db,handler,taskRepository,clock,idGenerator,enabled,privacyEraser=null}) {
   if (!db?.prepare || typeof handler?.handlePending!=="function" ||
       typeof taskRepository?.transition!=="function" || typeof clock?.now!=="function" ||
       typeof idGenerator?.next!=="function") throw new TypeError("Intake sweeper dependencies are incomplete");
+  if (privacyEraser && typeof privacyEraser.run!=="function") throw new TypeError("Privacy eraser is incomplete");
   return Object.freeze({
     async run() {
       if (enabled!=="on") return Object.freeze({handled:0,expired:0,disabled:true});
@@ -31,7 +32,13 @@ export function createIntakeSweeper({db,handler,taskRepository,clock,idGenerator
         }
       }
       const handled=await handler.handlePending({limit:10});
-      return Object.freeze({handled:handled.handled,expired,disabled:false});
+      // Finishes confirmed deletion requests. Only present when the privacy commands are switched on.
+      let erased=0;
+      if (privacyEraser) {
+        try { erased=(await privacyEraser.run()).erased; }
+        catch { console.warn("PRIVACY_ERASE_STEP_FAILED"); }
+      }
+      return Object.freeze({handled:handled.handled,expired,disabled:false,...(privacyEraser?{erased}:{})});
     }
   });
 }
