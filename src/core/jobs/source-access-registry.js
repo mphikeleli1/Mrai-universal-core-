@@ -58,6 +58,36 @@ const SOURCES = Object.freeze([
     automationStatus: "NOT_ESTABLISHED",
     verificationRule: "INDEPENDENT_EMPLOYER_CONFIRMATION_REQUIRED",
     notes: "No supported vacancy API, feed or permission for automated extraction has been established."
+  }),
+  Object.freeze({
+    id: "za_indeed",
+    label: "Indeed South Africa",
+    sourceType: "JOB_BOARD",
+    homepage: "https://za.indeed.com/",
+    discoveryMode: "MANUAL_LINK_ONLY",
+    automationStatus: "BLOCKED_PENDING_WRITTEN_PERMISSION",
+    verificationRule: "INDEPENDENT_EMPLOYER_CONFIRMATION_REQUIRED",
+    notes: "Indeed terms prohibit unauthorised automated access and automated application activity outside official vendors and tooling."
+  }),
+  Object.freeze({
+    id: "za_linkedin_jobs",
+    label: "LinkedIn Jobs South Africa",
+    sourceType: "JOB_BOARD",
+    homepage: "https://za.linkedin.com/jobs",
+    discoveryMode: "MANUAL_LINK_ONLY",
+    automationStatus: "BLOCKED_PENDING_WRITTEN_PERMISSION",
+    verificationRule: "INDEPENDENT_EMPLOYER_CONFIRMATION_REQUIRED",
+    notes: "LinkedIn prohibits third-party scraping software, bots and unauthorised automated activity; use only permitted user-facing access."
+  }),
+  Object.freeze({
+    id: "za_jobmail",
+    label: "Job Mail",
+    sourceType: "JOB_BOARD",
+    homepage: "https://www.jobmail.co.za/",
+    discoveryMode: "MANUAL_LINK_ONLY",
+    automationStatus: "BLOCKED_PENDING_WRITTEN_PERMISSION",
+    verificationRule: "INDEPENDENT_EMPLOYER_CONFIRMATION_REQUIRED",
+    notes: "Job Mail's acceptable-use policy prohibits scraping or copying adverts/data without prior written consent."
   })
 ]);
 

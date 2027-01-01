@@ -13,7 +13,10 @@ test("registers only reviewed South African government and job-board sources", (
     "za_employment_labour_vacancies",
     "za_essa",
     "za_pnet",
-    "za_careers24"
+    "za_careers24",
+    "za_indeed",
+    "za_linkedin_jobs",
+    "za_jobmail"
   ]);
   assert.ok(Object.isFrozen(sources));
   assert.ok(sources.every(Object.isFrozen));
@@ -56,6 +59,23 @@ test("Careers24 is manual-only until an authorised feed or API is established", 
   const source = getVacancySource("za_careers24");
   assert.equal(source.discoveryMode, "MANUAL_LINK_ONLY");
   assert.equal(evaluateVacancySourceAccess(source.id).automatedAccessAllowed, false);
+});
+
+
+test("Indeed, LinkedIn and Job Mail are manual-link sources with automation blocked pending permission", () => {
+  for (const id of ["za_indeed","za_linkedin_jobs","za_jobmail"]) {
+    const source=getVacancySource(id);
+    assert.equal(source.sourceType,"JOB_BOARD");
+    assert.equal(source.discoveryMode,"MANUAL_LINK_ONLY");
+    assert.equal(source.automationStatus,"BLOCKED_PENDING_WRITTEN_PERMISSION");
+    assert.equal(evaluateVacancySourceAccess(id).automatedAccessAllowed,false);
+    assert.equal(evaluateVacancySourceAccess(id).reason,"WRITTEN_PERMISSION_REQUIRED");
+  }
+});
+
+test("CareerJunction is not registered as an active source after its announced closure", () => {
+  assert.equal(getVacancySource("za_careerjunction"),null);
+  assert.equal(evaluateVacancySourceAccess("za_careerjunction").status,"UNKNOWN_SOURCE");
 });
 
 test("unknown sources fail closed and cannot be promoted by a public URL", () => {

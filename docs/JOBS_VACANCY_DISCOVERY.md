@@ -21,8 +21,9 @@ The initial source research identifies these public discovery channels:
 1. South African Government — Government Jobs and links to departmental vacancies: https://www.gov.za/about-government/government-jobs
 2. Department of Public Service and Administration — Public Service Vacancy Circular: https://www.dpsa.gov.za/newsroom/psvc/
 3. Department of Employment and Labour — official vacancy and Employment Services for South Africa (ESSA) information: https://www.labour.gov.za/
-4. Separate private-sector discovery channels to investigate include PNet, Careers24, CareerJunction, Indeed, LinkedIn and Job Mail. This list is not attributed to or endorsed by the South African Government guidance above; each provider must be assessed independently.
-5. Employer-owned careers pages and official municipal/provincial/departmental career pages must be searched directly where relevant.
+4. Private-sector discovery channels include PNet, Indeed, LinkedIn Jobs and Job Mail. These are manual-link sources only; automated access is blocked pending written permission. Any vacancy found there remains an unverified lead until independently confirmed with the employer.
+5. Careers24 remains listed as manual-only while its current source availability and permissions are rechecked. CareerJunction announced permanent closure on 31 December 2026 and is not an active source from 1 January 2027.
+6. Employer-owned careers pages and official municipal/provincial/departmental career pages must be searched directly where relevant.
 
 This is a source-discovery list, not a claim of complete coverage, endorsement, API access or permission to scrape. Before any automated access, review each source's terms, robots/access rules, privacy implications, rate limits and permitted use. No external source is fetched by this milestone.
 
@@ -50,3 +51,26 @@ Synthetic test records only. No live search, scraping, source API, external conn
 ### Expiry precedence
 
 A passed closing date takes precedence for the primary status: the evaluator returns `EXPIRED` even if the source also marks the listing closed or the evidence contains a jobseeker-fee or sensitive-credential warning. Those warnings remain separately visible in the evaluation's `warnings` array and are not discarded.
+
+
+## Manual lead intake boundary
+
+`src/core/jobs/vacancy-lead-intake.js` captures a structured lead supplied through a manual or guided workflow. It accepts registered source IDs or an unregistered source label, retains the source URL and capture time, records observed fee/credential warnings, and consults the source-access registry.
+
+A captured lead is **never** promoted to verified-open by intake. Even a registered government source remains `UNVERIFIED_LEAD` until a separately reviewed source process establishes official authority and an explicit open status. Pnet remains blocked for automation pending written permission; unregistered sources remain unknown and automation-denied. The capture timestamp is not evidence that the source was checked.
+
+The helper performs no network access and stores nothing. It does not fetch pages, scrape, parse advert text, validate a destination against public/private network ranges, or verify the employer. A future fetcher requires its own source-specific approval, strict SSRF/destination controls, rate limits, source evidence and tests. A future manual user interface must still bind the lead to the correct candidate and retain only approved fields.
+
+Fee or sensitive-credential requests observed at capture are carried into the evidence result as `SUSPICIOUS`; a passed closing date is `EXPIRED`. If either observation is omitted, screening is labelled `PARTIALLY_ASSESSED`, not complete.
+
+
+### Current source-access findings — 1 January 2027
+
+- **Indeed South Africa:** manual user-facing access only. Indeed's current terms prohibit unauthorised automated access/data mining and prohibit automating Indeed Apply outside its official vendors and tooling. Automated source access and submission are blocked absent express permission.
+- **LinkedIn Jobs South Africa:** manual user-facing access only. LinkedIn's help guidance prohibits third-party crawlers, bots, browser plugins/extensions that scrape or automate activity. Automated access is blocked.
+- **Job Mail:** manual user-facing access only. Its acceptable-use policy prohibits scraping or copying adverts/data without prior written consent. Automated access is blocked pending that consent.
+- **CareerJunction:** its current homepage announced permanent closure on 31 December 2026. It is therefore not registered as an active source as of 1 January 2027.
+- **PNet:** remains blocked pending written permission.
+- **Careers24:** no supported vacancy API/feed or automation permission has been established; manual-only status remains.
+
+These are conservative technical access controls, not legal advice. Recheck provider terms before any future integration. Manual-link means the candidate uses the provider's own interface; it does not authorise mrAI to scrape, automate browsing, copy protected content in bulk, or submit applications on that platform.
