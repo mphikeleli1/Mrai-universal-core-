@@ -87,3 +87,12 @@ The original JOB-011 row above is retained unchanged. On 1 January 2027 (SAST), 
 ### JOB-012 implementation boundary acknowledgement — evidence correction — 1 January 2027 (SAST)
 
 B's exact reply was: “Go”, on 1 January 2027 (SAST), in response to the request to accept the documented Proxy trust boundary and proceed with the remaining text-validation hardening. This records acceptance of that documented boundary only; it does not approve live inputs, runtime integration, persistence, uploads, migrations, deployment, messaging, spending or merge.
+
+
+### JOB-013 — synthetic-only interview preparation journey start approval — 1 January 2027 (SAST)
+
+- **Assistant's stated scope proposal:** “Next: one substantial **Interview Preparation** milestone, jobseeker side only.”
+- **B's exact start approval:** “Go”.
+- **Scope:** A substantial, pure in-memory interview preparation journey for jobseekers: candidate-selected target role and interview format; a fixed general interview question set; candidate-written answers; preserved prior answer attempts; practice status; pause/resume; explicit skip/reopen controls; progress; completion; and a private practice guide.
+- **Boundaries:** Synthetic test data only. No AI-generated assessment or answer writing, runtime registration, WhatsApp, real candidate data, persistence, logging, uploads, vacancy search, matching, applications, employer-side features, migrations, deployment, paid services or spending.
+- **Approval meaning:** Start/scope approval only. It is not merge approval, deployment approval, migration approval or approval for live actions.
