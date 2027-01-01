@@ -37,6 +37,7 @@ export function createD1JobsCandidateRepository(db) {
         updatedAt: row.updated_at,
         version: Number(row.version),
         consentId: row.consent_id,
+        consentRequestId: row.consent_request_id,
         purpose: row.consent_purpose,
         noticeVersion: row.consent_notice_version,
         consentStatus: row.consent_status,
@@ -48,10 +49,11 @@ export function createD1JobsCandidateRepository(db) {
     async createWithConsent(input) {
       if (!input || typeof input !== "object" || Array.isArray(input) ||
           Object.keys(input).sort().join(",") !== [
-            "acceptedAt", "candidateId", "consentId", "noticeVersion", "ownerUserId", "purpose"
+            "acceptedAt", "candidateId", "consentId", "consentRequestId", "noticeVersion", "ownerUserId", "purpose"
           ].sort().join(",")) throw new TypeError("Candidate and consent input is invalid");
       const candidateId = id(input.candidateId, "Candidate ID");
       const consentId = id(input.consentId, "Consent ID");
+      const consentRequestId = id(input.consentRequestId, "Consent request ID");
       const ownerUserId = id(input.ownerUserId, "Owner ID");
       const acceptedAt = utc(input.acceptedAt, "Consent acceptance time");
       if (input.purpose !== "CV_AND_JOB_SEARCH" || input.noticeVersion !== "jobs-candidate-consent-v1") {
@@ -60,13 +62,13 @@ export function createD1JobsCandidateRepository(db) {
       const result = await db.prepare(`
         INSERT INTO jobs_candidates(
           candidate_id,owner_user_id,status,created_at,updated_at,version,
-          consent_id,consent_purpose,consent_notice_version,consent_status,
+          consent_id,consent_request_id,consent_purpose,consent_notice_version,consent_status,
           consent_accepted_at,consent_revoked_at
         )
-        VALUES(?,?,'ACTIVE',?,?,1,?,?,?,'ACTIVE',?,NULL)
+        VALUES(?,?,'ACTIVE',?,?,1,?,?,?,?,'ACTIVE',?,NULL)
         ON CONFLICT(owner_user_id) DO NOTHING
       `).bind(
-        candidateId, ownerUserId, acceptedAt, acceptedAt, consentId,
+        candidateId, ownerUserId, acceptedAt, acceptedAt, consentId, consentRequestId,
         input.purpose, input.noticeVersion, acceptedAt
       ).run();
       return Object.freeze({ created: changes(result) === 1 });
