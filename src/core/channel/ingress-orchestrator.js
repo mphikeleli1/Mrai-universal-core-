@@ -1,4 +1,5 @@
 import { inboundEventContract } from "../contracts/inbound-event.js";
+import { createChannelIdentityContextIssuer } from "./identity-context.js";
 import { normalizeChannelMessage } from "./message-normalizer.js";
 import { inboundDedupeKey } from "./dedupe-policy.js";
 
@@ -6,6 +7,7 @@ export function createChannelIngress({
   channelPort, hmac, routeRepository, conversationRepository, payloadSealer,
   inboundRepository, clock, idGenerator, lookupKeyIds, activeSealKeyId, acknowledgementEnabled = false
 }) {
+  const identityContextIssuer = createChannelIdentityContextIssuer();
   for (const [name, methods] of Object.entries({
     channelPort: ["parseInbound"],
     hmac: ["digest"],
@@ -73,8 +75,14 @@ export function createChannelIngress({
       });
       const inserted = await inboundRepository.insertMessage({ event: canonical, dedupeKey: inboundDedupeKey(event), sealed });
       if (!inserted.inserted) return Object.freeze({ status: "duplicate" });
+      const identityContext = identityContextIssuer.issue({
+        ownerUserId: route.ownerUserId,
+        conversationId: conversation.conversationId,
+        inboundEventId: canonical.eventId
+      });
       return Object.freeze({
         status: "received",
+        identityContext,
         inboundEventId: canonical.eventId,
         ownerUserId: route.ownerUserId,
         conversationId: conversation.conversationId,
