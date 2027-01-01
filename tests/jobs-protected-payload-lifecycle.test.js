@@ -91,6 +91,16 @@ test("expiry blocks reads and replaces ciphertext with an erasure tombstone", as
   s.db.close();
 });
 
+test("tampered expiry metadata cannot extend a payload's retention window", async () => {
+  const s = await setup();
+  const created = await s.service.create({ identityContext: s.a, purpose: PURPOSE, plaintext: "Expiry integrity test" });
+  s.db.prepare("UPDATE synthetic_encrypted_payloads SET expires_at=? WHERE payload_id=?")
+    .run("2099-01-01T00:00:00.000Z", created.payloadId);
+  s.setNow(created.expiresAt);
+  assert.equal(await s.service.read({ identityContext: s.a, payloadId: created.payloadId, purpose: PURPOSE }), null);
+  s.db.close();
+});
+
 test("revoked consent blocks reads but does not block the owner's erasure request", async () => {
   const s = await setup();
   const created = await s.service.create({ identityContext: s.a, purpose: PURPOSE, plaintext: "Revocation test" });
