@@ -183,6 +183,19 @@ jobs:
           printf '%s' "$GREEN_API_INSTANCE_ID" | npx wrangler secret put GREEN_API_INSTANCE_ID --config "$MRAI_LIVE_WRANGLER_CONFIG"
           printf '%s' "$GREEN_API_API_TOKEN" | npx wrangler secret put GREEN_API_API_TOKEN --config "$MRAI_LIVE_WRANGLER_CONFIG"
           printf '%s' "$GREEN_API_BASE_URL" | npx wrangler secret put GREEN_API_BASE_URL --config "$MRAI_LIVE_WRANGLER_CONFIG"
+      - name: Verify webhook token secret survived Worker deployment
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          MRAI_LIVE_WORKER_NAME: mrai-live-test
+        run: |
+          set -euo pipefail
+          response="$(curl --fail --silent --show-error \
+            --header "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+            --header "Accept: application/json" \
+            "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/$MRAI_LIVE_WORKER_NAME/secrets")"
+          printf '%s' "$response" | jq -e '.success == true and any(.result[]; .name == "GREEN_API_WEBHOOK_TOKEN")' >/dev/null
+          echo "Webhook token secret presence: PASS"
       - name: Remove temporary key material
         if: always()
         env:
