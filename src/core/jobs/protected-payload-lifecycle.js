@@ -79,9 +79,13 @@ export function createJobsProtectedPayloadLifecycle({
     const record = await payloadRepository.getOwned({
       payloadId, ownerUserId: identityContext.ownerUserId, purpose
     });
-    if (!record || record.payloadId !== payloadId || record.purpose !== purpose || record.candidateId !== candidate.candidateId ||
-        (allowInactive ? record.ownerUserId !== identityContext.ownerUserId :
-          !requireOwner(identityContext, { ...record, candidateStatus: candidate.candidateStatus }, operation))) return null;
+    if (!record || record.payloadId !== payloadId || record.purpose !== purpose ||
+        record.candidateId !== candidate.candidateId || record.ownerUserId !== identityContext.ownerUserId) return null;
+    const policy = PURPOSES[purpose];
+    const createdAt = utc(record.createdAt, "Stored payload creation time");
+    const expiresAt = utc(record.expiresAt, "Stored payload expiry time");
+    if (expiresAt !== expiry(createdAt, policy.retentionDays)) return null;
+    if (!allowInactive && !requireOwner(identityContext, { ...record, candidateStatus: candidate.candidateStatus }, operation)) return null;
     return { candidate, record };
   }
 
