@@ -230,7 +230,8 @@ test("candidate repository rejects invalid IDs, purposes and timestamps", async 
     acceptedAt: NOW
   }), /purpose or notice version is invalid/u);
   await assert.rejects(() => repository.createWithConsent({
-    candidateId: "candidate-1", consentId: "consent-1", ownerUserId: "owner-1",
+    candidateId: "candidate-1", consentId: "consent-1", consentRequestId: "request-1",
+    ownerUserId: "owner-1", createdAt: NOW,
     purpose: "CV_AND_JOB_SEARCH", noticeVersion: "jobs-candidate-consent-v1",
     acceptedAt: "yesterday"
   }), /canonical UTC/u);
