@@ -23,6 +23,10 @@ export function createAesGcmSealer({ keyProvider, cryptoImpl = globalThis.crypto
       };
     },
     async open(record) {
+      // An erased payload has its content blanked. Fail closed with a clear code, never guess.
+      if (!record?.nonceB64 || !record?.authTagB64) {
+        throw Object.assign(new Error("Protected payload has been erased"), { code: "PAYLOAD_ERASED" });
+      }
       const raw = await keyProvider.getEncryptionKey(record.keyId);
       if (!(raw instanceof Uint8Array) || raw.byteLength !== 32) throw new TypeError("AES-256-GCM requires a 32-byte key");
       const key = await cryptoImpl.subtle.importKey("raw", raw, { name: "AES-GCM" }, false, ["decrypt"]);
