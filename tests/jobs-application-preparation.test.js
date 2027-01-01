@@ -41,10 +41,7 @@ function vacancy(overrides = {}) {
 }
 function input(overrides = {}) {
   const draft = cvDraft();
-  const cvReview = evaluatePrivateCvReviewResponse(draft, "confirm_correct", [
-    "Synthetic Candidate", "", "Store assistant", "Handled stock and customers.",
-    "", "Grade 12", "", "Customer service"
-  ].join("\n"));
+  const cvReview = evaluatePrivateCvReviewResponse(draft, "confirm_correct", renderPrivateCvDraft(draft));
   return {
     candidateId: "candidate-synthetic-018",
     candidateName: "Synthetic Candidate",
