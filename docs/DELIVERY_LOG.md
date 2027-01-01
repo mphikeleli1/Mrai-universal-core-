@@ -312,3 +312,5 @@ This append-only correction records B's explicit confirmation that PR #98's boun
 - **Documentation:** `docs/JOBS_APPLICATION_LIFECYCLE.md`; JOB-011 wording/open items updated in `docs/JOBS_PHASE_ONE_DECISIONS.md`.
 - **Safety boundary:** The final evaluator can return only simulated-handoff readiness and always reports live submission disabled. No sender, portal executor, runtime registration, production persistence/schema/migration, live vacancy access, real candidate data, WhatsApp, deployment, paid service or spending.
 - **Review / merge:** Exact-head CI and independent review pending. No merge approval requested or granted.
+
+- **CI correction:** Initial exact-head run exposed over-escaped E.164 and UTC timestamp regexes in the new helper; corrected in commit `388b4849771eb49a5dade33535d7e7234164a089`. Fresh exact-head CI is pending.
