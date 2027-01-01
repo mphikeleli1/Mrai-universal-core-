@@ -9,6 +9,7 @@ function utc(value, label) {
       !Number.isFinite(Date.parse(value)) || new Date(value).toISOString() !== value) {
     throw new TypeError(label + " must be canonical UTC");
   }
+  return value;
 }
 function changes(result) {
   return Number(result?.meta?.changes ?? result?.changes ?? 0);
