@@ -259,6 +259,33 @@ test("enrolment is idempotent and a concurrent duplicate cannot create a second 
   db.close();
 });
 
+test("a failed candidate write does not consume consent evidence", async () => {
+  const { db, repository } = setup();
+  const identityContext = await identity("user-a", "provider-retry-write");
+  const evidence = await consentEvidence(identityContext);
+  let fail = true;
+  const retryableRepository = {
+    getByOwner: (...args) => repository.getByOwner(...args),
+    revokeConsent: (...args) => repository.revokeConsent(...args),
+    async createWithConsent(input) {
+      if (fail) {
+        fail = false;
+        throw new Error("synthetic persistence failure");
+      }
+      return repository.createWithConsent(input);
+    }
+  };
+  let sequence = 0;
+  const retryableService = createJobsCandidateEnrollmentService({
+    repository: retryableRepository,
+    idGenerator: { next: () => "retry-generated-" + (++sequence) },
+    clock: { now: () => NOW }
+  });
+  await assert.rejects(() => retryableService.enroll({ identityContext, consentEvidence: evidence }), /synthetic persistence failure/u);
+  assert.equal((await retryableService.enroll({ identityContext, consentEvidence: evidence })).status, "ENROLLED");
+  db.close();
+});
+
 test("candidate ownership is isolated and consent revocation pauses access", async () => {
   const { db, service } = setup();
   const a = await identity("user-a");
