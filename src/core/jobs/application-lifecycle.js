@@ -137,7 +137,9 @@ export async function evaluateApplicationPreSubmission(input, cryptoImpl = globa
   const approval = input.approval;
   if (!approval || approval.status !== "APPROVED_FOR_SIMULATION_ONLY" ||
       approval.applicationId !== input.applicationId || approval.candidateId !== input.candidateId ||
-      approval.candidatePhoneE164 !== input.candidatePhoneE164) return fail("CANDIDATE_APPROVAL_MISSING_OR_MISMATCHED");
+      approval.candidatePhoneE164 !== input.candidatePhoneE164 || approval.approvalPhrase !== "approved" ||
+      approval.liveMessageSent !== false || approval.liveSubmissionAllowed !== false ||
+      canonicalTime(approval.approvedAt, "Approval time") > canonicalTime(input.asOf, "Evaluation time")) return fail("CANDIDATE_APPROVAL_MISSING_OR_MISMATCHED");
   const actual = await fingerprint(input.applicationId, input.candidateId, rendered, cryptoImpl);
   if (actual !== approval.packageFingerprint) return fail("PACKAGE_CHANGED_AFTER_APPROVAL");
   if (canonicalTime(input.asOf, "Evaluation time") >= canonicalTime(approval.expiresAt, "Approval expiry")) {
@@ -202,10 +204,11 @@ export function transitionApplicationLifecycle(current, action) {
       status = "AWAITING_APPROVAL"; approvalStatus = "PENDING"; break;
     case "APPROVE":
       if (status !== "AWAITING_APPROVAL" || approvalStatus !== "PENDING") throw new Error("Application is not awaiting approval");
-      exactRecord(action.approval, ["status", "applicationId", "candidateId", "packageFingerprint", "approvedAt", "expiresAt", "liveSubmissionAllowed"], "Approval evidence");
+      exactRecord(action.approval, ["status", "requestId", "applicationId", "candidateId", "candidatePhoneE164", "packageFingerprint", "approvedAt", "expiresAt", "approvalPhrase", "liveMessageSent", "liveSubmissionAllowed"], "Approval evidence");
       if (action.approval.status !== "APPROVED_FOR_SIMULATION_ONLY" ||
           action.approval.applicationId !== current.applicationId || action.approval.candidateId !== current.candidateId ||
-          action.approval.packageFingerprint !== current.packageFingerprint || action.approval.liveSubmissionAllowed !== false ||
+          action.approval.packageFingerprint !== current.packageFingerprint || action.approval.candidatePhoneE164 !== phone(action.approval.candidatePhoneE164, "Approval candidate phone") ||
+          action.approval.approvalPhrase !== "approved" || action.approval.liveMessageSent !== false || action.approval.liveSubmissionAllowed !== false ||
           canonicalTime(action.occurredAt, "Approval action time") < canonicalTime(action.approval.approvedAt, "Approval time") ||
           canonicalTime(action.occurredAt, "Approval action time") >= canonicalTime(action.approval.expiresAt, "Approval expiry")) {
         throw new Error("Candidate approval evidence does not match this application or is expired");
