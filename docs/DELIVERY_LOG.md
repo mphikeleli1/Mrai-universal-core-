@@ -247,3 +247,11 @@ This append-only correction records B's explicit confirmation that PR #98's boun
 - **B's exact approval:** “Ok...approved.”
 - **Implementation:** Updating the synthetic evaluator, boundary tests and vacancy-discovery documentation on `feat/jobs-vacancy-discovery-verification`.
 - **Approval boundary:** Product-policy approval only. No live source integration, candidate-facing activation, merge, deployment, external fetching or spending is authorised.
+
+
+## JOB-016 — expiry precedence correction
+
+- **Date:** 1 January 2027 (SAST)
+- **Change:** Expiry now determines the primary status before closed/suspicious classifications. Fee and credential warnings are preserved separately.
+- **Regression coverage:** Expired + closed, expired + fee request, and expired + sensitive credential request.
+- **Status:** Implemented on PR #104; exact-head CI and independent re-review pending.
