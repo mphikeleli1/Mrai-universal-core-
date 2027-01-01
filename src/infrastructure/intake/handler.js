@@ -3,10 +3,11 @@ import { decideIntakeReply } from "../../core/intake/reply-policy.js";
 import { REPLY_TEMPLATES_V1 } from "../../core/intake/reply-templates.v1.js";
 import { composeIntakeReply } from "../../core/intake/reply-composer.v2.js";
 import { sha256Hex } from "../../core/security/canonical-json.js";
-import { MESSAGES } from "../../core/messages/message-catalogue.js";
+import { MESSAGES, COMPOSER_MESSAGES } from "../../core/messages/message-catalogue.js";
 import { guardClarification } from "../../core/messages/message-guard.js";
 
 const FALLBACK_CLARIFICATION = MESSAGES.clarification_fallback;
+const EARLIER_REQUEST = COMPOSER_MESSAGES.earlier_request;
 function uniqueConflict(error) { return /unique constraint|constraint failed/i.test(String(error?.message||error)); }
 export function classifyIntakeFailure(error) {
   const code=String(error?.code||error?.cause?.code||"").toUpperCase();
@@ -81,7 +82,7 @@ export function createD1IntakeHandler({
     const event=await db.prepare(`SELECT payload_json FROM core_task_events
       WHERE task_id=? AND event_type='TASK_CLARIFYING'
       ORDER BY sequence_no DESC LIMIT 1`).bind(taskId).first();
-    let label="your earlier request";
+    let label=EARLIER_REQUEST;
     try {
       const payload=JSON.parse(event?.payload_json||"{}");
       if (typeof payload.interpretationId==="string") {
@@ -125,7 +126,7 @@ export function createD1IntakeHandler({
     let reply;
     if (decision.reply==="model_clarification") reply=safeClarification(interpretation.clarification);
     else if (decision.reply==="clarification") reply=safeClarification(interpretation.clarification);
-    else if (decision.reply==="waiting") reply=template("waiting",decision.capabilityLabel||"your earlier request");
+    else if (decision.reply==="waiting") reply=template("waiting",decision.capabilityLabel||EARLIER_REQUEST);
     else {
       reply=composeIntakeReply({interpretation,decision,catalogue:capabilityRegistry.list()});
       // Fixed line only: never the reply text or anything the user wrote.
