@@ -1,22 +1,56 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createChannelIdentityContextIssuer } from "../src/core/channel/identity-context.js";
+import { createChannelIngress } from "../src/core/channel/ingress-orchestrator.js";
+import { isAuthenticatedChannelIdentityContext } from "../src/core/channel/identity-context.js";
 import { evaluateJobsOwnerAccess } from "../src/core/jobs/owner-access.js";
 
-const issuer = createChannelIdentityContextIssuer();
-const identityContext = issuer.issue({
-  ownerUserId: "user-a",
-  conversationId: "conversation-a",
-  inboundEventId: "inbound-a"
-});
-const base = Object.freeze({
-  identityContext,
-  recordOwnerUserId: "user-a",
-  recordStatus: "ACTIVE",
-  operation: "READ"
+async function receiveTrustedContext() {
+  let sequence = 0;
+  const ingress = createChannelIngress({
+    channelPort: { parseInbound: () => ({
+      kind: "message", contentType: "text", content: { text: "start CV" },
+      senderChatId: "27820001111@c.us", providerMessageId: "provider-1",
+      providerTimestamp: 1798797600
+    }) },
+    hmac: { digest: async keyId => keyId + ":digest" },
+    routeRepository: { findActiveByLookupHashes: async () => ({
+      ownerUserId: "user-a", status: "active"
+    }) },
+    conversationRepository: { findOrCreateActive: async () => ({
+      conversationId: "conversation-a", ownerUserId: "user-a"
+    }) },
+    payloadSealer: { seal: async input => ({
+      payloadId: input.payloadId, ownerUserId: input.ownerUserId,
+      purpose: input.purpose, keyId: input.keyId, algorithm: "AES-256-GCM",
+      nonceB64: "nonce", ciphertextB64: "ciphertext", authTagB64: "tag"
+    }) },
+    inboundRepository: {
+      countRecentMessages: async () => 0,
+      insertMessage: async () => ({ inserted: true }),
+      insertStatus: async () => ({ inserted: true })
+    },
+    clock: { now: () => "2027-01-01T10:00:00.000Z" },
+    idGenerator: { next: () => "generated-" + (++sequence) },
+    lookupKeyIds: ["hmac-key"],
+    activeSealKeyId: "seal-key"
+  });
+  const result = await ingress.receive({});
+  assert.equal(result.status, "received");
+  assert.equal(isAuthenticatedChannelIdentityContext(result.identityContext), true);
+  return result.identityContext;
+}
+
+let base;
+test.before(async () => {
+  base = Object.freeze({
+    identityContext: await receiveTrustedContext(),
+    recordOwnerUserId: "user-a",
+    recordStatus: "ACTIVE",
+    operation: "READ"
+  });
 });
 
-test("allows an active Jobs record owned by the trusted ingress identity", () => {
+test("allows an active Jobs record owned by the trusted shared-ingress identity", () => {
   assert.deepEqual(evaluateJobsOwnerAccess(base), { allowed: true, reason: "OWNER_MATCH" });
 });
 
