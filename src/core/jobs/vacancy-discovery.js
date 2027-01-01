@@ -123,7 +123,7 @@ export function evaluateVacancyEvidence(input, asOf) {
   } else if (checked > now) {
     status = "UNVERIFIED_LEAD";
     reason = "CHECK_TIME_IS_IN_FUTURE";
-  } else if (now - checked > MAX_CHECK_AGE_MS) {
+  } else if (now - checked >= MAX_CHECK_AGE_MS) {
     status = "RECHECK_REQUIRED";
     reason = "SOURCE_CHECK_OLDER_THAN_24_HOURS";
   } else if (record.listingStatus !== "OPEN") {
@@ -175,6 +175,7 @@ export function groupPossibleDuplicateVacancies(records) {
 
 export function buildVacancyDiscoveryReport(records, asOf) {
   if (!Array.isArray(records)) throw new TypeError("Vacancy records must be an array");
+  validAsOf(asOf);
   const evaluations = records.map(record => evaluateVacancyEvidence(record, asOf));
   const counts = Object.fromEntries(DECISIONS.map(status => [status, evaluations.filter(item => item.status === status).length]));
   return freezeDeep({
