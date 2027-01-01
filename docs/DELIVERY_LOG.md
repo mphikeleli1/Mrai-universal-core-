@@ -187,3 +187,15 @@ This append-only correction records B's explicit confirmation that PR #98's boun
 - **Important boundary:** This pure helper cannot prove that a message was actually delivered or seen. The future Core integration must source `displayedText` from the exact successfully presented, Core-owned review message. This slice does not implement that integration.
 - **Non-goals:** No runtime registration, WhatsApp, real candidate data, persistence, uploads, vacancy search, matching, applications, employer features, migrations, deployment, paid services or spending.
 - **Review / merge:** Not yet independently reviewed; no merge approval requested or granted.
+
+## JOB-012 follow-on — candidate-requested private CV revision
+
+- **Date:** 1 January 2027 (SAST)
+- **Status:** IN_PROGRESS — implementation prepared; exact-head CI and independent review pending.
+- **Scope:** Prepare a replacement private CV draft from candidate-supplied revised answers, only after the explicit `request_changes` response.
+- **Approval basis:** B's “Go” to continue with the next small Jobs-only step, after the assistant stated the bounded scope: a new private draft from candidate-requested corrections, without changing the original answers or authorising submission.
+- **Branch:** `feat/jobs-private-cv-revision`.
+- **Implementation:** `src/core/jobs/cv-revision.js` validates the current private draft, requires the exact `request_changes` response, builds a new draft from supplied revised candidate data and renders it for another private review.
+- **Tests:** `tests/jobs-cv-revision.test.js` uses invented data only; exact-head CI pending.
+- **Non-goals:** No runtime registration, WhatsApp, real candidate data, persistence, uploads, vacancy search, matching, applications, employer features, migrations, deployment, paid services or spending.
+- **Review / merge:** Independent review and exact-head CI pending; no merge approval requested or granted.
