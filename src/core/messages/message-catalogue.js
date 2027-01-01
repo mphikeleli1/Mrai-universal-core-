@@ -47,6 +47,47 @@ export const NAME_TEXT = Object.freeze({
   skipped: "No problem. How may I help you?"
 });
 
+// Privacy wording: what mrAI keeps, and how a person deletes it. Every sentence stays short and
+// plain. The delete code is shown once, in the confirmation message only.
+const plural = (count, one, many) => (count === 1 ? "1 " + one : count + " " + many);
+const safeCount = value => (Number.isSafeInteger(value) && value >= 0 ? value : 0);
+
+export const PRIVACY_TEXT = Object.freeze({
+  see: data => {
+    const d = data && typeof data === "object" ? data : {};
+    const messages = safeCount(d.messages);
+    const replies = safeCount(d.replies);
+    const nameLine = typeof d.name === "string" && d.name
+      ? "Your saved name: *" + d.name + "*.\n"
+      : "I have no saved name for you.\n";
+    const keptLine = messages === 0 && replies === 0
+      ? "I am not keeping any messages."
+      : plural(messages, "message", "messages") + " from you and " + plural(replies, "reply", "replies") +
+        " from me" + (typeof d.since === "string" && d.since ? ", since " + d.since + "." : ".");
+    return "Here is what I keep about you.\n" + nameLine + keptLine +
+      "\nI keep nothing else.\nTo delete all of it, send: delete my data";
+  },
+  delete_ask: (data) => {
+    const d = data && typeof data === "object" ? data : {};
+    return "Before I delete anything, here is what will happen.\n" +
+      "I will delete all your messages, my replies to you, and your saved name.\n" +
+      "I will keep a short note that you asked, with no message text.\n" +
+      "I cannot delete copies on your phone or at WhatsApp.\n" +
+      "Backups can keep a copy for up to 30 days.\n" +
+      "To go ahead, reply with: DELETE " + (typeof d.code === "string" ? d.code : "") + "\n" +
+      "This code works for " + safeCount(d.minutes) + " minutes. If you did not ask for this, ignore it.";
+  },
+  delete_wrong: data => {
+    const left = safeCount(data && typeof data === "object" ? data.left : 0);
+    return "That code is not right. Nothing was deleted. You have " + plural(left, "try", "tries") + " left.";
+  },
+  delete_cancelled: "Too many wrong codes, so I cancelled the request. Nothing was deleted. To start again, send: delete my data",
+  delete_expired: "That code has run out of time. Nothing was deleted. To start again, send: delete my data",
+  delete_no_request: "I have no delete request open for you. Nothing was deleted. To start one, send: delete my data",
+  delete_farewell: "Done. I have started deleting what I keep about you.\nIt will finish within a few minutes.\nI will not message you again unless you message me first.",
+  delete_running: "I am already deleting your data. It will finish within a few minutes."
+});
+
 // Status words and group headings used in the "Hi" menu.
 export const STATUS_LABELS = Object.freeze({
   available: "available",
