@@ -4,7 +4,8 @@ import {
   changeCvIntakeAnswer,
   createCvIntakeSession,
   setCvIntakeSectionComplete,
-  startCvIntakeSession
+  startCvIntakeSession,
+  pauseCvIntakeSession
 } from "../src/core/jobs/cv-intake-controls.js";
 import { preparePrivateCvIntakeReview } from "../src/core/jobs/cv-intake-review.js";
 
@@ -67,8 +68,7 @@ test("does not prepare a draft before every section is explicitly complete", () 
 
 test("does not prepare a draft from a paused session", () => {
   const session = completedSession();
-  const paused = (await import("../src/core/jobs/cv-intake-controls.js"))
-    .pauseCvIntakeSession(session);
+  const paused = pauseCvIntakeSession(session);
 
   assert.throws(
     () => preparePrivateCvIntakeReview(paused),
