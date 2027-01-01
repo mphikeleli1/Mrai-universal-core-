@@ -75,6 +75,7 @@ export function preparePrivateApplicationPackage(input) {
   const candidateId = text(input.candidateId, 100, "Candidate ID");
   const candidateName = text(input.candidateName, MAX_NAME, "Candidate name");
   const cvText = renderPrivateCvDraft(input.cvDraft);
+  if (input.cvDraft.name !== candidateName) throw new Error("Application identity must match the confirmed CV name");
   record(input.cvReview, ["status", "response", "reviewedText"], "CV review");
   if (input.candidateConfirmedCv !== true ||
       input.cvReview.status !== "CANDIDATE_CONFIRMED_PRIVATE" ||
@@ -164,9 +165,16 @@ export function renderPrivateApplicationPackage(pkg) {
   record(pkg.vacancy, ["id", "title", "employer", "location", "sourceUrl", "applicationUrl", "checkedAt", "evaluatedAt", "evidenceStatus"], "Package vacancy");
   record(pkg.cv, ["text", "status"], "Package CV");
   record(pkg.coverLetter, ["text", "source", "statements"], "Package cover letter");
-  if (pkg.cv.status !== "CANDIDATE_CONFIRMED_PRIVATE" ||
+  text(pkg.candidateId, 100, "Package candidate ID");
+  for (const [key, max] of [["id",120],["title",200],["employer",MAX_EMPLOYER],["location",160],["sourceUrl",2048],["applicationUrl",2048],["checkedAt",40],["evaluatedAt",40]]) {
+    text(pkg.vacancy[key], max, "Package vacancy " + key);
+  }
+  if (typeof pkg.cv.text !== "string" || pkg.cv.status !== "CANDIDATE_CONFIRMED_PRIVATE" ||
+      typeof pkg.coverLetter.text !== "string" || !Array.isArray(pkg.coverLetter.statements) ||
+      pkg.coverLetter.statements.length > 6 ||
       pkg.coverLetter.source !== "CANDIDATE_STATEMENTS_ONLY" ||
       pkg.vacancy.evidenceStatus !== "VERIFIED_OPEN") throw new TypeError("Application package contains unapproved material");
+  for (const statement of pkg.coverLetter.statements) text(statement, MAX_STATEMENT, "Cover-letter statement");
   const lines = [
     "PRIVATE APPLICATION PACKAGE — NOT SUBMITTED",
     pkg.vacancy.title + " — " + pkg.vacancy.employer,
@@ -181,6 +189,12 @@ export function renderPrivateApplicationPackage(pkg) {
   ];
   for (const q of pkg.applicationQuestions) {
     record(q, ["questionId", "prompt", "required", "answer", "status"], "Package question");
+    text(q.questionId, 100, "Package question ID");
+    text(q.prompt, 1000, "Package question prompt");
+    if (typeof q.required !== "boolean" || typeof q.answer !== "string" ||
+        !["ANSWERED_BY_CANDIDATE", "MISSING"].includes(q.status) ||
+        (q.status === "MISSING" && q.answer !== "") ||
+        (q.status === "ANSWERED_BY_CANDIDATE" && !q.answer.trim())) throw new TypeError("Package question response is invalid");
     lines.push(q.prompt, q.answer ? q.answer : "[NOT ANSWERED]", "Status: " + q.status, "");
   }
   lines.push("MISSING REQUIRED ANSWERS: " +
