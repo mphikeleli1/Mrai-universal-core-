@@ -12,6 +12,7 @@ const OTHER_FILES = [
   "../src/core/intake/reply-templates.v2.js",
   "../src/core/profile/name-rules.js",
   "../src/infrastructure/intake/profile-personaliser.js",
+  "../src/infrastructure/intake/handler.js",
   "../src/infrastructure/channel/outbox-drainer.js"
 ];
 
@@ -53,4 +54,5 @@ test("the catalogue wording is word-for-word what users saw before", () => {
   assert.equal(NAME_MESSAGES.forgotten, "Done. I've forgotten your name.");
   assert.equal(catalogue.COMPOSER_MESSAGES.recorded("X"), "I've recorded your request for X.");
   assert.equal(catalogue.COMPOSER_MESSAGES.not_set_up("X"), "X is not set up yet, so I can't use or start it.");
+  assert.equal(catalogue.COMPOSER_MESSAGES.earlier_request, "your earlier request");
 });

@@ -72,6 +72,7 @@ export const COMPOSER_MESSAGES = Object.freeze({
   coming_soon_suffix: " It is coming soon and isn't available yet.",
   status_unavailable: "status unavailable",
   this_service: "This service",
+  earlier_request: "your earlier request",
   and_join: " and ",
   recorded: label => "I've recorded your request for " + label + ".",
   not_set_up: label => label + " is not set up yet, so I can't use or start it.",
