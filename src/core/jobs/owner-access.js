@@ -1,4 +1,4 @@
-import { isAuthenticatedChannelIdentityContext } from "../channel/identity-context.js";
+import { isAuthenticatedChannelIdentityContext } from "../channel/ingress-orchestrator.js";
 
 const OPERATIONS = Object.freeze(["READ", "UPDATE", "DELETE", "REQUEST_APPLICATION_APPROVAL", "APPROVE_APPLICATION"]);
 
@@ -37,7 +37,7 @@ export function evaluateJobsOwnerAccess(input) {
   if (typeof recordOwnerUserId !== "string" || !recordOwnerUserId.trim()) {
     throw new TypeError("Record owner identity is required");
   }
-  if (recordStatus !== "ACTIVE" && recordStatus !== "DELETED" && recordStatus !== "SUSPENDED") {
+  if (!["ACTIVE", "PAUSED", "CLOSED"].includes(recordStatus)) {
     throw new TypeError("Jobs record status is invalid");
   }
   if (!OPERATIONS.includes(operation)) throw new TypeError("Jobs operation is invalid");

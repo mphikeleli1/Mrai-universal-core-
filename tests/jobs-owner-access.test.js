@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createChannelIngress } from "../src/core/channel/ingress-orchestrator.js";
-import { isAuthenticatedChannelIdentityContext } from "../src/core/channel/identity-context.js";
+import { isAuthenticatedChannelIdentityContext } from "../src/core/channel/ingress-orchestrator.js";
 import { evaluateJobsOwnerAccess } from "../src/core/jobs/owner-access.js";
 
 async function receiveTrustedContext() {
@@ -61,7 +61,7 @@ test("denies a record belonging to another candidate", () => {
 });
 
 test("denies deleted and suspended records even when owner matches", () => {
-  for (const recordStatus of ["DELETED", "SUSPENDED"]) {
+  for (const recordStatus of ["PAUSED", "CLOSED"]) {
     assert.deepEqual(evaluateJobsOwnerAccess({ ...base, recordStatus }), {
       allowed: false, reason: "RECORD_NOT_ACTIVE"
     });

@@ -1,5 +1,5 @@
 function id(value, label) {
-  if (typeof value !== "string" || !/^[A-Za-z0-9][A-Za-z0-9_-]{2,99}$/u.test(value)) {
+  if (typeof value !== "string" || !value.trim() || value.length > 200 || /[\\u0000-\\u001f\\u007f-\\u009f]/u.test(value)) {
     throw new TypeError(label + " is invalid");
   }
   return value;
@@ -59,7 +59,7 @@ export function createD1JobsCandidateRepository(db) {
       const acceptedAt = utc(input.acceptedAt, "Consent acceptance time");
       const createdAt = utc(input.createdAt, "Candidate creation time");
       if (Date.parse(acceptedAt) > Date.parse(createdAt)) throw new TypeError("Consent acceptance cannot follow candidate creation");
-      if (input.purpose !== "CV_AND_JOB_SEARCH" || input.noticeVersion !== "jobs-candidate-consent-v1") {
+      if (input.purpose !== "CV_AND_JOB_SEARCH" || (typeof input.noticeVersion !== "string" || !/^[a-z0-9][a-z0-9-]{2,63}$/u.test(input.noticeVersion))) {
         throw new TypeError("Candidate consent purpose or notice version is invalid");
       }
       const result = await db.prepare(`

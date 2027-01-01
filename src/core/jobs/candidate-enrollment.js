@@ -1,5 +1,5 @@
-import { isAuthenticatedChannelIdentityContext } from "../channel/identity-context.js";
-import { isJobsCandidateConsentEvidence } from "./candidate-consent.js";
+import { isAuthenticatedChannelIdentityContext } from "../channel/ingress-orchestrator.js";
+import { consumeJobsCandidateConsentEvidence, isJobsCandidateConsentEvidence } from "./candidate-consent.js";
 
 function id(value, label) {
   if (typeof value !== "string" || !/^[A-Za-z0-9][A-Za-z0-9_-]{2,99}$/u.test(value)) {
@@ -42,6 +42,7 @@ export function createJobsCandidateEnrollmentService({ repository, idGenerator, 
           consentEvidence.purpose !== "CV_AND_JOB_SEARCH") {
         throw new Error("Candidate consent does not match this authenticated identity and purpose");
       }
+      if (!consumeJobsCandidateConsentEvidence(consentEvidence)) throw new Error("Candidate consent evidence has already been consumed");
       const ownerUserId = identityContext.ownerUserId;
       const existing = await repository.getByOwner(ownerUserId);
       if (existing) return Object.freeze({

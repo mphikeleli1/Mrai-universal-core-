@@ -1,13 +1,19 @@
 import { inboundEventContract } from "../contracts/inbound-event.js";
-import { createChannelIdentityContextIssuer } from "./identity-context.js";
 import { normalizeChannelMessage } from "./message-normalizer.js";
 import { inboundDedupeKey } from "./dedupe-policy.js";
+
+const TRUSTED_IDENTITY_CONTEXTS = new WeakSet();
+function issueTrustedIdentityContext(input) {
+  const context = Object.freeze({ version: 1, channel: "whatsapp", ownerUserId: input.ownerUserId, conversationId: input.conversationId, inboundEventId: input.inboundEventId, receivedAt: input.receivedAt, messageText: input.messageText });
+  TRUSTED_IDENTITY_CONTEXTS.add(context);
+  return context;
+}
+export function isAuthenticatedChannelIdentityContext(value) { return Boolean(value && typeof value === "object" && TRUSTED_IDENTITY_CONTEXTS.has(value)); }
 
 export function createChannelIngress({
   channelPort, hmac, routeRepository, conversationRepository, payloadSealer,
   inboundRepository, clock, idGenerator, lookupKeyIds, activeSealKeyId, acknowledgementEnabled = false
 }) {
-  const identityContextIssuer = createChannelIdentityContextIssuer();
   for (const [name, methods] of Object.entries({
     channelPort: ["parseInbound"],
     hmac: ["digest"],
@@ -75,11 +81,7 @@ export function createChannelIngress({
       });
       const inserted = await inboundRepository.insertMessage({ event: canonical, dedupeKey: inboundDedupeKey(event), sealed });
       if (!inserted.inserted) return Object.freeze({ status: "duplicate" });
-      const identityContext = identityContextIssuer.issue({
-        ownerUserId: route.ownerUserId,
-        conversationId: conversation.conversationId,
-        inboundEventId: canonical.eventId
-      });
+      const identityContext = issueTrustedIdentityContext({ ownerUserId: route.ownerUserId, conversationId: conversation.conversationId, inboundEventId: canonical.eventId, receivedAt, messageText: normalized.type === "text" ? normalized.text : null });
       return Object.freeze({
         status: "received",
         identityContext,

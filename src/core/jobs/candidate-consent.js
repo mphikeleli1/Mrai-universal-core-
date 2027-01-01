@@ -1,4 +1,4 @@
-import { isAuthenticatedChannelIdentityContext } from "../channel/identity-context.js";
+import { isAuthenticatedChannelIdentityContext } from "../channel/ingress-orchestrator.js";
 
 const PURPOSE = "CV_AND_JOB_SEARCH";
 const REQUESTS = new WeakSet();
@@ -63,7 +63,7 @@ export function createJobsCandidateConsentFlow({
       return request;
     },
 
-    accept({ identityContext, request, displayedText, reply, receivedAt, asOf }) {
+    accept({ identityContext, request, displayedText, asOf }) {
       if (!isAuthenticatedChannelIdentityContext(identityContext)) {
         throw new TypeError("A trusted ingress identity context is required");
       }
@@ -74,9 +74,10 @@ export function createJobsCandidateConsentFlow({
         throw new Error("Consent request belongs to another Core identity");
       }
       if (displayedText !== request.noticeText) throw new Error("Exact consent notice must be presented");
-      if (!exactReply(reply, request.requiredReply)) throw new Error("Exact consent phrase is required");
+      if (!exactReply(identityContext.messageText, request.requiredReply)) throw new Error("Exact consent phrase is required from the authenticated inbound event");
       const created = timestamp(request.createdAt, "Consent request time");
       const expires = timestamp(request.expiresAt, "Consent expiry");
+      const receivedAt = identityContext.receivedAt;
       const received = timestamp(receivedAt, "Consent reply time");
       const now = timestamp(asOf, "Consent evaluation time");
       if (received < created || received >= expires || now >= expires || received > now) {
@@ -89,12 +90,19 @@ export function createJobsCandidateConsentFlow({
         ownerUserId: request.ownerUserId,
         purpose: request.purpose,
         noticeVersion: request.noticeVersion,
-        acceptedAt: receivedAt
+        acceptedAt: receivedAt,
+        inboundEventId: identityContext.inboundEventId
       });
       ACCEPTED_EVIDENCE.add(evidence);
       return evidence;
     }
   });
+}
+
+export function consumeJobsCandidateConsentEvidence(value) {
+  if (!value || typeof value !== "object" || !ACCEPTED_EVIDENCE.has(value)) return false;
+  ACCEPTED_EVIDENCE.delete(value);
+  return true;
 }
 
 export function isJobsCandidateConsentEvidence(value) {

@@ -101,3 +101,14 @@ test("rejects erasure timestamps before creation and oversized ciphertext metada
   const oversized = { ...record, ciphertextB64: "A".repeat(1_400_000) };
   await assert.rejects(() => sealer.open(oversized), /exceeds the maximum size/u);
 });
+
+
+test("erasure is idempotent and does not depend on valid ciphertext", async () => {
+  const sealer = createEnvelopePayloadSealer({ keyProvider: provider(), cryptoImpl: webcrypto });
+  const record = await sealer.seal(base);
+  const malformed = { ...record, ciphertextB64: "malformed" };
+  const erased = sealer.erase(malformed, "2027-01-02T10:00:00.000Z");
+  assert.equal(erased.ciphertextB64, "");
+  assert.equal(erased.wrappedDekCiphertextB64, "");
+  assert.deepEqual(sealer.erase(erased, "2027-01-03T10:00:00.000Z"), erased);
+});

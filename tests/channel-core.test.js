@@ -7,7 +7,7 @@ import { inboundEventContract } from "../src/core/contracts/inbound-event.js";
 import { outboundMessageContract } from "../src/core/contracts/outbound-message.js";
 import { deliveryEvidenceContract } from "../src/core/contracts/delivery-evidence.js";
 import { createChannelIngress } from "../src/core/channel/ingress-orchestrator.js";
-import { isAuthenticatedChannelIdentityContext } from "../src/core/channel/identity-context.js";
+import { isAuthenticatedChannelIdentityContext } from "../src/core/channel/ingress-orchestrator.js";
 
 const at = "2026-12-26T08:00:00.000Z";
 

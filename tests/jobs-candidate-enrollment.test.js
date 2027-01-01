@@ -57,11 +57,11 @@ function setup() {
   });
   return { db, repository, service };
 }
-async function identity(ownerUserId, providerMessageId = "provider-1") {
+async function identity(ownerUserId, providerMessageId = "provider-1", messageText = "I AGREE TO CV AND JOB SEARCH") {
   let sequence = 0;
   const ingress = createChannelIngress({
     channelPort: { parseInbound: () => ({
-      kind: "message", contentType: "text", content: { text: "I agree to CV and job-search processing" },
+      kind: "message", contentType: "text", content: { text: messageText },
       senderChatId: "27820001111@c.us", providerMessageId, providerTimestamp: 1798797600
     }) },
     hmac: { digest: async () => "digest" },
@@ -95,11 +95,7 @@ function consentEvidence(identityContext, requestId = "consent-request-1") {
     identityContext, requestId, createdAt: NOW,
     expiresAt: "2027-01-01T10:15:00.000Z"
   });
-  return flow.accept({
-    identityContext, request, displayedText: NOTICE,
-    reply: "I AGREE TO CV AND JOB SEARCH",
-    receivedAt: NOW, asOf: NOW
-  });
+  return flow.accept({ identityContext, request, displayedText: NOTICE, asOf: NOW });
 }
 
 test("enrols only an authenticated ingress owner after exact Core-owned consent acceptance", async () => {
@@ -146,17 +142,16 @@ test("consent requires the exact displayed notice, exact phrase, same identity a
     expiresAt: "2027-01-01T10:15:00.000Z"
   });
   assert.throws(() => flow.accept({
-    identityContext, request, displayedText: "different notice",
-    reply: "I AGREE TO CV AND JOB SEARCH", receivedAt: NOW, asOf: NOW
+    identityContext, request, displayedText: "different notice", asOf: NOW
   }), /Exact consent notice/u);
+  const wrongReplyIdentity = await identity("user-a", "provider-wrong-reply", "YES");
   const flow2 = createJobsCandidateConsentFlow({ noticeText: NOTICE, noticeVersion: "jobs-candidate-consent-v1" });
   const request2 = flow2.createRequest({
     identityContext, requestId: "request-2", createdAt: NOW,
     expiresAt: "2027-01-01T10:15:00.000Z"
   });
   assert.throws(() => flow2.accept({
-    identityContext, request: request2, displayedText: NOTICE,
-    reply: "YES", receivedAt: NOW, asOf: NOW
+    identityContext: wrongReplyIdentity, request: request2, displayedText: NOTICE, asOf: NOW
   }), /Exact consent phrase/u);
   const otherIdentity = await identity("user-b", "provider-2");
   const flow3 = createJobsCandidateConsentFlow({ noticeText: NOTICE, noticeVersion: "jobs-candidate-consent-v1" });
@@ -165,8 +160,7 @@ test("consent requires the exact displayed notice, exact phrase, same identity a
     expiresAt: "2027-01-01T10:15:00.000Z"
   });
   assert.throws(() => flow3.accept({
-    identityContext: otherIdentity, request: request3, displayedText: NOTICE,
-    reply: "I AGREE TO CV AND JOB SEARCH", receivedAt: NOW, asOf: NOW
+    identityContext: otherIdentity, request: request3, displayedText: NOTICE, asOf: NOW
   }), /another Core identity/u);
   const flow4 = createJobsCandidateConsentFlow({ noticeText: NOTICE, noticeVersion: "jobs-candidate-consent-v1" });
   const request4 = flow4.createRequest({
@@ -174,9 +168,7 @@ test("consent requires the exact displayed notice, exact phrase, same identity a
     expiresAt: "2027-01-01T10:15:00.000Z"
   });
   assert.throws(() => flow4.accept({
-    identityContext, request: request4, displayedText: NOTICE,
-    reply: "I AGREE TO CV AND JOB SEARCH",
-    receivedAt: "2027-01-01T10:15:00.000Z", asOf: "2027-01-01T10:15:00.000Z"
+    identityContext, request: request4, displayedText: NOTICE, asOf: "2027-01-01T10:15:00.000Z"
   }), /expired/u);
 });
 
@@ -190,6 +182,7 @@ test("enrolment is idempotent and a concurrent duplicate cannot create a second 
   ]);
   assert.equal(results.filter(x => x.status === "ENROLLED").length, 1);
   assert.equal(results.filter(x => x.status === "ALREADY_ENROLLED").length, 1);
+  await assert.rejects(() => service.enroll({ identityContext, consentEvidence: evidence }), /already been consumed/u);
   assert.equal(db.prepare("SELECT COUNT(*) AS n FROM jobs_candidates WHERE owner_user_id='user-a'").get().n, 1);
   db.close();
 });
