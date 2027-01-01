@@ -255,3 +255,21 @@ This append-only correction records B's explicit confirmation that PR #98's boun
 - **Change:** Expiry now determines the primary status before closed/suspicious classifications. Fee and credential warnings are preserved separately.
 - **Regression coverage:** Expired + closed, expired + fee request, and expired + sensitive credential request.
 - **Status:** Implemented on PR #104; exact-head CI and independent re-review pending.
+
+
+
+## JOB-017 — candidate-to-vacancy matching with isolated synthetic persistence
+
+- **Date opened:** 1 January 2027 (SAST)
+- **Status:** IN_PROGRESS — implementation prepared on a feature branch; exact-head CI and independent review not yet completed.
+- **B's explicit start approval:** B replied “Approved” to the consolidated PR #105 scope retaining all seven matching requirements and adding synthetic SQLite test persistence and the supplied retention schedule. See JOB-017 in docs/DECISION_LOG.md.
+- **Repository / branch:** mphikeleli1/Mrai-universal-core- / feat/jobs-candidate-vacancy-matching-persistence.
+- **Starting commit:** b419bdaa304b6fc3696494a0f2fd67fb1379c16f (PR #104 merge commit on main).
+- **Matching implementation:** src/core/jobs/vacancy-matching.js. Pure deterministic exact-normalised comparison; fixed published weights and thresholds; explicit matched/missing reasons; mandatory blockers for missing required qualifications and insufficient minimum experience; deterministic ordering; vacancy evidence kept separate from candidate fit; no AI, application preparation or stored match results.
+- **Matching tests:** tests/jobs-vacancy-matching.test.js, synthetic fixtures only.
+- **Synthetic persistence implementation:** tests/helpers/jobs-synthetic-store.js uses a caller-supplied isolated SQLite database. Tests use an in-memory SQLite database; owner-scoped read/update/delete operations and record-by-record expiry are covered. No production adapter, schema or migration is created.
+- **Retention tests:** tests/jobs-synthetic-store.test.js covers 30-day CV intake, 12-calendar-month private CV drafts, at most three earlier CV versions, 90-day interview practice, 72-hour maximum vacancy-evidence retention, 12-calendar-month metadata-only audit logs and deletion/expiry records, no match-result persistence, owner isolation, individual deletion and expiry purge.
+- **Documentation:** docs/JOBS_CANDIDATE_MATCHING_AND_RETENTION.md records scoring, evidence boundaries, retention and unresolved deletion/backup/legal-hold decisions.
+- **Approval boundary:** JOB-017 narrowly amends JOB-012 to permit isolated synthetic SQLite test persistence only. No production persistence, migration, live data, runtime activation, vacancy fetching, application, WhatsApp, deployment, spending or paid service is authorised.
+- **Tests / CI:** Not yet verified on the exact branch head. No PASS is claimed.
+- **Independent review / merge:** Not yet performed or approved. B's separate merge approval remains required.
