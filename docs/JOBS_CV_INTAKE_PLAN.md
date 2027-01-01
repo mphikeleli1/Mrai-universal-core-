@@ -37,3 +37,8 @@ JOB-011 (approved): Jobs is a destination on the shared Core (Phase C). Phases A
 ## Dated correction — JOB-012 early synthetic-only exception — 1 January 2027 (SAST)
 
 The original status line and JOB-011 placement wording above are retained unchanged. B later approved a narrow exception by replying exactly: “Yes”, to the explicit question: “Do you explicitly want to amend JOB-011 and move the Jobs/CV build ahead of those phases, authorising me to start a bounded, synthetic-data-only implementation?” The exception permits only isolated pure CV-draft preparation and tests with synthetic data before A0/A/B. It does not change JOB-011's live activation sequence or prerequisites and does not authorise runtime activation, persistence, real candidate data, migrations, deployment, messaging or spending.
+
+
+## Dated implementation note — JOB-012 CV intake sequencer — 1 January 2027 (SAST)
+
+A pure helper, `getNextCvIntakeStep`, is being added under the existing synthetic-only JOB-012 approval. It selects only the next stable stage identifier in this order: `name`, `work_history`, `education`, `skills`, then `review`. Each section advances only when the deterministic Core supplies its explicit boolean completion flag. An empty section is not treated as complete unless explicitly marked complete. The helper does not generate user-facing wording, collect or store answers, mutate state, connect to runtime/WhatsApp, or perform actions.
