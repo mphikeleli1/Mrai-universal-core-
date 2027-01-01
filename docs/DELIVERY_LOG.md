@@ -82,8 +82,8 @@ Do not write PASS without exact commit and test evidence. Do not write MERGED or
 - **Repository / branch:** `mphikeleli1/Mrai-universal-core-` / `feat/jobs-cv-synthetic-foundation`.
 - **Starting commit:** `486430eabd8ce8729976f0cee2decb5c7715efc0`.
 - **Commits so far:** `53ce067d2e3f69f0a2761e15f229f6a7a63d7a8a` (pure draft builder); `bebf214d190c540f542b5a089a1efb611c5d4a34` (tests); `9225770fed0b5e1719b48d7fcb4a45bfdb797f24`, `bb575209cd7fd9571693823322e879112e4c9130`, `3977755996b1eb9846dd0ceb318fed2510d24703` (approval and scope records).
-- **Implementation:** Added `src/core/jobs/cv-draft.js`. It builds an immutable private draft from candidate-provided name, work-history statements, education and skills. Candidate statements are preserved. Suggested skills are included only when explicitly accepted. It has no persistence, logging, messaging, vacancy, employer, approval or submission capability.
-- **Tests:** Added `tests/jobs-cv-draft.test.js`. Executed `node --test tests/jobs-cv-draft.test.js` with Node v22.16.0 in an isolated local test directory using the exact source and test contents committed above: 6 passed, 0 failed.
+- **Implementation:** Added `src/core/jobs/cv-draft.js`. It builds an immutable private draft from candidate-provided name, work-history statements, education and skills, and renders that draft as plain text for candidate review. Candidate statements are preserved. Suggested skills are included only when explicitly accepted. It has no persistence, logging, messaging, vacancy, employer, approval or submission capability.
+- **Tests:** Added `tests/jobs-cv-draft.test.js`. Executed `node --test tests/jobs-cv-draft.test.js` with Node v22.16.0 in an isolated local test directory using the exact source and test contents committed above: 8 passed, 0 failed.
 - **Not run:** Full repository test suite, migration validation and exact-head CI. No claim of full-suite PASS.
 - **Independent review:** Not yet performed. No Claude PASS claimed.
 - **Merge approval:** Not requested or granted.
