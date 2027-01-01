@@ -52,6 +52,7 @@ export function createJobsCandidateConsentFlow({
         version: 1,
         requestId: id(requestId, "Consent request ID"),
         ownerUserId: identityContext.ownerUserId,
+        requestInboundEventId: identityContext.inboundEventId,
         purpose: PURPOSE,
         noticeVersion,
         noticeText,
@@ -73,6 +74,7 @@ export function createJobsCandidateConsentFlow({
       if (request.ownerUserId !== identityContext.ownerUserId) {
         throw new Error("Consent request belongs to another Core identity");
       }
+      if (request.requestInboundEventId === identityContext.inboundEventId) throw new Error("Consent reply must be a distinct authenticated inbound event");
       if (displayedText !== request.noticeText) throw new Error("Exact consent notice must be presented");
       if (!exactReply(identityContext.messageText, request.requiredReply)) throw new Error("Exact consent phrase is required from the authenticated inbound event");
       const created = timestamp(request.createdAt, "Consent request time");

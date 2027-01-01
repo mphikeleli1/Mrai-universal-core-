@@ -78,7 +78,7 @@ async function identity(ownerUserId, providerMessageId = "provider-1", messageTe
       insertStatus: async () => ({ inserted: true })
     },
     clock: { now: () => NOW },
-    idGenerator: { next: () => "event-" + (++sequence) },
+    idGenerator: { next: () => "event-" + providerMessageId + "-" + (++sequence) },
     lookupKeyIds: ["hmac-key"],
     activeSealKeyId: "seal-key"
   });
@@ -86,7 +86,7 @@ async function identity(ownerUserId, providerMessageId = "provider-1", messageTe
   assert.equal(result.status, "received");
   return result.identityContext;
 }
-function consentEvidence(identityContext, requestId = "consent-request-1") {
+async function consentEvidence(identityContext, requestId = "consent-request-1") {
   const flow = createJobsCandidateConsentFlow({
     noticeText: NOTICE,
     noticeVersion: "jobs-candidate-consent-v1"
@@ -95,14 +95,15 @@ function consentEvidence(identityContext, requestId = "consent-request-1") {
     identityContext, requestId, createdAt: NOW,
     expiresAt: "2027-01-01T10:15:00.000Z"
   });
-  return flow.accept({ identityContext, request, displayedText: NOTICE, asOf: NOW });
+  const replyIdentity = await identity(identityContext.ownerUserId, "consent-reply-" + requestId);
+  return flow.accept({ identityContext: replyIdentity, request, displayedText: NOTICE, asOf: NOW });
 }
 
 test("enrols only an authenticated ingress owner after exact Core-owned consent acceptance", async () => {
   const { db, service } = setup();
   const identityContext = await identity("user-a");
   const result = await service.enroll({
-    identityContext, consentEvidence: consentEvidence(identityContext)
+    identityContext, consentEvidence: await consentEvidence(identityContext)
   });
   assert.equal(result.status, "ENROLLED");
   assert.equal(result.consentStatus, "ACTIVE");
@@ -142,7 +143,7 @@ test("consent requires the exact displayed notice, exact phrase, same identity a
     expiresAt: "2027-01-01T10:15:00.000Z"
   });
   assert.throws(() => flow.accept({
-    identityContext, request, displayedText: "different notice", asOf: NOW
+    identityContext: await identity("user-a", "provider-reply-notice"), request, displayedText: "different notice", asOf: NOW
   }), /Exact consent notice/u);
   const wrongReplyIdentity = await identity("user-a", "provider-wrong-reply", "YES");
   const flow2 = createJobsCandidateConsentFlow({ noticeText: NOTICE, noticeVersion: "jobs-candidate-consent-v1" });
@@ -160,7 +161,7 @@ test("consent requires the exact displayed notice, exact phrase, same identity a
     expiresAt: "2027-01-01T10:15:00.000Z"
   });
   assert.throws(() => flow3.accept({
-    identityContext: otherIdentity, request: request3, displayedText: NOTICE, asOf: NOW
+    identityContext: await identity("user-b", "provider-reply-other"), request: request3, displayedText: NOTICE, asOf: NOW
   }), /another Core identity/u);
   const flow4 = createJobsCandidateConsentFlow({ noticeText: NOTICE, noticeVersion: "jobs-candidate-consent-v1" });
   const request4 = flow4.createRequest({
@@ -168,14 +169,14 @@ test("consent requires the exact displayed notice, exact phrase, same identity a
     expiresAt: "2027-01-01T10:15:00.000Z"
   });
   assert.throws(() => flow4.accept({
-    identityContext, request: request4, displayedText: NOTICE, asOf: "2027-01-01T10:15:00.000Z"
+    identityContext: await identity("user-a", "provider-reply-expiry"), request: request4, displayedText: NOTICE, asOf: "2027-01-01T10:15:00.000Z"
   }), /expired/u);
 });
 
 test("enrolment is idempotent and a concurrent duplicate cannot create a second profile", async () => {
   const { db, service } = setup();
   const identityContext = await identity("user-a");
-  const evidence = consentEvidence(identityContext);
+  const evidence = await consentEvidence(identityContext);
   const results = await Promise.all([
     service.enroll({ identityContext, consentEvidence: evidence }),
     service.enroll({ identityContext, consentEvidence: evidence })
@@ -192,7 +193,7 @@ test("candidate ownership is isolated and consent revocation pauses access", asy
   const a = await identity("user-a");
   const b = await identity("user-b", "provider-2");
   const enrolled = await service.enroll({
-    identityContext: a, consentEvidence: consentEvidence(a)
+    identityContext: a, consentEvidence: await consentEvidence(a)
   });
   assert.equal(await service.getForCurrentCandidate(b), null);
   assert.deepEqual(await service.revokeCurrentCandidateConsent(b), {
@@ -208,7 +209,7 @@ test("candidate ownership is isolated and consent revocation pauses access", asy
   assert.equal(row.consent_status, "REVOKED");
   assert.equal(row.consent_revoked_at, NOW);
   assert.equal((await service.enroll({
-    identityContext: a, consentEvidence: consentEvidence(a, "consent-request-2")
+    identityContext: a, consentEvidence: await consentEvidence(a, "consent-request-2")
   })).status, "RECOVERY_REQUIRED");
   db.close();
 });
