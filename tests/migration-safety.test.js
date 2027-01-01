@@ -6,7 +6,7 @@ import { createHash } from "node:crypto";
 test("new Core keeps the immutable foundation and includes usage metering plus runner diagnostics migrations", async () => {
   const directory = new URL("../migrations/", import.meta.url);
   const names = (await readdir(directory)).filter(name => name.endsWith(".sql")).sort();
-  assert.deepEqual(names, ["0001_core_foundation.sql", "0002_channel_ingress.sql", "0003_interpretation.sql", "0004_intake.sql", "0005_usage_metering.sql", "0006_interpretation_runner_diagnostics.sql", "0007_interpretation_handling_reply_kinds.sql", "0008_interpretation_attempt_diagnostics.sql", "0009_user_profile.sql"]);
+  assert.deepEqual(names, ["0001_core_foundation.sql", "0002_channel_ingress.sql", "0003_interpretation.sql", "0004_intake.sql", "0005_usage_metering.sql", "0006_interpretation_runner_diagnostics.sql", "0007_interpretation_handling_reply_kinds.sql", "0008_interpretation_attempt_diagnostics.sql", "0009_user_profile.sql", "0010_erasure.sql"]);
   const expected = {
     "0001_core_foundation.sql": "ac4af964b0a505e4f79aaeff8657918ad2bc7f2c",
     "0002_channel_ingress.sql": "dbaff559a950e908768249fe1cc74b26aa231b93",
@@ -27,6 +27,7 @@ test("new Core keeps the immutable foundation and includes usage metering plus r
   const replyKindsSql = await readFile(new URL("0007_interpretation_handling_reply_kinds.sql", directory), "utf8");
   const attemptDiagnosticsSql = await readFile(new URL("0008_interpretation_attempt_diagnostics.sql", directory), "utf8");
   const profileSql = await readFile(new URL("0009_user_profile.sql", directory), "utf8");
+  const erasureSql = await readFile(new URL("0010_erasure.sql", directory), "utf8");
   assert.match(interpretationSql,/CREATE TABLE interpretation_jobs/);
   assert.match(interpretationSql,/generation INTEGER NOT NULL DEFAULT 0/);
   assert.match(interpretationSql,/current_reservation_id TEXT/);
@@ -58,6 +59,11 @@ test("new Core keeps the immutable foundation and includes usage metering plus r
   assert.doesNotMatch(attemptDiagnosticsSql,/DROP TABLE|UPDATE interpretation_attempts|DELETE FROM interpretation_attempts/i);
   assert.match(profileSql,/CREATE TABLE user_profile/);
   assert.doesNotMatch(profileSql,/DROP TABLE|ALTER TABLE|DELETE FROM/i);
+  assert.match(erasureSql,/ALTER TABLE protected_payloads ADD COLUMN erased_at TEXT/);
+  assert.match(erasureSql,/DROP TRIGGER protected_payloads_no_update/);
+  assert.match(erasureSql,/CREATE TRIGGER protected_payloads_erase_only BEFORE UPDATE ON protected_payloads/);
+  assert.doesNotMatch(erasureSql,/DROP TRIGGER protected_payloads_no_delete/);
+  assert.doesNotMatch(erasureSql,/DROP TABLE|DELETE FROM/i);
 });
 
 test("local Wrangler configuration cannot target a remote or disable enforcement", async () => {
