@@ -2,6 +2,8 @@ import { isAuthenticatedChannelIdentityContext } from "../channel/ingress-orches
 
 const PURPOSE = "CV_AND_JOB_SEARCH";
 const REQUESTS = new WeakSet();
+// Across flow instances, only one pending consent request may exist per Core owner.
+const PENDING_REQUEST_BY_OWNER = new Map();
 const ACCEPTED_EVIDENCE = new WeakSet();
 const CONSUMED_EVIDENCE = new WeakSet();
 // A trusted inbound event can authorize at most one pending consent request.
@@ -42,8 +44,6 @@ export function createJobsCandidateConsentFlow({
     throw new TypeError("Approved Jobs consent catalogue configuration is required");
   }
 
-  const pendingRequestByOwner = new Map();
-
   return Object.freeze({
     createRequest({ identityContext, requestId, createdAt, expiresAt }) {
       if (!isAuthenticatedChannelIdentityContext(identityContext)) {
@@ -68,10 +68,10 @@ export function createJobsCandidateConsentFlow({
       });
       // Only the newest consent request for a candidate remains eligible.
       // Replacing this entry immediately supersedes any earlier request.
-      const previous = pendingRequestByOwner.get(identityContext.ownerUserId);
+      const previous = PENDING_REQUEST_BY_OWNER.get(identityContext.ownerUserId);
       if (previous) REQUESTS.delete(previous);
       REQUESTS.add(request);
-      pendingRequestByOwner.set(identityContext.ownerUserId, request);
+      PENDING_REQUEST_BY_OWNER.set(identityContext.ownerUserId, request);
       return request;
     },
 
@@ -83,7 +83,7 @@ export function createJobsCandidateConsentFlow({
         throw new Error("Authenticated reply event has already been used for a consent request");
       }
       if (!request || typeof request !== "object" || !REQUESTS.has(request) ||
-          pendingRequestByOwner.get(identityContext.ownerUserId) !== request) {
+          PENDING_REQUEST_BY_OWNER.get(identityContext.ownerUserId) !== request) {
         throw new TypeError("A current, non-superseded Core-issued consent request is required");
       }
       if (request.ownerUserId !== identityContext.ownerUserId) {
@@ -104,7 +104,7 @@ export function createJobsCandidateConsentFlow({
       // This prevents one inbound reply from being replayed against overlapping requests.
       CONSUMED_REPLY_CONTEXTS.add(identityContext);
       REQUESTS.delete(request);
-      pendingRequestByOwner.delete(request.ownerUserId);
+      PENDING_REQUEST_BY_OWNER.delete(request.ownerUserId);
       const evidence = Object.freeze({
         version: 1,
         requestId: request.requestId,
