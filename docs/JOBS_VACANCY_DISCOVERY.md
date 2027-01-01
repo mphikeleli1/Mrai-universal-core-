@@ -7,7 +7,7 @@ Help a candidate discover a wide range of vacancies while being honest about wha
 ## Evidence classes
 
 - **Verified open:** a reviewed source adapter has confirmed the employer/government source authority, the source explicitly reports the listing as open, and the source was checked within the last 24 hours. A closing date in the past always excludes it.
-- **Recheck required:** the last check is older than 24 hours. It must not be shown as currently open until rechecked.
+- **Recheck required:** the last check is 24 hours old or older. It must not be shown as currently open until rechecked.
 - **Unverified lead:** found through a job board, recruiter, social post, unknown source, or without confirmed official-source authority/open status. It may be a lead for later checking, not a confirmed opening.
 - **Closed / expired:** the source marks it closed or its closing timestamp has passed.
 - **Suspicious:** the advert asks the jobseeker to pay a fee or requests sensitive credentials. Exclude it from recommendations and do not direct a candidate to provide those details.
