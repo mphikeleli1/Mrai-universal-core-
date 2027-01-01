@@ -100,3 +100,24 @@ This audit has inspected repository files and GitHub PR/Actions metadata. It has
 The shared channel is live, but the Jobs destination is not. The CV catalogue entry is still intake-only; the Jobs modules are not registered in the Worker runtime; there is no live vacancy-source adapter or application executor. The hard prerequisites are still Phase A0, remaining Phase A/B gates, approved privacy/retention/incident readiness, real WhatsApp approval binding and resolution of the open UsageGate settlement issue.
 
 The next safe work is not to activate Jobs. It is to close the documented decision and review gaps in dependency order, then build the Jobs runtime integration behind synthetic tests and dormant flags. Every production migration, real-data collection, live Jobs message/flag, deployment and external application submission still requires separate B approval.
+
+
+## 9. Vacancy-source access findings
+
+The first source-access review distinguishes a public webpage from permission to automate extraction:
+
+| Source | Evidence / access position | Build treatment |
+|---|---|---|
+| South African Government jobs directory | Official government directory links to the weekly DPSA circular and national department vacancy pages. | Use as a trusted source directory; follow official department links and verify each vacancy at its originating department. |
+| DPSA Public Service Vacancy Circular | Official weekly PDF circular. It directs applicants to apply to the advertising department and states DPSA is not responsible for advertisement content. | A candidate-facing source and evidence document. Do not treat the circular alone as proof a post remains open; verify with the advertising department and closing date. |
+| Department of Employment & Labour vacancies | Official vacancy listing page exists and directs candidates to the DPSA circular and ESSA. The currently surfaced admin listing showed no items, so availability must be checked at retrieval time. | Source connector must fail closed on empty/unavailable pages; no assumed vacancies. |
+| ESSA | Official government employment-services platform linked by gov.za. | Guided handoff unless a supported, authorised data interface is established. |
+| Pnet | Current Pnet terms expressly prohibit automated bots, crawlers, scraping and extraction without prior written consent. | No automated access or scraping without written permission or a supported authorised feed. Candidate-facing manual link only meanwhile. |
+| Careers24 | Jobseeker terms describe its candidate profile/CV database and transfer of candidate data to employers; no authorised vacancy API or automation permission was established in this review. | Manual link/handoff only until a permitted integration is established. |
+| Indeed, LinkedIn, Job Mail and CareerJunction | No supported API/feed or automation permission established in this review. | No crawler. Keep as manual discovery/handoff sources until access is confirmed. |
+
+### Source integration rule
+
+A source being named in the Jobs roadmap is not evidence of an API, licence, permission to scrape, or permission to redistribute vacancy content. Every automated connector must have a documented supported access method, host allowlist, redirect and response-size limits, source attribution, freshness checks, and a path back to the employer's official application page. Job boards and recruiter listings remain unverified until independently confirmed at the employer or public authority.
+
+This review does not yet implement a live connector and does not claim broad vacancy coverage. It prevents the build from violating source terms or representing unverified leads as verified vacancies.
