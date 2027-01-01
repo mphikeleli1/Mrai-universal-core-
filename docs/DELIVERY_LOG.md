@@ -218,7 +218,7 @@ This append-only correction records B's explicit confirmation that PR #98's boun
 
 - **Date opened:** 1 January 2027 (SAST)
 - **Status:** IN_PROGRESS — implementation opened; exact-head CI and independent review pending.
-- **B's explicit start approval:** B replied “Go” to the stated next milestone: “one substantial Interview Preparation milestone, jobseeker side only.” See JOB-013 in `docs/DECISION_LOG.md`.
+- **B's explicit start approval:** The assistant proposed “one substantial Interview Preparation milestone, jobseeker side only”; B replied “Go” to start that proposed scope. See JOB-013 in `docs/DECISION_LOG.md`.
 - **Scope:** Pure in-memory jobseeker interview preparation: target role and interview format, fixed general question set, candidate-written answers, retained prior attempts, practice tracking, pause/resume, explicit skip/reopen, progress, completion and a private practice guide.
 - **Implementation:** `src/core/jobs/interview-journey.js`.
 - **Tests:** `tests/jobs-interview-journey.test.js`, using invented examples only.
