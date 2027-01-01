@@ -229,15 +229,17 @@ export function createEnvelopePayloadSealer({ keyProvider, cryptoImpl = globalTh
       const createdAt = timestamp(record.createdAt, "Payload creation time");
       timestamp(erasedAt, "Payload erasure time");
       if (Date.parse(erasedAt) < Date.parse(createdAt)) throw new TypeError("Payload erasure time cannot precede creation");
-      if (record.erasedAt !== null && record.erasedAt !== undefined) {
-        timestamp(record.erasedAt, "Payload erasure time");
-        return Object.freeze({ ...identity, ...record });
-      }
+      const existingErasure = record.erasedAt !== null && record.erasedAt !== undefined
+        ? timestamp(record.erasedAt, "Payload erasure time")
+        : null;
+      const effectiveErasure = existingErasure ?? erasedAt;
+      if (Date.parse(effectiveErasure) < Date.parse(createdAt)) throw new TypeError("Payload erasure time cannot precede creation");
       return Object.freeze({
+        ...identity,
         ...record,
         nonceB64: "", ciphertextB64: "", authTagB64: "",
         wrappedDekNonceB64: "", wrappedDekCiphertextB64: "", wrappedDekAuthTagB64: "",
-        erasedAt
+        erasedAt: effectiveErasure
       });
     }
   });
