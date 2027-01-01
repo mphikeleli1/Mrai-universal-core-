@@ -13,6 +13,12 @@ function encode(bytes) {
   for (const byte of new Uint8Array(bytes)) binary += String.fromCharCode(byte);
   return btoa(binary);
 }
+function joinBytes(left, right) {
+  const result = new Uint8Array(left.byteLength + right.byteLength);
+  result.set(left, 0);
+  result.set(right, left.byteLength);
+  return result;
+}
 function decode(value, label) {
   if (typeof value !== "string" || !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/u.test(value)) {
     throw new TypeError(label + " encoding is invalid");
@@ -95,10 +101,10 @@ export function createEnvelopePayloadSealer({ keyProvider, cryptoImpl = globalTh
     const rawKek = await keyProvider.getEncryptionKey(record.keyId);
     try {
       const kek = await importAesKey(rawKek, ["decrypt"]);
-      const combined = new Uint8Array([
-        ...decode(record.wrappedDekCiphertextB64, "Wrapped DEK"),
-        ...decode(record.wrappedDekAuthTagB64, "Wrapped DEK tag")
-      ]);
+      const combined = joinBytes(
+        decode(record.wrappedDekCiphertextB64, "Wrapped DEK"),
+        decode(record.wrappedDekAuthTagB64, "Wrapped DEK tag")
+      );
       const clear = await cryptoImpl.subtle.decrypt({
         name: "AES-GCM",
         iv: decode(record.wrappedDekNonceB64, "Wrapped DEK nonce"),
@@ -175,10 +181,10 @@ export function createEnvelopePayloadSealer({ keyProvider, cryptoImpl = globalTh
       const dek = await unwrapDek(record);
       try {
         const dataKey = await importAesKey(dek, ["decrypt"]);
-        const combined = new Uint8Array([
-          ...decode(record.ciphertextB64, "Payload ciphertext"),
-          ...decode(record.authTagB64, "Payload tag")
-        ]);
+        const combined = joinBytes(
+          decode(record.ciphertextB64, "Payload ciphertext"),
+          decode(record.authTagB64, "Payload tag")
+        );
         const clear = await cryptoImpl.subtle.decrypt({
           name: "AES-GCM",
           iv: decode(record.nonceB64, "Payload nonce"),
