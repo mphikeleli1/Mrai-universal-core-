@@ -64,23 +64,24 @@ export function createJobsProtectedPayloadLifecycle({
   if (typeof idGenerator?.next !== "function" || typeof clock?.now !== "function" ||
       typeof activeKeyId !== "string" || !KEY_ID.test(activeKeyId)) throw new TypeError("Payload ID generator, clock and active key ID are required");
 
-  async function activeCandidate(identityContext) {
+  async function activeCandidate(identityContext, allowInactive = false) {
     if (!isAuthenticatedChannelIdentityContext(identityContext)) throw new TypeError("A trusted ingress identity context is required");
     const candidate = await candidateRepository.getByOwner(identityContext.ownerUserId);
-    if (!candidate || candidate.ownerUserId !== identityContext.ownerUserId ||
-        candidate.candidateStatus !== "ACTIVE" || candidate.consentStatus !== "ACTIVE") return null;
+    if (!candidate || candidate.ownerUserId !== identityContext.ownerUserId) return null;
+    if (!allowInactive && (candidate.candidateStatus !== "ACTIVE" || candidate.consentStatus !== "ACTIVE")) return null;
     return candidate;
   }
-  async function ownedRecord(identityContext, payloadId, purpose, operation) {
+  async function ownedRecord(identityContext, payloadId, purpose, operation, allowInactive = false) {
     safeId(payloadId, "Payload ID");
     if (!Object.hasOwn(PURPOSES, purpose)) throw new TypeError("Payload purpose is not permitted");
-    const candidate = await activeCandidate(identityContext);
+    const candidate = await activeCandidate(identityContext, allowInactive);
     if (!candidate) return null;
     const record = await payloadRepository.getOwned({
       payloadId, ownerUserId: identityContext.ownerUserId, purpose
     });
     if (!record || record.payloadId !== payloadId || record.purpose !== purpose ||
-        !requireOwner(identityContext, { ...record, candidateStatus: candidate.candidateStatus }, operation)) return null;
+        (allowInactive ? record.ownerUserId !== identityContext.ownerUserId :
+          !requireOwner(identityContext, { ...record, candidateStatus: candidate.candidateStatus }, operation))) return null;
     return { candidate, record };
   }
 
@@ -127,7 +128,7 @@ export function createJobsProtectedPayloadLifecycle({
     async erase(input) {
       exactObject(input, ["identityContext", "payloadId", "purpose"], "Payload erase input");
       const { identityContext, payloadId, purpose } = input;
-      const found = await ownedRecord(identityContext, payloadId, purpose, "DELETE");
+      const found = await ownedRecord(identityContext, payloadId, purpose, "DELETE", true);
       if (!found) return Object.freeze({ erased: false });
       const now = utc(clock.now(), "Payload erasure time");
       const erased = sealer.erase(cryptoRecord(found.record), now);
