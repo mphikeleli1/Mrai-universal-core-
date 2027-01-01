@@ -61,7 +61,7 @@ function outboundMessage(db,{messageId,conversationId,ownerUserId,payloadId,idem
 
 export function createD1IntakeHandler({
   db,taskRepository,payloadSealer,activeSealKeyId,clock,idGenerator,capabilityRegistry,enabled,
-  profilePersonaliser=null
+  profilePersonaliser=null,privacyCommands=null
 }) {
   if (!db?.prepare || !db?.batch || typeof taskRepository?.prepareCreate!=="function" ||
       typeof taskRepository?.prepareTransition!=="function" || typeof payloadSealer?.open!=="function" ||
@@ -71,6 +71,9 @@ export function createD1IntakeHandler({
   }
   if (profilePersonaliser && typeof profilePersonaliser.personalise!=="function") {
     throw new TypeError("Profile personaliser is incomplete");
+  }
+  if (privacyCommands && typeof privacyCommands.tryHandle!=="function") {
+    throw new TypeError("Privacy commands are incomplete");
   }
 
   async function loadOpenClarification(ownerUserId) {
@@ -244,6 +247,38 @@ export function createD1IntakeHandler({
     }
   }
 
+  // A privacy command ("what do you keep about me", "delete my data", or its code) is answered here
+  // instead of by the normal reply. It creates no task and uses the same outbox as every other reply.
+  async function executePrivacy(record,privacy,replyOutboundId) {
+    const now=clock.now();
+    const payloadId=idGenerator.next();
+    const sealed=await payloadSealer.seal({
+      ownerUserId:record.owner_user_id,payloadId,purpose:"whatsapp-outbound",
+      plaintext:JSON.stringify({v:1,text:privacy.reply}),keyId:activeSealKeyId
+    });
+    const statements=[db.prepare(`INSERT INTO interpretation_handling
+      (interpretation_id,owner_user_id,task_id,reply_kind,handled_at) VALUES(?,?,NULL,'informational',?)`)
+      .bind(record.interpretation_id,record.owner_user_id,now),
+      ...privacy.statements,
+      outboundPayload(db,sealed,now),
+      outboundMessage(db,{
+        messageId:replyOutboundId,conversationId:record.conversation_id,ownerUserId:record.owner_user_id,
+        payloadId,idempotencyKey:"intake:"+record.interpretation_id+":reply",createdAt:now
+      }),
+      ...privacy.afterOutbound];
+    try {
+      await db.batch(statements);
+      return Object.freeze({status:"handled",interpretationId:record.interpretation_id,taskId:null,replyKind:"informational"});
+    } catch(error) {
+      if (uniqueConflict(error)) {
+        const existing=await db.prepare("SELECT interpretation_id FROM interpretation_handling WHERE interpretation_id=?")
+          .bind(record.interpretation_id).first();
+        if (existing) return Object.freeze({status:"already_handled",interpretationId:record.interpretation_id});
+      }
+      throw error;
+    }
+  }
+
   return Object.freeze({
     async handleOne(interpretationId) {
       if (enabled!=="on") return Object.freeze({status:"disabled"});
@@ -263,6 +298,13 @@ export function createD1IntakeHandler({
       } catch { throw new Error("INTAKE_RESULT_UNAVAILABLE"); }
       const checked=validateInterpretation(raw,{registry:capabilityRegistry});
       if (!checked.valid) throw new Error("INTAKE_RESULT_INVALID");
+      if (privacyCommands && !checked.value.flags.includes("emergency")) {
+        const replyOutboundId=idGenerator.next();
+        let privacy=null;
+        try { privacy=await privacyCommands.tryHandle({record,replyOutboundId}); }
+        catch { console.warn("PRIVACY_COMMAND_FAILED"); }
+        if (privacy) return executePrivacy(record,privacy,replyOutboundId);
+      }
       const openClarification=checked.value.kind==="clarify"
         ? await loadOpenClarification(record.owner_user_id) : null;
       return execute(record,checked.value,openClarification,true);
