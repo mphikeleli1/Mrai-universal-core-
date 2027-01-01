@@ -225,3 +225,33 @@ This append-only correction records B's explicit confirmation that PR #98's boun
 - **Honesty boundary:** Questions and guidance are fixed and general. This milestone does not claim role-specific vacancy research, AI coaching, interview outcome prediction or professional advice. Candidate answers are not rewritten or embellished.
 - **Non-goals:** No runtime registration, WhatsApp, real candidate data, persistence, logging, uploads, vacancy search, matching, applications, employer features, migrations, deployment, paid services or spending.
 - **Review / merge:** Exact-head CI and independent review pending; no merge approval requested or granted.
+
+
+## JOB-014 milestone — synthetic vacancy discovery and evidence evaluation
+
+- **Date opened:** 1 January 2027 (SAST)
+- **Status:** IN_PROGRESS — implementation prepared; exact-head CI and independent review pending.
+- **B's explicit start approval:** The assistant proposed “Broad job-vacancy discovery and verification — jobseeker side only”; B replied “Go”. See JOB-014 in `docs/DECISION_LOG.md`.
+- **Scope:** Pure deterministic evaluator for synthetic vacancy evidence: strict input validation, official-source authority marker, 24-hour freshness, open/closed/expired/suspicious classification, possible duplicate grouping without merging/deleting, transparent report counts and incomplete-coverage marker.
+- **Implementation:** `src/core/jobs/vacancy-discovery.js`.
+- **Tests:** `tests/jobs-vacancy-discovery.test.js`, synthetic vacancy records only.
+- **Source research and boundary:** `docs/JOBS_VACANCY_DISCOVERY.md` records South African public source categories and explicitly leaves automated access disabled pending terms/permission review. The helper cannot prove that a source adapter fetched a page or independently establish source ownership.
+- **Non-goals:** No live search, scraping, external API/connector, runtime registration, real candidate data, persistence, candidate matching/ranking, applications, employer features, migrations, deployment, paid services or spending.
+- **Review / merge:** Exact-head CI and independent review pending; no merge approval requested or granted.
+
+
+## JOB-014 policy decision — vacancy freshness windows
+
+- **Date:** 1 January 2027 (SAST)
+- **Decision:** B approved JOB-015: checks less than 24 hours old can support verified-open status; checks 24 through 72 hours old require rechecking; checks older than 72 hours are unverified leads until rechecked; passed closing dates are expired.
+- **B's exact approval:** “Ok...approved.”
+- **Implementation:** Updating the synthetic evaluator, boundary tests and vacancy-discovery documentation on `feat/jobs-vacancy-discovery-verification`.
+- **Approval boundary:** Product-policy approval only. No live source integration, candidate-facing activation, merge, deployment, external fetching or spending is authorised.
+
+
+## JOB-016 — expiry precedence correction
+
+- **Date:** 1 January 2027 (SAST)
+- **Change:** Expiry now determines the primary status before closed/suspicious classifications. Fee and credential warnings are preserved separately.
+- **Regression coverage:** Expired + closed, expired + fee request, and expired + sensitive credential request.
+- **Status:** Implemented on PR #104; exact-head CI and independent re-review pending.
