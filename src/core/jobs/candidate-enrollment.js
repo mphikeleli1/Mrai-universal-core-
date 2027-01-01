@@ -57,6 +57,7 @@ export function createJobsCandidateEnrollmentService({ repository, idGenerator, 
       const consentId = id(idGenerator.next(), "Consent ID");
       const result = await repository.createWithConsent({
         candidateId, consentId, consentRequestId: consentEvidence.requestId, ownerUserId,
+        createdAt,
         purpose: consentEvidence.purpose,
         noticeVersion: consentEvidence.noticeVersion,
         acceptedAt: consentEvidence.acceptedAt
