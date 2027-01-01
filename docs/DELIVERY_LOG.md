@@ -273,3 +273,14 @@ This append-only correction records B's explicit confirmation that PR #98's boun
 - **Approval boundary:** JOB-017 narrowly amends JOB-012 to permit isolated synthetic SQLite test persistence only. No production persistence, migration, live data, runtime activation, vacancy fetching, application, WhatsApp, deployment, spending or paid service is authorised.
 - **Tests / CI:** Not yet verified on the exact branch head. No PASS is claimed.
 - **Independent review / merge:** Not yet performed or approved. B's separate merge approval remains required.
+
+
+### JOB-017 follow-up — expiry and payload enforcement — 1 January 2027 (SAST)
+
+- **Change:** Reads and activity updates now fail closed at `expires_at <= now`; an expired record cannot be read or renewed before purge.
+- **Payload rules:** Exact schemas are enforced for all seven record types. Audit/deletion metadata is restricted to bounded identifiers, enumerated values and canonical timestamps. Unexpected fields, free text, CV content and match-result data are rejected.
+- **Regression coverage:** Read and touch immediately before, exactly at and after expiry; expired-record non-renewal; invalid payloads for each record type; attempted match-result field injection; CV/free-text rejection in audit and deletion metadata.
+- **Earlier CV versions:** Latest three only per owner; each expires 12 calendar months after its own last activity.
+- **Scoring documentation:** Experience is all-or-nothing (15 or 0); skills and qualifications remain proportional.
+- **Status:** Implementation and documentation corrections committed on PR #105. Exact-head CI for the corrected commit is pending; no PASS is claimed until GitHub reports success on that exact head.
+- **Independent review / merge:** Independent review status remains subject to B's decision; no merge or deployment approval is granted.
