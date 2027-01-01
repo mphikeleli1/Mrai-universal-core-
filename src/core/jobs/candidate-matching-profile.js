@@ -21,7 +21,13 @@ function normalise(value) { return value.normalize("NFKC").toLocaleLowerCase("en
 function list(value,label,max,allowed=null) {
   if(value===undefined) value=[];
   if(!Array.isArray(value) || value.length>max) throw new TypeError(label+" is invalid");
-  const result=value.map(item=>text(item,label));
+  const result=[];
+  for(let i=0;i<value.length;i++) {
+    const d=Object.getOwnPropertyDescriptor(value,String(i));
+    if(!d || !d.enumerable || !Object.hasOwn(d,"value")) throw new TypeError(label+" must contain only dense data items");
+    result.push(text(d.value,label));
+  }
+  if(Reflect.ownKeys(value).length!==value.length+1) throw new TypeError(label+" must not contain extra array properties");
   if(new Set(result.map(normalise)).size!==result.length) throw new TypeError(label+" contains duplicates");
   if(allowed && result.some(item=>!allowed.includes(item))) throw new TypeError(label+" contains an unsupported value");
   return Object.freeze(result);
