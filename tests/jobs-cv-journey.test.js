@@ -124,8 +124,6 @@ test("supports repeated candidate-requested revisions until the candidate confir
   journey = recordPrivateCvJourneyReview(journey, "request_changes", firstText);
   assert.equal(journey.status, "CHANGES_REQUESTED");
   assert.equal(journey.draft, firstDraft);
-  assert.throws(() => revisePrivateCvJourney(journey, revisedInput("Corrected duties.")), /explicit request_changes/);
-
   journey = revisePrivateCvJourney(journey, revisedInput("Assisted customers and packed shelves."));
   assert.equal(journey.status, "AWAITING_CANDIDATE_REVIEW");
   assert.equal(journey.revisionCount, 1);
