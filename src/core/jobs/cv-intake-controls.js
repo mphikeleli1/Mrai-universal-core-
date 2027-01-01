@@ -28,14 +28,24 @@ function copySession(session) {
   }
   record(session.answers, ["name", "workHistory", "education", "skills"], "CV answers");
   record(session.progress, ["nameProvided", "workHistoryComplete", "educationComplete", "skillsComplete"], "CV progress");
+  for (const key of ["nameProvided", "workHistoryComplete", "educationComplete", "skillsComplete"]) {
+    if (typeof session.progress[key] !== "boolean") throw new TypeError("CV progress has an invalid shape");
+  }
   getNextCvIntakeStep(session.progress);
   const answers = { name: session.answers.name, workHistory: [], education: [], skills: [] };
   if (answers.name !== null && typeof answers.name !== "string") throw new TypeError("CV name answer is invalid");
   for (const section of Object.keys(SECTIONS)) {
     const items = session.answers[section];
-    if (!Array.isArray(items) || items.length > 20) throw new TypeError(section + " answers are invalid");
+    if (!Array.isArray(items) || items.length > 20 || Reflect.ownKeys(items).length !== items.length + 1) {
+      throw new TypeError(section + " answers are invalid");
+    }
     for (let i = 0; i < items.length; i += 1) {
-      const item = items[i];
+      const descriptor = Object.getOwnPropertyDescriptor(items, String(i));
+      if (!descriptor || !descriptor.enumerable ||
+          !Object.prototype.hasOwnProperty.call(descriptor, "value")) {
+        throw new TypeError(section + " answers are invalid");
+      }
+      const item = descriptor.value;
       record(item, SECTIONS[section], section + " answer");
       answers[section].push({ ...item });
     }
@@ -92,7 +102,7 @@ export function changeCvIntakeAnswer(session, section, index, answer) {
       throw new TypeError("CV name answer is invalid");
     }
     copy.answers.name = answer;
-    copy.progress.nameProvided = false;
+    copy.progress.nameProvided = true;
     return result(copy);
   }
   if (!Object.prototype.hasOwnProperty.call(SECTIONS, section) || !Number.isInteger(index) ||
