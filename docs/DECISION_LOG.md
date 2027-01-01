@@ -149,3 +149,10 @@ B's exact reply was: “Go”, on 1 January 2027 (SAST), in response to the requ
 - **Payload enforcement:** Each synthetic record type has an exact allow-listed payload shape. Audit and deletion/expiry records contain only bounded identifiers, enumerated metadata and canonical timestamps; free-form text and CV content are rejected. Match results cannot be persisted under any record type.
 - **Scoring clarification:** Experience receives all 15 points only when the minimum is met; otherwise it receives zero. Skill and qualification groups remain proportional.
 - **Scope:** Test-only synthetic persistence and documentation. No production schema, migration, live data, runtime activation, merge or deployment is authorised by this follow-up.
+
+
+### JOB-017 review-evidence clarification — 1 January 2027 (SAST)
+
+- **B's exact recommendation acknowledgement:** “I agree with your recommendation”.
+- **Timestamp:** 1 January 2027, 4:26 PM SAST.
+- **Meaning:** Records B's acknowledgement of the recommendation referenced in the conversation. It is not a merge approval for PR #105 and does not authorise deployment, production persistence, migrations or live actions.
