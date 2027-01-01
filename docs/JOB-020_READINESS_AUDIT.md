@@ -63,3 +63,40 @@ The following must be inspected and recorded before declaring A0/A/B complete:
 ## 6. Explicit non-actions
 
 This audit does not authorise or perform production migrations, deployment, live flag changes, live Jobs registration, real CV collection, vacancy fetching, WhatsApp Jobs messaging, portal navigation, application submission, paid services or spending. The existing WhatsApp channel is not changed.
+
+
+## 7. Detailed dependency evidence — 1 January 2027
+
+### Shared Core and channel foundations
+
+- **Batch A:** PR #2 is merged at `780715f003dd71f4aa9ae88252521ff339e87765`. Its recorded validation includes `npm ci`, 45/45 Node tests, migration validation and 8/8 isolated local D1 tests. This is historical PR evidence, not a fresh full-suite run on today's main.
+- **Batch B:** PR #3 is merged at `1f8391bc01fc81831160e449c6972b47fe72f355`. Its exact PR-head Actions run #51962889172 completed successfully. This establishes the general Green API ingress/outbox foundation; it does not establish Jobs-specific authentication or application approval binding.
+- **AI gate / capability catalogue:** the current Worker runtime creates the shared channel runtime and uses the versioned capability catalogue. The catalogue still marks `cv_and_applications` as `intake_only`; its description says document creation and submission are not yet available.
+- **Jobs runtime integration:** `src/infrastructure/channel/runtime.js` imports the shared catalogue and generic intake handler, but does not import or register the Jobs CV, vacancy, matching, preparation or lifecycle modules. Those modules remain standalone domain helpers, not an active WhatsApp Jobs journey.
+- **UsageGate settlement:** PR #62, “Fix atomic UsageGate cost settlement”, remains open and unmerged at exact head `0f20c060e7b6a81994a2a7a3b1da4fbc44915ebb`. Exact-head Actions run #52736712924 succeeded, but no independent review is recorded. This is an unresolved shared-Core correctness item; it must be reviewed and resolved before declaring the UsageGate foundation fully closed.
+
+### Revision 9 phase status
+
+- **Phase A0 / IRR:** Decision Log entries R9-001 through R9-005 remain unresolved, proposed, not authorised or not evidenced complete. These cover the IRR approach, encrypted payload schema, key management, M1–M6 migrations and counsel decisions C0–C4 plus special information, children's data, retention and handoff-only. The continuity record requires these before later live-data phases.
+- **Phase A:** G1 and G2 have merged foundations. G2 is PR #65 at merge commit `18a712f5b55b287aef9b9ea27a3ad3ac94bc8e05`. G3, G4 and G5 are not evidenced complete; the live G3-L gate remains separate.
+- **Phase B:** NSFAS N1–N4 are not evidenced complete. No claim is made that Phase B is ready.
+- The Revision 9 continuity record is a historical handover and explicitly says repository state must be checked; the Decision Log is the current authority for unresolved decisions.
+
+### Privacy foundation status
+
+- **P1:** PR #88 merged at `71331268ff7977f2e46be0d1dc94e09e83191968`; data map and privacy/log guard tests are present.
+- **P2:** PR #90 merged at `2518055412c537dba9083922655c051109d23f12`; migration 0010 and the controlled erasure repository exist. The PR states no live entry point calls `eraseSubject`, and migration 0010 was not applied to the live database.
+- **P4:** PR #91 merged at `9d9a07fe87dcc891e549cf65fb697599dcd9fc3d`; migration 0011 and the see/delete command path exist behind `PRIVACY_COMMANDS`, off by default. The PR records that migration 0011 was not applied, the setting was not enabled, and the handler path lacks a full database test. PR #92 adds reviewed SQL copies only; it does not apply either migration.
+- **P3:** PR #93 adds a proposal only. Retention periods are not approved and the scheduled audited retention mechanism is not built.
+- **P5:** PR #93 adds a proposal only. Information Officer, deputy, contacts and emergency operator are blank; counsel confirmation and a practice exercise remain outstanding.
+- Consequently P1/P2/P4 code presence must not be mistaken for live privacy readiness. P3/P5 and the A0 legal/storage decisions remain release blockers for real candidate data.
+
+### Verification boundary
+
+This audit has inspected repository files and GitHub PR/Actions metadata. It has **not** run `npm ci`, `npm run check` or `npm run test:d1` against the current main head. No full-current-main test pass is claimed. No production database, provider, secret, live flag, Worker deployment or WhatsApp traffic was touched.
+
+## 8. Current conclusion
+
+The shared channel is live, but the Jobs destination is not. The CV catalogue entry is still intake-only; the Jobs modules are not registered in the Worker runtime; there is no live vacancy-source adapter or application executor. The hard prerequisites are still Phase A0, remaining Phase A/B gates, approved privacy/retention/incident readiness, real WhatsApp approval binding and resolution of the open UsageGate settlement issue.
+
+The next safe work is not to activate Jobs. It is to close the documented decision and review gaps in dependency order, then build the Jobs runtime integration behind synthetic tests and dormant flags. Every production migration, real-data collection, live Jobs message/flag, deployment and external application submission still requires separate B approval.
