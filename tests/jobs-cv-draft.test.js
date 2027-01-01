@@ -115,3 +115,51 @@ test("renderer rejects collections larger than the shared item limit", () => {
   assert.throws(() => renderPrivateCvDraft(tooManyEducationItems), /not ready/);
   assert.throws(() => renderPrivateCvDraft(tooManySkills), /not ready/);
 });
+
+
+test("rejects accessor properties without executing their getters", () => {
+  let getterCalls = 0;
+  const input = { name: "Sam Example" };
+  Object.defineProperty(input, "workHistory", {
+    enumerable: true,
+    get() { getterCalls += 1; return []; }
+  });
+  assert.throws(() => buildPrivateCvDraft(input), /invalid shape/);
+  assert.equal(getterCalls, 0);
+
+  const item = { description: "Candidate statement" };
+  Object.defineProperty(item, "role", {
+    enumerable: true,
+    get() { getterCalls += 1; return "Worker"; }
+  });
+  assert.throws(() => buildPrivateCvDraft({ name: "Sam", workHistory: [item] }), /invalid shape/);
+  assert.equal(getterCalls, 0);
+});
+
+test("rejects sparse arrays and accessor array entries", () => {
+  const sparse = [];
+  sparse.length = 1;
+  assert.throws(() => buildPrivateCvDraft({ name: "Sam", skills: sparse }), /dense data items/);
+
+  let getterCalls = 0;
+  const skills = [];
+  Object.defineProperty(skills, "0", {
+    enumerable: true,
+    get() { getterCalls += 1; return { text: "Skill", origin: "candidate" }; }
+  });
+  assert.throws(() => buildPrivateCvDraft({ name: "Sam", skills }), /dense data items/);
+  assert.equal(getterCalls, 0);
+});
+
+test("rejects control characters in candidate text fields", () => {
+  assert.throws(() => buildPrivateCvDraft({ name: "Sam\\nExample" }), /Candidate name is invalid/);
+  assert.throws(() => buildPrivateCvDraft({
+    name: "Sam", workHistory: [{ role: "Worker", description: "Line\\nbreak" }]
+  }), /Work description is invalid/);
+  assert.throws(() => buildPrivateCvDraft({
+    name: "Sam", education: [{ qualification: "Grade 12", details: "Bad\\u0000text" }]
+  }), /Education details is invalid/);
+  assert.throws(() => buildPrivateCvDraft({
+    name: "Sam", skills: [{ text: "Bad\\u007fskill", origin: "candidate" }]
+  }), /Skill is invalid/);
+});

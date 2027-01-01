@@ -7,9 +7,20 @@ const MAX_INSTITUTION = 160;
 const MAX_SKILL = 160;
 
 function record(value, allowedKeys, label) {
-  if (!value || typeof value !== "object" || Array.isArray(value) ||
-      Object.keys(value).some(key => !allowedKeys.includes(key))) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
     throw new TypeError(label + " has an invalid shape");
+  }
+  const prototype = Object.getPrototypeOf(value);
+  if (prototype !== Object.prototype && prototype !== null) {
+    throw new TypeError(label + " has an invalid shape");
+  }
+  for (const key of Reflect.ownKeys(value)) {
+    const descriptor = Object.getOwnPropertyDescriptor(value, key);
+    if (typeof key !== "string" || !allowedKeys.includes(key) ||
+        !descriptor || !descriptor.enumerable ||
+        !Object.prototype.hasOwnProperty.call(descriptor, "value")) {
+      throw new TypeError(label + " has an invalid shape");
+    }
   }
 }
 function requiredText(value, max, label) {
@@ -26,9 +37,21 @@ function optionalText(value, max, label) {
 function list(value, label) {
   if (value === undefined) return [];
   if (!Array.isArray(value) || value.length > MAX_ITEMS) {
-    throw new TypeError(label + " must be an array of at most " + MAX_ITEMS + " items");
+    throw new TypeError(label + " must be an array of at most " + MAX_ITEMS + " dense items");
   }
-  return value;
+  const values = [];
+  for (let index = 0; index < value.length; index += 1) {
+    const descriptor = Object.getOwnPropertyDescriptor(value, String(index));
+    if (!descriptor || !descriptor.enumerable ||
+        !Object.prototype.hasOwnProperty.call(descriptor, "value")) {
+      throw new TypeError(label + " must contain only dense data items");
+    }
+    values.push(descriptor.value);
+  }
+  if (Reflect.ownKeys(value).length !== value.length + 1) {
+    throw new TypeError(label + " must not contain extra array properties");
+  }
+  return values;
 }
 function freeze(value) {
   if (Array.isArray(value)) {
