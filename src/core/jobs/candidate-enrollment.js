@@ -1,18 +1,11 @@
 import { isAuthenticatedChannelIdentityContext } from "../channel/identity-context.js";
+import { isJobsCandidateConsentEvidence } from "./candidate-consent.js";
 
-const PURPOSE = "CV_AND_JOB_SEARCH";
-const NOTICE_VERSION = "jobs-candidate-consent-v1";
-
-function exactRecord(value, keys, label) {
-  if (!value || typeof value !== "object" || Array.isArray(value)) throw new TypeError(label + " is invalid");
-  const proto = Object.getPrototypeOf(value);
-  if (proto !== Object.prototype && proto !== null) throw new TypeError(label + " is invalid");
-  for (const key of Reflect.ownKeys(value)) {
-    const d = Object.getOwnPropertyDescriptor(value, key);
-    if (typeof key !== "string" || !keys.includes(key) || !d || !d.enumerable ||
-        !Object.prototype.hasOwnProperty.call(d, "value")) throw new TypeError(label + " has an unexpected field");
+function id(value, label) {
+  if (typeof value !== "string" || !/^[A-Za-z0-9][A-Za-z0-9_-]{2,99}$/u.test(value)) {
+    throw new TypeError(label + " is invalid");
   }
-  for (const key of keys) if (!Object.hasOwn(value, key)) throw new TypeError(label + " is missing " + key);
+  return value;
 }
 function timestamp(value, label) {
   if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/u.test(value) ||
@@ -21,18 +14,11 @@ function timestamp(value, label) {
   }
   return value;
 }
-function id(value, label) {
-  if (typeof value !== "string" || !/^[A-Za-z0-9][A-Za-z0-9_-]{2,99}$/u.test(value)) {
-    throw new TypeError(label + " is invalid");
-  }
-  return value;
-}
 
 /**
- * Candidate enrolment is only available after the shared ingress has issued a
- * trusted identity context. Consent is explicit and purpose-specific.
- * Persistence is delegated to a Core-owned repository; this service never
- * accepts candidate/owner IDs from the AI or user message.
+ * Candidate enrolment requires both a trusted shared-ingress identity and
+ * one-time Core-issued evidence that the exact Core-owned consent notice was
+ * presented and accepted. It never accepts an AI proposal or a raw boolean.
  */
 export function createJobsCandidateEnrollmentService({ repository, idGenerator, clock }) {
   if (typeof repository?.getByOwner !== "function" ||
@@ -45,14 +31,16 @@ export function createJobsCandidateEnrollmentService({ repository, idGenerator, 
   }
 
   return Object.freeze({
-    async enroll({ identityContext, consent }) {
+    async enroll({ identityContext, consentEvidence }) {
       if (!isAuthenticatedChannelIdentityContext(identityContext)) {
         throw new TypeError("A trusted ingress identity context is required");
       }
-      exactRecord(consent, ["accepted", "purpose", "noticeVersion"], "Candidate consent");
-      if (consent.accepted !== true || consent.purpose !== PURPOSE ||
-          consent.noticeVersion !== NOTICE_VERSION) {
-        throw new Error("Explicit current CV and job-search consent is required");
+      if (!isJobsCandidateConsentEvidence(consentEvidence)) {
+        throw new TypeError("Core-issued candidate consent evidence is required");
+      }
+      if (consentEvidence.ownerUserId !== identityContext.ownerUserId ||
+          consentEvidence.purpose !== "CV_AND_JOB_SEARCH") {
+        throw new Error("Candidate consent does not match this authenticated identity and purpose");
       }
       const ownerUserId = identityContext.ownerUserId;
       const existing = await repository.getByOwner(ownerUserId);
@@ -62,12 +50,14 @@ export function createJobsCandidateEnrollmentService({ repository, idGenerator, 
         candidateId: existing.candidateId
       });
 
-      const createdAt = timestamp(clock.now(), "Candidate enrolment time");
+      timestamp(clock.now(), "Candidate enrolment time");
       const candidateId = id(idGenerator.next(), "Candidate ID");
       const consentId = id(idGenerator.next(), "Consent ID");
       const result = await repository.createWithConsent({
-        candidateId, consentId, ownerUserId, purpose: PURPOSE,
-        noticeVersion: NOTICE_VERSION, acceptedAt: createdAt
+        candidateId, consentId, ownerUserId,
+        purpose: consentEvidence.purpose,
+        noticeVersion: consentEvidence.noticeVersion,
+        acceptedAt: consentEvidence.acceptedAt
       });
       const saved = await repository.getByOwner(ownerUserId);
       if (!saved) throw new Error("Candidate enrolment did not persist");
