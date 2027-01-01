@@ -284,3 +284,16 @@ This append-only correction records B's explicit confirmation that PR #98's boun
 - **Scoring documentation:** Experience is all-or-nothing (15 or 0); skills and qualifications remain proportional.
 - **Status:** Implementation and documentation corrections committed on PR #105. Exact-head CI for the corrected commit is pending; no PASS is claimed until GitHub reports success on that exact head.
 - **Independent review / merge:** Independent review status remains subject to B's decision; no merge or deployment approval is granted.
+
+
+## JOB-018 — synthetic private candidate application preparation
+
+- **Date opened:** 1 January 2027 (SAST)
+- **Status:** IMPLEMENTATION PREPARED — exact-head CI and independent review pending.
+- **B's explicit start approval:** B replied “Yes...go” to the proposed substantial Candidate Application Preparation milestone. See JOB-018 in `docs/DECISION_LOG.md`.
+- **Scope:** Pure deterministic preparation of a private application package from a selected vacancy, candidate-confirmed CV, candidate-written application answers and candidate-supplied cover-letter statements.
+- **Implementation:** `src/core/jobs/application-preparation.js` re-evaluates supplied vacancy evidence at the operation time, requires fresh `VERIFIED_OPEN` status and an HTTPS application URL, requires exact-text candidate confirmation of the current CV, rejects unknown/duplicate question IDs, identifies missing required answers and composes a fixed cover-letter template without adding candidate claims. The package can be rendered and reviewed against exact displayed text.
+- **Tests:** `tests/jobs-application-preparation.test.js`, synthetic fixtures only. Exact-head CI must be verified before any PASS is claimed.
+- **Meaning of package confirmation:** Confirms only the private package. Submission remains `NOT_SUBMITTED` and requires a separate authenticated, candidate-specific approval method.
+- **Non-goals:** No real candidate data/CVs, live vacancy fetching, external form navigation, browser automation, uploads, application submission, employer features, WhatsApp, runtime registration, production persistence, migrations, deployment, paid services or spending.
+- **Review / merge:** Independent review and exact-head CI pending; no merge approval requested or granted.

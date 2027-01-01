@@ -156,3 +156,14 @@ B's exact reply was: “Go”, on 1 January 2027 (SAST), in response to the requ
 - **B's exact recommendation acknowledgement:** “I agree with your recommendation”.
 - **Timestamp:** 1 January 2027, 4:26 PM SAST.
 - **Meaning:** Records B's acknowledgement of the recommendation referenced in the conversation. It is not a merge approval for PR #105 and does not authorise deployment, production persistence, migrations or live actions.
+
+
+### JOB-018 — synthetic private candidate application preparation — 1 January 2027 (SAST)
+
+- **Status:** APPROVED_BY_B — start/scope approval only.
+- **Assistant's exact scope presented:** “Candidate Application Preparation — turning a selected, currently verified vacancy and the candidate's confirmed CV into a tailored private application package.” The described package includes vacancy/employer details, the selected candidate-confirmed CV, application-question answers based only on candidate-provided information, a private cover-letter draft using only accepted candidate claims, explicit missing-information flags, and candidate review/correction/confirmation.
+- **B's exact start approval:** “Yes...go”.
+- **Scope:** Build a substantial pure deterministic application-preparation helper and synthetic tests. Recheck the supplied vacancy evidence at preparation time; require fresh VERIFIED_OPEN evidence and a validated official application URL. Require the exact current CV to be candidate-confirmed. Accept answers only for known application-question identifiers, preserve candidate wording, identify missing required answers, and never invent an answer. Assemble a fixed cover-letter template only from candidate-supplied statements. Render the full package for private review and bind the review response to the exact displayed text.
+- **Meaning of confirmation:** Candidate confirmation applies only to the private application package. It does not authorise sending or submission.
+- **Boundaries:** Synthetic fixtures only. No real candidate data/CVs, live vacancy fetching, external form navigation, browser automation, uploads, application submission, employer features, WhatsApp, runtime registration, production persistence, migrations, deployment, paid services or spending. No change to the unresolved separate WhatsApp application-approval requirement.
+- **Approval meaning:** Start/scope approval only; not merge approval, submission approval, deployment approval, migration approval or permission for live actions.
