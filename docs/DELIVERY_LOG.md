@@ -297,3 +297,18 @@ This append-only correction records B's explicit confirmation that PR #98's boun
 - **Meaning of package confirmation:** Confirms only the private package. Submission remains `NOT_SUBMITTED` and requires a separate authenticated, candidate-specific approval method.
 - **Non-goals:** No real candidate data/CVs, live vacancy fetching, external form navigation, browser automation, uploads, application submission, employer features, WhatsApp, runtime registration, production persistence, migrations, deployment, paid services or spending.
 - **Review / merge:** Independent review and exact-head CI pending; no merge approval requested or granted.
+
+
+## JOB-019 — candidate-authorised application lifecycle (synthetic-only)
+
+- **Date opened:** 1 January 2027 (SAST).
+- **Status:** IMPLEMENTATION IN PROGRESS — exact-head CI and independent review pending.
+- **B's start approval:** “Yes”; scope and the candidate-specific WhatsApp approval decision are recorded in `docs/DECISION_LOG.md`.
+- **Branch:** `feat/jobs-candidate-authorised-submission-tracking`.
+- **Implementation:** `src/core/jobs/application-lifecycle.js` contains the synthetic approval request, simulated inbound-reply evaluator, final vacancy/approval recheck and immutable lifecycle reducer.
+- **Approval rule:** Exact trimmed `approved` from the E.164 number bound to the request, after request creation and strictly before explicit expiry, for the exact current package and candidate/application. `YES`, extra wording, wrong number, expiry and package changes are rejected. No live WhatsApp message is sent.
+- **Lifecycle:** Candidate-owned request/approval/pause/resume/queue/cancel/withdraw actions; withdrawal invalidates approval and queued work; duplicate action IDs are idempotent and conflicting reuse is rejected; outcomes carry `VERIFIED`, `CANDIDATE_REPORTED` or `SIMULATED` evidence labels.
+- **Tests:** `tests/jobs-application-lifecycle.test.js`, invented synthetic data only.
+- **Documentation:** `docs/JOBS_APPLICATION_LIFECYCLE.md`; JOB-011 wording/open items updated in `docs/JOBS_PHASE_ONE_DECISIONS.md`.
+- **Safety boundary:** The final evaluator can return only simulated-handoff readiness and always reports live submission disabled. No sender, portal executor, runtime registration, production persistence/schema/migration, live vacancy access, real candidate data, WhatsApp, deployment, paid service or spending.
+- **Review / merge:** Exact-head CI and independent review pending. No merge approval requested or granted.
