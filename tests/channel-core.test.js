@@ -7,6 +7,7 @@ import { inboundEventContract } from "../src/core/contracts/inbound-event.js";
 import { outboundMessageContract } from "../src/core/contracts/outbound-message.js";
 import { deliveryEvidenceContract } from "../src/core/contracts/delivery-evidence.js";
 import { createChannelIngress } from "../src/core/channel/ingress-orchestrator.js";
+import { isAuthenticatedChannelIdentityContext } from "../src/core/channel/identity-context.js";
 
 const at = "2026-12-26T08:00:00.000Z";
 
@@ -116,6 +117,10 @@ test("ingress checks every configured HMAC key and seals with the active seal ke
   });
   const result = await ingress.receive({});
   assert.equal(result.status, "received");
+  assert.equal(isAuthenticatedChannelIdentityContext(result.identityContext), true);
+  assert.equal(result.identityContext.ownerUserId, "user-1");
+  assert.equal(result.identityContext.conversationId, "conversation-1");
+  assert.equal(isAuthenticatedChannelIdentityContext({ ...result.identityContext }), false);
   assert.deepEqual(lookedUp, [
     { keyId: "hmac-old", lookupHash: "hmac-old:27820001111" },
     { keyId: "hmac-new", lookupHash: "hmac-new:27820001111" }
