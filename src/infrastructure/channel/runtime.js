@@ -21,10 +21,14 @@ import { selectUsageGate } from "../interpretation/usage-gates.js";
 import { createD1UsageGate } from "../interpretation/d1-usage-gate.js";
 import { createD1TaskRepository } from "../d1/task-repository.js";
 import { createD1ProfileRepository } from "../d1/profile-repository.js";
+import { createD1ErasureRepository } from "../d1/erasure-repository.js";
+import { createD1PrivacyRepository } from "../d1/privacy-repository.js";
 import { CAPABILITY_CATALOGUE } from "../../core/capabilities/catalogue.v1.js";
 import { createD1IntakeContextProvider } from "../intake/context-provider.js";
 import { createD1IntakeHandler } from "../intake/handler.js";
 import { createProfilePersonaliser } from "../intake/profile-personaliser.js";
+import { createPrivacyCommands } from "../intake/privacy-commands.js";
+import { createPrivacyEraser } from "../intake/privacy-eraser.js";
 import { createIntakeSweeper } from "../intake/sweeper.js";
 
 export function createChannelRuntime(env, { fetchImpl = fetch, telemetry = null } = {}) {
@@ -96,13 +100,23 @@ export function createChannelRuntime(env, { fetchImpl = fetch, telemetry = null 
   });
   const profileRepository = createD1ProfileRepository(env.DB);
   const profilePersonaliser = createProfilePersonaliser({db:env.DB,payloadSealer,profileRepository});
+  // Privacy commands ("what do you keep about me", "delete my data") stay off unless the flag
+  // PRIVACY_COMMANDS is "on". They need migrations 0010 and 0011 on the database first.
+  const privacyEnabled = env.PRIVACY_COMMANDS === "on";
+  const privacyRepository = privacyEnabled ? createD1PrivacyRepository(env.DB) : null;
+  const privacyCommands = privacyEnabled ? createPrivacyCommands({
+    db:env.DB,payloadSealer,privacyRepository,hasher:hmac,hmacKeyId:activeHmacKeyId,clock,idGenerator
+  }) : null;
+  const privacyEraser = privacyEnabled ? createPrivacyEraser({
+    privacyRepository,erasureRepository:createD1ErasureRepository(env.DB),clock,idGenerator
+  }) : null;
   const intakeHandler = createD1IntakeHandler({
     db:env.DB,taskRepository,payloadSealer,activeSealKeyId,clock,idGenerator,
-    capabilityRegistry,enabled:intakeEnabled?"on":"off",profilePersonaliser
+    capabilityRegistry,enabled:intakeEnabled?"on":"off",profilePersonaliser,privacyCommands
   });
   const intakeSweeper = createIntakeSweeper({
     db:env.DB,handler:intakeHandler,taskRepository,clock,idGenerator,
-    enabled:intakeEnabled?"on":"off"
+    enabled:intakeEnabled?"on":"off",privacyEraser
   });
   const interpretationSweeper = createInterpretationSweeper({
     jobRepository:interpretationJobs,runner:interpretationRunner,usageGate,failureReplyService,
