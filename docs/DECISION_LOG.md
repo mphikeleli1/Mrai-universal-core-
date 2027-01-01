@@ -125,3 +125,34 @@ B's exact reply was: “Go”, on 1 January 2027 (SAST), in response to the requ
 - **Rule:** A passed closing date determines the primary status as `EXPIRED`, regardless of simultaneous source-closed, fee-requested or sensitive-credential-requested evidence. Fee and credential warnings remain separately represented in the evaluation's `warnings` array.
 - **Basis:** Independent review of PR #104 identified that the prior evaluator checked suspicious/closed flags before expiry, violating JOB-015's “always expired” rule.
 - **Scope:** Synthetic evaluator, regression tests and documentation only. No live integration, merge or deployment authorised.
+
+
+
+### JOB-017 — candidate-to-vacancy matching and isolated synthetic persistence — 1 January 2027 (SAST)
+
+- **Status:** APPROVED_BY_B — start/scope approval only.
+- **Assistant's exact consolidated scope presented:** “PR #105 — Candidate-to-Vacancy Matching with Synthetic Persistence”, retaining all seven original matching requirements and adding isolated test-database persistence, the specified retention schedule, expiry, access controls and deletion coverage.
+- **B's exact approval:** “Approved”.
+- **Matching scope:** Deterministic comparison of candidate-provided skills, qualifications and experience against vacancy requirements; location, work arrangement and candidate preferences; strong/possible/poor match categories; explicit match and missing-requirement reasons; no invented or upgraded candidate claims; separate verified-open versus unverified/recheck evidence labels; transparent weighted reasons, not unexplained AI scores.
+- **Persistence scope:** Synthetic records only in an isolated SQLite test database. Matching remains separate from storage. Persist synthetic approved inputs/supporting records under the supplied retention schedule; do not store match results. Recompute matches on demand. Test expiry, owner-scoped access, individual deletion and metadata-only audit/deletion records.
+- **Retention schedule:** In-progress CV answers 30 days after last activity; confirmed private CV draft 12 months after last activity or earlier deletion; retain at most the latest three earlier CV versions; interview practice answers 90 days; vacancy evidence 24–72 hours according to freshness policy (test store maximum 72 hours); match results never stored; security/audit logs 12 months from creation with no CV content; deletion/expiry records 12 months with IDs and dates only.
+- **Open design decisions:** Candidate deletion behavior beyond individual-record deletion, backup purge timing and legal holds remain unresolved; no defaults are invented. Counsel review is not a project gate for this synthetic-only milestone, as expressly included in the approved scope. This is not a legal conclusion or live-data approval.
+- **Narrow JOB-012 amendment:** This approval adds isolated synthetic SQLite test persistence only. It does not authorise production persistence, production schema, migrations, encryption/key changes, production connections or live personal-data storage. All other JOB-012 and JOB-011 restrictions remain unchanged.
+- **Boundaries:** No live candidate records, real CVs, live vacancy fetching, AI-controlled decisions, applications, employer features, WhatsApp, runtime registration, deployment, paid services or spending.
+- **Approval meaning:** Authorises starting this synthetic-only work package. It is not merge, deployment, migration, live-action or spending approval.
+
+
+### JOB-017 follow-up — retention and payload enforcement — 1 January 2027 (SAST)
+
+- **Earlier CV versions:** Confirmed retention wording: keep at most the latest three earlier versions per owner; each version expires 12 calendar months after its own last-activity timestamp.
+- **Expiry enforcement:** A record is unreadable and cannot be renewed when its expiry timestamp is less than or equal to the operation time, even if the purge has not run.
+- **Payload enforcement:** Each synthetic record type has an exact allow-listed payload shape. Audit and deletion/expiry records contain only bounded identifiers, enumerated metadata and canonical timestamps; free-form text and CV content are rejected. Match results cannot be persisted under any record type.
+- **Scoring clarification:** Experience receives all 15 points only when the minimum is met; otherwise it receives zero. Skill and qualification groups remain proportional.
+- **Scope:** Test-only synthetic persistence and documentation. No production schema, migration, live data, runtime activation, merge or deployment is authorised by this follow-up.
+
+
+### JOB-017 review-evidence clarification — 1 January 2027 (SAST)
+
+- **B's exact recommendation acknowledgement:** “I agree with your recommendation”.
+- **Timestamp:** 1 January 2027, 4:26 PM SAST.
+- **Meaning:** Records B's acknowledgement of the recommendation referenced in the conversation. It is not a merge approval for PR #105 and does not authorise deployment, production persistence, migrations or live actions.

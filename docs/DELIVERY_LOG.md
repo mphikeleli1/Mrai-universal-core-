@@ -255,3 +255,32 @@ This append-only correction records B's explicit confirmation that PR #98's boun
 - **Change:** Expiry now determines the primary status before closed/suspicious classifications. Fee and credential warnings are preserved separately.
 - **Regression coverage:** Expired + closed, expired + fee request, and expired + sensitive credential request.
 - **Status:** Implemented on PR #104; exact-head CI and independent re-review pending.
+
+
+
+## JOB-017 — candidate-to-vacancy matching with isolated synthetic persistence
+
+- **Date opened:** 1 January 2027 (SAST)
+- **Status:** IN_PROGRESS — implementation prepared on a feature branch; exact-head CI and independent review not yet completed.
+- **B's explicit start approval:** B replied “Approved” to the consolidated PR #105 scope retaining all seven matching requirements and adding synthetic SQLite test persistence and the supplied retention schedule. See JOB-017 in docs/DECISION_LOG.md.
+- **Repository / branch:** mphikeleli1/Mrai-universal-core- / feat/jobs-candidate-vacancy-matching-persistence.
+- **Starting commit:** b419bdaa304b6fc3696494a0f2fd67fb1379c16f (PR #104 merge commit on main).
+- **Matching implementation:** src/core/jobs/vacancy-matching.js. Pure deterministic exact-normalised comparison; fixed published weights and thresholds; explicit matched/missing reasons; mandatory blockers for missing required qualifications and insufficient minimum experience; deterministic ordering; vacancy evidence kept separate from candidate fit; no AI, application preparation or stored match results.
+- **Matching tests:** tests/jobs-vacancy-matching.test.js, synthetic fixtures only.
+- **Synthetic persistence implementation:** tests/helpers/jobs-synthetic-store.js uses a caller-supplied isolated SQLite database. Tests use an in-memory SQLite database; owner-scoped read/update/delete operations and record-by-record expiry are covered. No production adapter, schema or migration is created.
+- **Retention tests:** tests/jobs-synthetic-store.test.js covers 30-day CV intake, 12-calendar-month private CV drafts, at most three earlier CV versions, 90-day interview practice, 72-hour maximum vacancy-evidence retention, 12-calendar-month metadata-only audit logs and deletion/expiry records, no match-result persistence, owner isolation, individual deletion and expiry purge.
+- **Documentation:** docs/JOBS_CANDIDATE_MATCHING_AND_RETENTION.md records scoring, evidence boundaries, retention and unresolved deletion/backup/legal-hold decisions.
+- **Approval boundary:** JOB-017 narrowly amends JOB-012 to permit isolated synthetic SQLite test persistence only. No production persistence, migration, live data, runtime activation, vacancy fetching, application, WhatsApp, deployment, spending or paid service is authorised.
+- **Tests / CI:** Not yet verified on the exact branch head. No PASS is claimed.
+- **Independent review / merge:** Not yet performed or approved. B's separate merge approval remains required.
+
+
+### JOB-017 follow-up — expiry and payload enforcement — 1 January 2027 (SAST)
+
+- **Change:** Reads and activity updates now fail closed at `expires_at <= now`; an expired record cannot be read or renewed before purge.
+- **Payload rules:** Exact schemas are enforced for all seven record types. Audit/deletion metadata is restricted to bounded identifiers, enumerated values and canonical timestamps. Unexpected fields, free text, CV content and match-result data are rejected.
+- **Regression coverage:** Read and touch immediately before, exactly at and after expiry; expired-record non-renewal; invalid payloads for each record type; attempted match-result field injection; CV/free-text rejection in audit and deletion metadata.
+- **Earlier CV versions:** Latest three only per owner; each expires 12 calendar months after its own last activity.
+- **Scoring documentation:** Experience is all-or-nothing (15 or 0); skills and qualifications remain proportional.
+- **Status:** Implementation and documentation corrections committed on PR #105. Exact-head CI for the corrected commit is pending; no PASS is claimed until GitHub reports success on that exact head.
+- **Independent review / merge:** Independent review status remains subject to B's decision; no merge or deployment approval is granted.
