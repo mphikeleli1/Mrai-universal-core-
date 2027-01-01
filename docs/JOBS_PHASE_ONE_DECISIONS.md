@@ -20,13 +20,13 @@ Related entries already recorded: JOB-001 (free to candidates, no fees or paid p
 | ID | Decision | Status |
 |---|---|---|
 | JOB-010 | **Plain language enforced in one place.** One message catalogue owned by the Core, one wording rules file, one check at the outbox, and one automated test. The AI gate may identify what needs clarification and propose the meaning or information required. The Core controls the final user-facing message and renders it using approved wording. The AI cannot independently send messages, bypass the Core or perform actions. AI-drafted documents remain private drafts requiring candidate approval. | APPROVED_BY_B |
-| JOB-011 | **Position of Jobs in the build order.** Jobs and CV is a destination in the shared Core (Phase C in the Revision 9 sequence), not a separate engine. Jobs follows the roadmap's dependency order: Phase A0, Phase A and Phase B must first meet their approved completion criteria. The following are additional Jobs-specific prerequisites, not replacements for those earlier phases: the plain-language message layer (JOB-010); an approved method for the candidate to approve an application on WhatsApp (typed YES is never approval, and the current channel supports only text and location); and the retention and privacy foundation for any live personal-data collection. | APPROVED_BY_B |
+| JOB-011 | **Position of Jobs in the build order.** Jobs and CV is a destination in the shared Core (Phase C in the Revision 9 sequence), not a separate engine. Jobs follows the roadmap's dependency order: Phase A0, Phase A and Phase B must first meet their approved completion criteria. The following are additional Jobs-specific prerequisites, not replacements for those earlier phases: the plain-language message layer (JOB-010); the candidate-specific WhatsApp application approval protocol recorded under JOB-019 (the candidate replies exactly `approved` from the number bound to that application request, before its explicit expiry, against the exact displayed package; the current channel supports only text and location); and the retention and privacy foundation for any live personal-data collection. | APPROVED_BY_B |
 
 The approved CV intake plan is in docs/JOBS_CV_INTAKE_PLAN.md.
 
 ## 3. Open items for Jobs
 
-- Approval method for applications on WhatsApp (see JOB-011).
+- Live authentication and activation of the JOB-019 approval protocol remain gated by JOB-011 prerequisites; the synthetic helper does not prove real webhook identity or candidate number control.
 - How a vacancy is judged genuine and currently open (JOB-009): source provenance, freshness window, duplicate posts across sources, expiry, and the checks required before preparation and before sending. These criteria are not yet specified.
 - Whether AI matching or ranking of candidates counts as profiling under POPIA section 58, which counsel must confirm before live use.
 - Retention period for stored CVs and profiles, and deletion on request.
@@ -71,3 +71,16 @@ On 1 January 2027 (SAST), B approved PR #105's consolidated scope for determinis
 - No production schema, migration, encryption/key change, production connection, live candidate data, live vacancy fetching, runtime activation, application, employer feature, WhatsApp, deployment, paid service or spending is authorised.
 
 All other JOB-011 and JOB-012 live-use prerequisites and restrictions remain in force.
+
+
+## 2C. JOB-019 — candidate-specific application approval decision and synthetic implementation
+
+On 1 January 2027 (SAST), B approved the candidate-specific approval protocol and the synthetic-only JOB-019 implementation scope.
+
+- For one application, the candidate is shown the vacancy and exact application package (CV, answers and cover letter), then replies exactly `approved`.
+- The reply must originate from the candidate's own number bound to that request and arrive before its explicit expiry. The request is tied to the exact package and application; changed package or another job requires a new request.
+- The synthetic evaluator rejects `YES`, extra wording, another number, expired replies, changed packages and mismatched candidate/application ownership.
+- The lifecycle supports candidate approval, pause/resume, withdrawal (including after approval), queued cancellation and outcome records labelled `VERIFIED`, `CANDIDATE_REPORTED` or `SIMULATED`.
+- This is a synthetic product-rule implementation, not proof of live WhatsApp webhook authentication, candidate number ownership, message delivery or read status.
+- No live submission, WhatsApp sending, real candidate data, production persistence/schema/migration, runtime registration, deployment, paid service or spending is authorised. JOB-011 A0/A/B, JOB-010 message-layer and privacy/retention prerequisites remain mandatory before live Jobs use.
+
