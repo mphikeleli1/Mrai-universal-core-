@@ -86,3 +86,10 @@ test("key-wrap authentication binds the payload identity and key version", async
   await assert.rejects(() => sealer.open({ ...record, keyId: "seal-new" }));
   await assert.rejects(() => sealer.open({ ...record, wrappedDekNonceB64: "AAAAAAAAAAAAAAAA" }));
 });
+
+test("handles large bounded payloads without argument-stack expansion", async () => {
+  const sealer = createEnvelopePayloadSealer({ keyProvider: provider(), cryptoImpl: webcrypto });
+  const plaintext = "x".repeat(256 * 1024);
+  const record = await sealer.seal({ ...base, plaintext });
+  assert.equal((await sealer.open(record)).length, plaintext.length);
+});
