@@ -12,11 +12,19 @@ The general WhatsApp channel already operates. That does not mean the Jobs desti
 
 1. `src/infrastructure/channel/runtime.js` constructs the shared ingress, interpretation, usage, intake and privacy services. It does not import or register the Jobs CV, matching, vacancy, application-preparation or application-lifecycle modules.
 2. The capability catalogue still marks `cv_and_applications` as `intake_only`. Its user-facing text says document creation and submission are not available.
-3. `src/core/channel/ingress-orchestrator.js` derives the sender number from the provider event, HMAC-looks it up against an active channel route, requires an active identity through the D1 route repository, and assigns the route's `ownerUserId` to the inbound event. This branch additionally returns a process-local opaque identity context after successful persistence; Jobs owner checks require that context. It does not provide a self-service candidate enrolment or number-change verification flow.
+3. `src/core/channel/ingress-orchestrator.js` derives the sender number from the provider event, HMAC-looks it up against an active channel route, requires an active identity through the D1 route repository, and assigns the route's `ownerUserId` to the inbound event. This branch additionally returns a process-local opaque identity context after successful persistence; Jobs owner checks require that context. Raw message text is held outside the context in a private WeakMap for consent phrase evaluation and is not serialised. It does not provide a self-service candidate enrolment or number-change verification flow.
 4. Inbound message content is sealed and persisted by the existing ingress path. The repository's Revision 9 record documents the mismatch between immutable `protected_payloads` rows and deletion expectations. The existing privacy command path is flag-gated and depends on migrations 0010 and 0011; it is not proof that every Jobs data class has a complete live retention/deletion lifecycle.
 5. The JOB-019 application approval helper is explicitly synthetic: it labels its channel `SIMULATED_WHATSAPP_ONLY`, never sends a live approval request and always returns `liveSubmissionAllowed: false`.
 6. Vacancy source registry and manual lead-intake work do not constitute a live vacancy fetcher or proof that a vacancy is currently open. A source's presence in a registry does not establish permission to automate access.
 7. JOB-018/019 and the current end-to-end journey work were developed under synthetic-only scope. Their tests do not authorise live candidate records or execution.
+
+## Corrections recorded in PR #114
+
+- Payload erasure always blanks content and wrapped-key fields, even when an erasure timestamp was already written by a partial operation.
+- Inbound message text is not an enumerable or serialisable identity-context property; the trusted ingress keeps it in a private WeakMap for consent evaluation only.
+- Consent evidence is consumed after persistence is confirmed. Failed writes remain retryable; concurrent replay for the same persisted consent request is idempotent.
+- Consent phrase matching ignores letter case only; wording remains exact.
+- Expired process-local pending requests are pruned during request creation and acceptance. This is housekeeping, not durable storage.
 
 ## Release blockers — must be demonstrated, not assumed
 
