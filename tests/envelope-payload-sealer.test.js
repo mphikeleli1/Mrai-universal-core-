@@ -155,3 +155,22 @@ test("decrypted plaintext byte buffer is wiped after open returns", async () => 
   assert.ok(lastDecryptedBuffer instanceof ArrayBuffer);
   assert.ok(Array.from(new Uint8Array(lastDecryptedBuffer)).every(byte => byte === 0));
 });
+
+test("seal wipes encoded plaintext when encryption fails after allocation", async () => {
+  let plaintextBuffer;
+  const cryptoImpl = {
+    getRandomValues: webcrypto.getRandomValues.bind(webcrypto),
+    subtle: {
+      importKey: (...args) => webcrypto.subtle.importKey(...args),
+      encrypt: async (algorithm, keyMaterial, data) => {
+        plaintextBuffer = data;
+        throw new Error("simulated encryption failure");
+      },
+      decrypt: (...args) => webcrypto.subtle.decrypt(...args)
+    }
+  };
+  const sealer = createEnvelopePayloadSealer({ keyProvider: provider(), cryptoImpl });
+  await assert.rejects(() => sealer.seal(base), /simulated encryption failure/u);
+  assert.ok(plaintextBuffer instanceof Uint8Array);
+  assert.ok(Array.from(plaintextBuffer).every(byte => byte === 0));
+});
