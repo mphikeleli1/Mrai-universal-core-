@@ -93,12 +93,12 @@ export function createEnvelopePayloadSealer({ keyProvider, cryptoImpl = globalTh
   }
   async function unwrapDek(record) {
     const rawKek = await keyProvider.getEncryptionKey(record.keyId);
-    const kek = await importAesKey(rawKek, ["decrypt"]);
-    const combined = new Uint8Array([
-      ...decode(record.wrappedDekCiphertextB64, "Wrapped DEK"),
-      ...decode(record.wrappedDekAuthTagB64, "Wrapped DEK tag")
-    ]);
     try {
+      const kek = await importAesKey(rawKek, ["decrypt"]);
+      const combined = new Uint8Array([
+        ...decode(record.wrappedDekCiphertextB64, "Wrapped DEK"),
+        ...decode(record.wrappedDekAuthTagB64, "Wrapped DEK tag")
+      ]);
       const clear = await cryptoImpl.subtle.decrypt({
         name: "AES-GCM",
         iv: decode(record.wrappedDekNonceB64, "Wrapped DEK nonce"),
