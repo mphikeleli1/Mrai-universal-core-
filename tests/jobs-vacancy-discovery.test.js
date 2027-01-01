@@ -85,9 +85,28 @@ test("fails closed when the check timestamp is in the future", () => {
   assert.equal(result.status, "UNVERIFIED_LEAD");
   assert.equal(result.reason, "CHECK_TIME_IS_IN_FUTURE");
 });
-test("filters closed and expired vacancies", () => {
+test("filters closed and expired vacancies with expiry taking precedence", () => {
   assert.equal(evaluateVacancyEvidence(vacancy({ listingStatus: "CLOSED" }), NOW).status, "CLOSED");
   assert.equal(evaluateVacancyEvidence(vacancy({ closingAt: "2027-01-01T11:59:59Z" }), NOW).status, "EXPIRED");
+  const expiredAndClosed = evaluateVacancyEvidence(vacancy({
+    listingStatus: "CLOSED", closingAt: "2027-01-01T11:59:59Z"
+  }), NOW);
+  assert.equal(expiredAndClosed.status, "EXPIRED");
+  assert.equal(expiredAndClosed.reason, "CLOSING_DATE_PASSED");
+});
+test("expiry takes precedence over a jobseeker fee warning without losing the warning", () => {
+  const result = evaluateVacancyEvidence(vacancy({
+    closingAt: "2027-01-01T11:59:59Z", feeRequired: true
+  }), NOW);
+  assert.equal(result.status, "EXPIRED");
+  assert.deepEqual(result.warnings, ["JOBSEEKER_FEE_REQUESTED"]);
+});
+test("expiry takes precedence over a credential warning without losing the warning", () => {
+  const result = evaluateVacancyEvidence(vacancy({
+    closingAt: "2027-01-01T11:59:59Z", sensitiveCredentialsRequested: true
+  }), NOW);
+  assert.equal(result.status, "EXPIRED");
+  assert.deepEqual(result.warnings, ["SENSITIVE_CREDENTIALS_REQUESTED"]);
 });
 test("flags jobseeker fees and sensitive credential requests as suspicious", () => {
   assert.equal(evaluateVacancyEvidence(vacancy({ feeRequired: true }), NOW).status, "SUSPICIOUS");
