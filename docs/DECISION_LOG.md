@@ -96,3 +96,14 @@ B's exact reply was: “Go”, on 1 January 2027 (SAST), in response to the requ
 - **Scope:** A substantial, pure in-memory interview preparation journey for jobseekers: candidate-selected target role and interview format; a fixed general interview question set; candidate-written answers; preserved prior answer attempts; practice status; pause/resume; explicit skip/reopen controls; progress; completion; and a private practice guide.
 - **Boundaries:** Synthetic test data only. No AI-generated assessment or answer writing, runtime registration, WhatsApp, real candidate data, persistence, logging, uploads, vacancy search, matching, applications, employer-side features, migrations, deployment, paid services or spending.
 - **Approval meaning:** Start/scope approval only. It is not merge approval, deployment approval, migration approval or approval for live actions.
+
+
+### JOB-014 — synthetic vacancy discovery and evidence evaluation — 1 January 2027 (SAST)
+
+- **Assistant's stated next milestone:** “Broad job-vacancy discovery and verification — jobseeker side only. Cast a wide net, but distinguish verified vacancies from unverified leads.”
+- **B's exact start approval:** “Go”.
+- **Scope:** Build a substantial, pure deterministic Jobs vacancy-evidence evaluator using invented synthetic vacancy records. Classify source-backed listings as verified-open, recheck-required, unverified lead, closed, expired or suspicious; validate evidence fields and HTTPS URLs; group possible duplicates without deleting or merging; produce transparent counts and mark coverage incomplete.
+- **Boundary:** Evidence is accepted only from a future reviewed source adapter. This helper does not itself fetch pages or prove source authority. The initial freshness window is 24 hours. Only a confirmed official employer/government source with a fresh check and explicit open status can be classified verified-open. Job boards, recruiters and social posts remain unverified alone.
+- **Source research:** Government Jobs, DPSA vacancy circular, Department of Employment and Labour/ESSA, employer career pages, and job boards named in official government guidance are documented as sources to investigate. No source scraping/API access is enabled; permissions and terms must be checked first.
+- **Explicit exclusions:** No live vacancy search, scraping, source API, external connector, runtime registration, real candidate data, persistence, logging of candidate information, uploads, candidate matching/ranking, application preparation/submission, employer features, migrations, deployment, paid services or spending.
+- **Approval meaning:** Start/scope approval only. It is not merge approval or permission for live search, external access, deployment or candidate-facing actions.
