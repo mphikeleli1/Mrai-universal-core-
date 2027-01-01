@@ -910,7 +910,10 @@ for(const loop of ["upper-bound","reconciliation"]) {
       await assertSettlementStartingState(reservation.reservationId);
       await breakSettlementWindow(brokenWindow,reservation.reservationId);
       if(loop==="upper-bound") clockValue="2026-12-28T21:04:00.000Z";
-      await assert.doesNotReject(() => gate().sweep(),"settlement sweep must not throw");
+      const sweep=await gate().sweep();
+      assert.equal(sweep.skipped,1);
+      assert.equal(sweep.settle_blocked,1);
+      assert.equal(sweep.settle_race_skipped,0);
       const status=await db.prepare("SELECT status FROM usage_reservations WHERE reservation_id=?").bind(reservation.reservationId).first();
       const ledgerKind=loop==="upper-bound"?"COST_SETTLED_UPPER_BOUND":"COST_RECONCILED";
       const ledgerCount=(await db.prepare("SELECT COUNT(*) AS n FROM usage_ledger WHERE reservation_id=? AND kind=?")
