@@ -175,7 +175,7 @@ export function createApplicationLifecycle(input) {
 export function transitionApplicationLifecycle(current, action) {
   exactRecord(current, ["version", "applicationId", "candidateId", "packageFingerprint", "status",
     "pausedFrom", "approvalStatus", "queueStatus", "outcomes", "events", "submission"], "Lifecycle record");
-  exactRecord(action, ["actionId", "action", "actorCandidateId", "occurredAt", "outcome", "evidenceClass"], "Lifecycle action");
+  exactRecord(action, ["actionId", "action", "actorCandidateId", "occurredAt", "outcome", "evidenceClass", "approval"], "Lifecycle action");
   const actionId = boundedText(action.actionId, 100, "Action ID");
   const at = action.occurredAt;
   canonicalTime(at, "Action time");
@@ -192,6 +192,7 @@ export function transitionApplicationLifecycle(current, action) {
   if (action.action !== "RECORD_OUTCOME" && (action.outcome !== null || action.evidenceClass !== null)) {
     throw new TypeError("Outcome fields are only valid for outcome actions");
   }
+  if (action.action !== "APPROVE" && action.approval !== null) throw new TypeError("Approval evidence is only valid for approval actions");
   let status = current.status, pausedFrom = current.pausedFrom;
   let approvalStatus = current.approvalStatus, queueStatus = current.queueStatus;
   let outcomes = current.outcomes;
@@ -201,6 +202,14 @@ export function transitionApplicationLifecycle(current, action) {
       status = "AWAITING_APPROVAL"; approvalStatus = "PENDING"; break;
     case "APPROVE":
       if (status !== "AWAITING_APPROVAL" || approvalStatus !== "PENDING") throw new Error("Application is not awaiting approval");
+      exactRecord(action.approval, ["status", "applicationId", "candidateId", "packageFingerprint", "approvedAt", "expiresAt", "liveSubmissionAllowed"], "Approval evidence");
+      if (action.approval.status !== "APPROVED_FOR_SIMULATION_ONLY" ||
+          action.approval.applicationId !== current.applicationId || action.approval.candidateId !== current.candidateId ||
+          action.approval.packageFingerprint !== current.packageFingerprint || action.approval.liveSubmissionAllowed !== false ||
+          canonicalTime(action.occurredAt, "Approval action time") < canonicalTime(action.approval.approvedAt, "Approval time") ||
+          canonicalTime(action.occurredAt, "Approval action time") >= canonicalTime(action.approval.expiresAt, "Approval expiry")) {
+        throw new Error("Candidate approval evidence does not match this application or is expired");
+      }
       status = "APPROVED_FOR_SIMULATION_ONLY"; approvalStatus = "APPROVED_FOR_SIMULATION_ONLY"; break;
     case "PAUSE":
       if (!["PREPARED", "AWAITING_APPROVAL", "APPROVED_FOR_SIMULATION_ONLY", "QUEUED"].includes(status)) throw new Error("Application cannot be paused");
