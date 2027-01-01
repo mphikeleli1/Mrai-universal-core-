@@ -5,6 +5,7 @@ import {
   completePrivateCvJourneySection,
   createPrivateCvJourney,
   deletePrivateCvJourneyAnswer,
+  getPrivateCvJourneyNextStep,
   pausePrivateCvJourney,
   preparePrivateCvJourneyReview,
   recordPrivateCvJourneyReview,
@@ -216,4 +217,28 @@ test("rejects unsupported sections and malformed candidate answers", () => {
   let journey = startPrivateCvJourney(createPrivateCvJourney());
   assert.throws(() => completePrivateCvJourneySection(journey, "employer", true), /section is invalid/);
   assert.throws(() => answerPrivateCvJourney(journey, "name", null, " "), /Candidate name is invalid/);
+});
+
+
+test("exposes stable next-stage identifiers without generating user-facing wording", () => {
+  let journey = createPrivateCvJourney();
+  assert.equal(getPrivateCvJourneyNextStep(journey), "start");
+  journey = startPrivateCvJourney(journey);
+  assert.equal(getPrivateCvJourneyNextStep(journey), "name");
+  journey = answerPrivateCvJourney(journey, "name", null, "Sam Example");
+  assert.equal(getPrivateCvJourneyNextStep(journey), "work_history");
+  journey = completePrivateCvJourneySection(journey, "workHistory");
+  assert.equal(getPrivateCvJourneyNextStep(journey), "education");
+  journey = completePrivateCvJourneySection(journey, "education");
+  assert.equal(getPrivateCvJourneyNextStep(journey), "skills");
+  journey = completePrivateCvJourneySection(journey, "skills");
+  assert.equal(getPrivateCvJourneyNextStep(journey), "review");
+  journey = preparePrivateCvJourneyReview(journey);
+  assert.equal(getPrivateCvJourneyNextStep(journey), "candidate_review");
+  journey = recordPrivateCvJourneyReview(journey, "request_changes", journey.reviewText);
+  assert.equal(getPrivateCvJourneyNextStep(journey), "revision");
+  journey = revisePrivateCvJourney(journey, revisedInput("Candidate's revised statement."));
+  assert.equal(getPrivateCvJourneyNextStep(journey), "candidate_review");
+  journey = recordPrivateCvJourneyReview(journey, "confirm_correct", journey.reviewText);
+  assert.equal(getPrivateCvJourneyNextStep(journey), "complete");
 });
