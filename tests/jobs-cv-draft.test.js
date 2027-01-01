@@ -163,3 +163,12 @@ test("rejects control characters in candidate text fields", () => {
     name: "Sam", skills: [{ text: "Bad\u007fskill", origin: "candidate" }]
   }), /Skill is invalid/);
 });
+
+
+test("rejects Unicode line and paragraph separators in candidate text", () => {
+  assert.throws(() => buildPrivateCvDraft({ name: "Sam\\u2028Example" }), /Candidate name is invalid/);
+  assert.throws(() => buildPrivateCvDraft({ name: "Sam\\u2029Example" }), /Candidate name is invalid/);
+  assert.throws(() => buildPrivateCvDraft({
+    name: "Sam", workHistory: [{ role: "Worker", description: "Line\\u2028break" }]
+  }), /Work description is invalid/);
+});

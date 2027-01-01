@@ -37,7 +37,7 @@ function optionalText(value, max, label) {
 function list(value, label) {
   if (value === undefined) return [];
   if (!Array.isArray(value) || value.length > MAX_ITEMS) {
-    throw new TypeError(label + " must be an array of at most " + MAX_ITEMS + " dense items");
+    throw new TypeError(label + " must be an array of at most " + MAX_ITEMS + " items");
   }
   const values = [];
   for (let index = 0; index < value.length; index += 1) {
@@ -71,6 +71,12 @@ function freeze(value) {
  * This is a pure preparation helper: it does not persist, log, send, match,
  * approve or submit anything. Candidate statements are kept as stated.
  * Suggested skills are included only after explicit candidate acceptance.
+ *
+ * Trust boundary: callers must pass fresh, trusted in-process data objects
+ * constructed by the deterministic Core from validated/decoded input. This
+ * helper is not a sandbox for hostile JavaScript objects. JavaScript provides
+ * no reliable, side-effect-free way to detect Proxy objects; do not pass
+ * caller-controlled objects, proxies, or objects with executable traps here.
  */
 export function buildPrivateCvDraft(input = {}) {
   record(input, ["name", "workHistory", "education", "skills"], "CV input");
