@@ -42,6 +42,8 @@ export function createJobsCandidateConsentFlow({
     throw new TypeError("Approved Jobs consent catalogue configuration is required");
   }
 
+  const pendingRequestByOwner = new Map();
+
   return Object.freeze({
     createRequest({ identityContext, requestId, createdAt, expiresAt }) {
       if (!isAuthenticatedChannelIdentityContext(identityContext)) {
@@ -64,7 +66,12 @@ export function createJobsCandidateConsentFlow({
         createdAt,
         expiresAt
       });
+      // Only the newest consent request for a candidate remains eligible.
+      // Replacing this entry immediately supersedes any earlier request.
+      const previous = pendingRequestByOwner.get(identityContext.ownerUserId);
+      if (previous) REQUESTS.delete(previous);
       REQUESTS.add(request);
+      pendingRequestByOwner.set(identityContext.ownerUserId, request);
       return request;
     },
 
@@ -75,8 +82,9 @@ export function createJobsCandidateConsentFlow({
       if (CONSUMED_REPLY_CONTEXTS.has(identityContext)) {
         throw new Error("Authenticated reply event has already been used for a consent request");
       }
-      if (!request || typeof request !== "object" || !REQUESTS.has(request)) {
-        throw new TypeError("A Core-issued pending consent request is required");
+      if (!request || typeof request !== "object" || !REQUESTS.has(request) ||
+          pendingRequestByOwner.get(identityContext.ownerUserId) !== request) {
+        throw new TypeError("A current, non-superseded Core-issued consent request is required");
       }
       if (request.ownerUserId !== identityContext.ownerUserId) {
         throw new Error("Consent request belongs to another Core identity");
@@ -96,6 +104,7 @@ export function createJobsCandidateConsentFlow({
       // This prevents one inbound reply from being replayed against overlapping requests.
       CONSUMED_REPLY_CONTEXTS.add(identityContext);
       REQUESTS.delete(request);
+      pendingRequestByOwner.delete(request.ownerUserId);
       const evidence = Object.freeze({
         version: 1,
         requestId: request.requestId,
