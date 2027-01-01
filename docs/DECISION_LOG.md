@@ -69,3 +69,10 @@ Copy this section for each new material decision.
 - **Supersedes / related entries:**
 
 Never change a proposal's status to APPROVED_BY_B based on assistant interpretation or silence.
+
+### Approval procedure for B's decisions
+
+- **Date:** 1 January 2027 (SAST)
+- **Status:** PROPOSED until B approves this entry in writing
+- **Decision owner:** B
+- **Decision:** For each decision needing B's approval, the assistant posts a numbered request naming the exact DECISION_LOG entry and commit. B approves by replying "approved" to that numbered request. The word counts only when it answers that request. It does not cover any other item, commit or future request.
