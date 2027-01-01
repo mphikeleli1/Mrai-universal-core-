@@ -42,14 +42,24 @@ export function createJobsCandidateEnrollmentService({ repository, idGenerator, 
           consentEvidence.purpose !== "CV_AND_JOB_SEARCH") {
         throw new Error("Candidate consent does not match this authenticated identity and purpose");
       }
-      if (!consumeJobsCandidateConsentEvidence(consentEvidence)) throw new Error("Candidate consent evidence has already been consumed");
       const ownerUserId = identityContext.ownerUserId;
       const existing = await repository.getByOwner(ownerUserId);
-      if (existing) return Object.freeze({
-        status: existing.consentStatus === "ACTIVE" && existing.candidateStatus === "ACTIVE"
-          ? "ALREADY_ENROLLED" : "RECOVERY_REQUIRED",
-        candidateId: existing.candidateId
-      });
+      if (existing) {
+        if (existing.consentRequestId === consentEvidence.requestId) {
+          consumeJobsCandidateConsentEvidence(consentEvidence);
+          return Object.freeze({
+            status: existing.consentStatus === "ACTIVE" && existing.candidateStatus === "ACTIVE"
+              ? "ALREADY_ENROLLED" : "RECOVERY_REQUIRED",
+            candidateId: existing.candidateId
+          });
+        }
+        consumeJobsCandidateConsentEvidence(consentEvidence);
+        return Object.freeze({ status: "RECOVERY_REQUIRED", candidateId: existing.candidateId });
+      }
+      if (!isJobsCandidateConsentEvidence(consentEvidence) ||
+          !consumeJobsCandidateConsentEvidence(consentEvidence)) {
+        throw new Error("Candidate consent evidence has already been consumed");
+      }
 
       const createdAt = timestamp(clock.now(), "Candidate enrolment time");
       const acceptedAt = timestamp(consentEvidence.acceptedAt, "Consent acceptance time");
@@ -65,6 +75,9 @@ export function createJobsCandidateEnrollmentService({ repository, idGenerator, 
       });
       const saved = await repository.getByOwner(ownerUserId);
       if (!saved) throw new Error("Candidate enrolment did not persist");
+      if (saved.consentRequestId !== consentEvidence.requestId) {
+        throw new Error("Candidate enrolment resolved to a different consent request");
+      }
       return Object.freeze({
         status: result?.created === true ? "ENROLLED" : "ALREADY_ENROLLED",
         candidateId: saved.candidateId,

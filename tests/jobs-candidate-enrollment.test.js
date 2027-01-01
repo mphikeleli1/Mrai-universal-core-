@@ -186,7 +186,7 @@ test("enrolment is idempotent and a concurrent duplicate cannot create a second 
   ]);
   assert.equal(results.filter(x => x.status === "ENROLLED").length, 1);
   assert.equal(results.filter(x => x.status === "ALREADY_ENROLLED").length, 1);
-  await assert.rejects(() => service.enroll({ identityContext, consentEvidence: evidence }), /already been consumed/u);
+  assert.equal((await service.enroll({ identityContext, consentEvidence: evidence })).status, "ALREADY_ENROLLED");
   assert.equal(db.prepare("SELECT COUNT(*) AS n FROM jobs_candidates WHERE owner_user_id='user-a'").get().n, 1);
   db.close();
 });

@@ -3,6 +3,7 @@ import { isAuthenticatedChannelIdentityContext } from "../channel/ingress-orches
 const PURPOSE = "CV_AND_JOB_SEARCH";
 const REQUESTS = new WeakSet();
 const ACCEPTED_EVIDENCE = new WeakSet();
+const CONSUMED_EVIDENCE = new WeakSet();
 
 function id(value, label) {
   if (typeof value !== "string" || !/^[A-Za-z0-9][A-Za-z0-9_-]{2,99}$/u.test(value)) {
@@ -102,11 +103,11 @@ export function createJobsCandidateConsentFlow({
 }
 
 export function consumeJobsCandidateConsentEvidence(value) {
-  if (!value || typeof value !== "object" || !ACCEPTED_EVIDENCE.has(value)) return false;
-  ACCEPTED_EVIDENCE.delete(value);
+  if (!value || typeof value !== "object" || !ACCEPTED_EVIDENCE.has(value) || CONSUMED_EVIDENCE.has(value)) return false;
+  CONSUMED_EVIDENCE.add(value);
   return true;
 }
 
 export function isJobsCandidateConsentEvidence(value) {
-  return Boolean(value && typeof value === "object" && ACCEPTED_EVIDENCE.has(value));
+  return Boolean(value && typeof value === "object" && (ACCEPTED_EVIDENCE.has(value) || CONSUMED_EVIDENCE.has(value)));
 }
