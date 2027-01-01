@@ -4,6 +4,9 @@ const PURPOSE = "CV_AND_JOB_SEARCH";
 const REQUESTS = new WeakSet();
 const ACCEPTED_EVIDENCE = new WeakSet();
 const CONSUMED_EVIDENCE = new WeakSet();
+// A trusted inbound event can authorize at most one pending consent request.
+// WeakSet identity is safe here because ingress issues one opaque context per persisted event.
+const CONSUMED_REPLY_CONTEXTS = new WeakSet();
 
 function id(value, label) {
   if (typeof value !== "string" || !/^[A-Za-z0-9][A-Za-z0-9_-]{2,99}$/u.test(value)) {
@@ -69,6 +72,9 @@ export function createJobsCandidateConsentFlow({
       if (!isAuthenticatedChannelIdentityContext(identityContext)) {
         throw new TypeError("A trusted ingress identity context is required");
       }
+      if (CONSUMED_REPLY_CONTEXTS.has(identityContext)) {
+        throw new Error("Authenticated reply event has already been used for a consent request");
+      }
       if (!request || typeof request !== "object" || !REQUESTS.has(request)) {
         throw new TypeError("A Core-issued pending consent request is required");
       }
@@ -86,6 +92,9 @@ export function createJobsCandidateConsentFlow({
       if (received < created || received >= expires || now >= expires || received > now) {
         throw new Error("Consent request is expired or reply time is invalid");
       }
+      // Consume the event only after every request-specific check succeeds.
+      // This prevents one inbound reply from being replayed against overlapping requests.
+      CONSUMED_REPLY_CONTEXTS.add(identityContext);
       REQUESTS.delete(request);
       const evidence = Object.freeze({
         version: 1,
