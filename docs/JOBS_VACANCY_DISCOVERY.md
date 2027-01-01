@@ -6,13 +6,13 @@ Help a candidate discover a wide range of vacancies while being honest about wha
 
 ## Evidence classes
 
-- **Verified open:** a reviewed source adapter has confirmed the employer/government source authority, the source explicitly reports the listing as open, and the source was checked within the last 24 hours. A closing date in the past always excludes it.
-- **Recheck required:** the last check is 24 hours old or older. It must not be shown as currently open until rechecked.
-- **Unverified lead:** found through a job board, recruiter, social post, unknown source, or without confirmed official-source authority/open status. It may be a lead for later checking, not a confirmed opening.
+- **Verified open:** a reviewed source adapter has confirmed the employer/government source authority, the source explicitly reports the listing as open, and the source was checked less than 24 hours ago. A closing date in the past always excludes it.
+- **Recheck required:** the last check is 24 hours old through exactly 72 hours old. It must not be shown as currently open until rechecked.
+- **Unverified lead:** found through a job board, recruiter, social post, unknown source, or without confirmed official-source authority/open status; or its last check is more than 72 hours old. It may be a lead for later checking, not a confirmed opening.
 - **Closed / expired:** the source marks it closed or its closing timestamp has passed.
 - **Suspicious:** the advert asks the jobseeker to pay a fee or requests sensitive credentials. Exclude it from recommendations and do not direct a candidate to provide those details.
 
-The 24-hour freshness window is a conservative proposed engineering rule, not a legal standard or a claim that every employer updates its page daily. It is implemented in this synthetic evaluator but remains a proposed product criterion: B must explicitly approve it before any live source integration or candidate-facing workflow relies on it.
+**B-approved freshness policy (1 January 2027):** a check less than 24 hours old may support verified-open status; checks from 24 hours through exactly 72 hours old require rechecking before the vacancy can be presented as currently open; checks older than 72 hours are downgraded to unverified leads until rechecked. This is a product freshness rule, not a legal standard or a claim that every employer updates its page daily. A closing date in the past always means expired. The rule does not authorise live source integration or candidate-facing activation by itself.
 
 ## South African source coverage to investigate
 
