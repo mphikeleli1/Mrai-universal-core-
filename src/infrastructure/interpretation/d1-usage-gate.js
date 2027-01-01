@@ -39,12 +39,12 @@ export function isUsageSettlementSentinelError(error) {
   let current=error;
   while(current!==null && current!==undefined) {
     if(typeof current==="string") {
-      if(/CHECK constraint failed:\\s*x\\s*=\\s*0/i.test(current)) return true;
+      if(/CHECK constraint failed:\s*x\s*=\s*0/i.test(current)) return true;
       break;
     }
     if((typeof current!=="object" && typeof current!=="function") || seen.has(current)) break;
     seen.add(current);
-    if(/CHECK constraint failed:\\s*x\\s*=\\s*0/i.test(String(current.message??""))) return true;
+    if(/CHECK constraint failed:\s*x\s*=\s*0/i.test(String(current.message??""))) return true;
     current=current.cause;
   }
   return false;
