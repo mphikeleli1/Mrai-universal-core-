@@ -91,3 +91,16 @@ test("does not include an unaccepted suggested skill", () => {
     { text: "Customer service", origin: "candidate" }
   ]);
 });
+
+test("fails safely when name completion is flagged but the name is missing", () => {
+  const complete = completedSession();
+  const inconsistent = {
+    ...complete,
+    answers: { ...complete.answers, name: null }
+  };
+
+  assert.throws(
+    () => preparePrivateCvIntakeReview(inconsistent),
+    /Candidate name is invalid/
+  );
+});
