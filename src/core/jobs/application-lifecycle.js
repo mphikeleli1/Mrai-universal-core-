@@ -129,6 +129,7 @@ export async function evaluateApplicationPreSubmission(input, cryptoImpl = globa
       input.lifecycleStatus === "CANCELLED") return fail("APPLICATION_NOT_ACTIVE");
   if (input.applicationPackage.candidateId !== input.candidateId ||
       input.applicationPackage.submission !== "NOT_SUBMITTED") return fail("PACKAGE_OWNER_OR_STATE_MISMATCH");
+  phone(input.candidatePhoneE164, "Candidate phone");
   const rendered = renderPrivateApplicationPackage(input.applicationPackage);
   if (rendered !== input.displayedPackageText) return fail("DISPLAYED_PACKAGE_MISMATCH");
   const evidence = evaluateVacancyEvidence(input.vacancyRecord, input.asOf);
