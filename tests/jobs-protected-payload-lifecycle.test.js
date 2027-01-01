@@ -55,7 +55,7 @@ async function setup() {
     idGenerator: { next: () => "payload-" + (++sequence) },
     clock: { now: () => now }, activeKeyId: "seal-old"
   });
-  return { db, payloadRepository, candidates, service, a: await trustedContext("owner-a"), b: await trustedContext("owner-b"), setNow(value) { now = value; } };
+  return { db, payloadRepository, candidates, service, sealer, a: await trustedContext("owner-a"), b: await trustedContext("owner-b"), setNow(value) { now = value; } };
 }
 
 test("creates encrypted owner-bound payloads; plaintext is absent from SQLite", async () => {
@@ -132,10 +132,11 @@ test("rejects altered authenticated metadata and purpose confusion", async () =>
   const s = await setup();
   const created = await s.service.create({ identityContext: s.a, purpose: PURPOSE, plaintext: "AAD test" });
   const stored = s.payloadRepository.getOwned({ payloadId: created.payloadId, ownerUserId: "owner-a", purpose: PURPOSE });
-  const altered = { ...stored, purpose: "CONFIRMED_PRIVATE_CV_DRAFT" };
-  await assert.rejects(() => s.service.read({ identityContext: s.a, payloadId: created.payloadId, purpose: "CONFIRMED_PRIVATE_CV_DRAFT" }));
+  const { candidateId, expiresAt, ...sealed } = stored;
+  await assert.rejects(() => s.sealer.open({ ...sealed, purpose: "CONFIRMED_PRIVATE_CV_DRAFT" }));
+  assert.equal(await s.service.read({ identityContext: s.a, payloadId: created.payloadId, purpose: "CONFIRMED_PRIVATE_CV_DRAFT" }), null);
   await assert.rejects(() => s.service.create({ identityContext: s.a, purpose: "UNLISTED", plaintext: "no" }), /not permitted/);
   assert.equal(stored.ownerUserId, "owner-a");
-  assert.equal(altered.purpose, "CONFIRMED_PRIVATE_CV_DRAFT");
+  assert.equal(sealed.purpose, PURPOSE);
   s.db.close();
 });
