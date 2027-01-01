@@ -6,6 +6,7 @@ const DECISIONS = Object.freeze([
   "VERIFIED_OPEN", "RECHECK_REQUIRED", "UNVERIFIED_LEAD", "CLOSED", "EXPIRED", "SUSPICIOUS"
 ]);
 const MAX_CHECK_AGE_MS = 24 * 60 * 60 * 1000;
+const MAX_RECHECK_AGE_MS = 72 * 60 * 60 * 1000;
 const MAX_TITLE = 200;
 const MAX_EMPLOYER = 160;
 const MAX_LOCATION = 160;
@@ -123,9 +124,12 @@ export function evaluateVacancyEvidence(input, asOf) {
   } else if (checked > now) {
     status = "UNVERIFIED_LEAD";
     reason = "CHECK_TIME_IS_IN_FUTURE";
+  } else if (now - checked > MAX_RECHECK_AGE_MS) {
+    status = "UNVERIFIED_LEAD";
+    reason = "SOURCE_CHECK_OLDER_THAN_72_HOURS";
   } else if (now - checked >= MAX_CHECK_AGE_MS) {
     status = "RECHECK_REQUIRED";
-    reason = "SOURCE_CHECK_OLDER_THAN_24_HOURS";
+    reason = "SOURCE_CHECK_24_TO_72_HOURS_OLD";
   } else if (record.listingStatus !== "OPEN") {
     status = "UNVERIFIED_LEAD";
     reason = "SOURCE_DID_NOT_CONFIRM_OPEN_STATUS";
@@ -191,6 +195,7 @@ export function buildVacancyDiscoveryReport(records, asOf) {
 
 export const VACANCY_EVIDENCE_POLICY = Object.freeze({
   maxCheckAgeHours: 24,
+  maxRecheckWindowHours: 72,
   verifiedSourceTypes: Object.freeze(["OFFICIAL_EMPLOYER", "OFFICIAL_GOVERNMENT"]),
   jobBoardCanBeVerifiedAlone: false,
   socialPostCanBeVerifiedAlone: false,
