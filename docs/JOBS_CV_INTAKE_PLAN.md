@@ -1,6 +1,6 @@
 # Jobs: CV Intake Plan
 
-**Status:** APPROVED_BY_B on 1 January 2027 (SAST), as a plan only. B replied "Approve this plan as written". This does not authorise code, migrations, deployment, live collection, messaging or spending. Build is blocked until the JOB-011 prerequisites are met.
+**Status:** APPROVED_BY_B on 1 January 2027 (SAST), as a product plan. B later approved a narrow early-build exception (JOB-012): pure CV-draft preparation code and automated tests using synthetic data only may be built before A0/A/B. This exception does not authorise runtime activation, persistence, real candidate data, migrations, deployment, WhatsApp messaging or spending.
 
 ## Scope
 
@@ -8,7 +8,7 @@ CV intake only. Out of scope: sending applications, finding vacancies, long-term
 
 ## Where it fits
 
-JOB-011 (approved): Jobs is a destination on the shared Core (Phase C). Phases A0, A and B must first meet their approved completion criteria. Additional prerequisites: the plain-language message layer (JOB-010), an approved WhatsApp method for approving an application, and the retention and privacy foundation for live personal data.
+JOB-011 remains the placement rule for live Jobs destination activation: Jobs is a destination on the shared Core (Phase C), and Phases A0, A and B must first meet their approved completion criteria. JOB-012 permits only isolated, pure, synthetic-data implementation ahead of those phases. Additional prerequisites for live personal-data use remain: the plain-language message layer (JOB-010), an approved WhatsApp method for approving an application, and the retention and privacy foundation.
 
 ## Steps
 
