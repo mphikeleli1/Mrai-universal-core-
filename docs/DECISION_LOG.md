@@ -167,3 +167,16 @@ B's exact reply was: “Go”, on 1 January 2027 (SAST), in response to the requ
 - **Meaning of confirmation:** Candidate confirmation applies only to the private application package. It does not authorise sending or submission.
 - **Boundaries:** Synthetic fixtures only. No real candidate data/CVs, live vacancy fetching, external form navigation, browser automation, uploads, application submission, employer features, WhatsApp, runtime registration, production persistence, migrations, deployment, paid services or spending. No change to the unresolved separate WhatsApp application-approval requirement.
 - **Approval meaning:** Start/scope approval only; not merge approval, submission approval, deployment approval, migration approval or permission for live actions.
+
+
+### JOB-019 — candidate-authorised application submission and tracking — 1 January 2027 (SAST)
+
+- **Status:** APPROVED_BY_B — start/scope approval only.
+- **Assistant's presented scope:** One substantial, synthetic-only milestone covering the application lifecycle, candidate approve/pause/withdraw/cancel controls, exact-package and vacancy rechecks, outcome tracking with evidence labels, and tests/documentation. The final scope explicitly included the WhatsApp approval method.
+- **B's exact start approval:** “Yes”.
+- **Candidate approval decision supplied by B:** For one application, the candidate sees the vacancy and exact package (CV, answers and cover letter), then replies exactly `approved` from the candidate's own number bound to that request. The approval is specific to that application and package, and expires after the explicit request expiry. A changed package, different job or later request requires a new approval request.
+- **Protocol interpretation:** The synthetic evaluator requires the exact trimmed phrase `approved`; it rejects `YES`, extra wording, a wrong number, a reply before the request, a reply at/after expiry, a changed package or mismatched candidate/application ownership. The expiry is an explicit input; this helper does not invent a live expiry duration.
+- **Implementation scope:** Pure synthetic approval-request and simulated-reply evaluators; exact package fingerprint binding; final vacancy/approval recheck that can return simulated-handoff readiness only; immutable in-memory lifecycle with candidate ownership, pause/resume, approval, simulated queue/cancellation, withdrawal after approval, idempotent action IDs and labelled outcomes (`VERIFIED`, `CANDIDATE_REPORTED`, `SIMULATED`).
+- **Critical limitation:** This product rule and pure helper do not prove real WhatsApp webhook authenticity, candidate control of a number, delivery/read status or provide a live authentication token. No sender, portal executor or live submission path is implemented.
+- **Boundaries:** Invented candidates, numbers, vacancies and packages only. No live WhatsApp sending, live submission, real candidate data, live vacancy fetching, portal navigation, employer features, production persistence/schema/migrations, runtime registration, deployment, paid services or spending. JOB-011 A0/A/B, JOB-010 message-layer and privacy/retention prerequisites remain mandatory before live Jobs use.
+- **Approval meaning:** Authorises starting JOB-019 only. It is not merge, deployment, migration, live activation, live sending, live submission or spending approval.
