@@ -180,3 +180,11 @@ B's exact reply was: “Go”, on 1 January 2027 (SAST), in response to the requ
 - **Critical limitation:** This product rule and pure helper do not prove real WhatsApp webhook authenticity, candidate control of a number, delivery/read status or provide a live authentication token. No sender, portal executor or live submission path is implemented.
 - **Boundaries:** Invented candidates, numbers, vacancies and packages only. No live WhatsApp sending, live submission, real candidate data, live vacancy fetching, portal navigation, employer features, production persistence/schema/migrations, runtime registration, deployment, paid services or spending. JOB-011 A0/A/B, JOB-010 message-layer and privacy/retention prerequisites remain mandatory before live Jobs use.
 - **Approval meaning:** Authorises starting JOB-019 only. It is not merge, deployment, migration, live activation, live sending, live submission or spending approval.
+
+
+### JOB-021 — PR #114 candidate consent and identity hardening — 1 January 2027 (SAST)
+
+- **Status:** B authorised implementation of the six review corrections by saying: “Fix all 6”. This is technical work-scope approval only.
+- **Scope:** Repair partial payload erasure; keep inbound message text outside serialisable trusted identity contexts; consume consent evidence only after persistence is verified; accept case-only consent phrase variation while preserving exact wording; prune expired process-local pending requests; correct review documentation, test naming and work-item numbering.
+- **Identifier correction:** PR #109 already used JOB-020. PR #114 is recorded as JOB-021 to avoid reusing that work-item identifier.
+- **Boundaries:** Synthetic tests and documentation only. No production migration, production data, runtime activation, deployment, live Jobs activation, external submission, merge approval or spending is authorised by this entry.
