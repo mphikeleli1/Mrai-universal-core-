@@ -34,6 +34,7 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           RUNNER_TEMP: ${{ runner.temp }}
+          GITHUB_WORKSPACE: ${{ github.workspace }}
         run: |
           set -euo pipefail
           node --input-type=module <<'NODE'
@@ -58,6 +59,11 @@ jobs:
             throw new Error("Expected exactly one mrai-live-test-db; refusing to continue");
           }
 
+          const migrationsDir = path.resolve(process.env.GITHUB_WORKSPACE ?? process.cwd(), "migrations");
+          if (!fs.statSync(migrationsDir).isDirectory()) {
+            throw new Error("Repository migrations directory is missing; refusing to continue");
+          }
+
           const databaseId = matches[0].uuid;
           process.stdout.write(`::add-mask::${databaseId}\n`);
           const config = {
@@ -67,7 +73,7 @@ jobs:
               binding: "DB",
               database_name: "mrai-live-test-db",
               database_id: databaseId,
-              migrations_dir: "migrations"
+              migrations_dir: migrationsDir
             }]
           };
           const configPath = path.join(process.env.RUNNER_TEMP, "wrangler.production.jsonc");
