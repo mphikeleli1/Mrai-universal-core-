@@ -68,7 +68,7 @@ async function fixture({jobsEnabled=true,noticeConfigured=true}={}) {
     CORE_REPLIES:"on",
     INTERPRETER_ENABLED:"off",
     OUTBOUND_ENABLED:"off",
-    JOBS_ENABLED:jobsEnabled?"on":"off",
+    ...(jobsEnabled?{JOBS_ENABLED:"on"}:{}),
     ...(noticeConfigured?{JOBS_CONSENT_NOTICE_TEXT:NOTICE,JOBS_CONSENT_NOTICE_VERSION:VERSION}:{})
   };
   const keyProvider=createEnvKeyProvider(env);
