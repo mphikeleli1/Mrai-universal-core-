@@ -144,34 +144,46 @@ jobs:
             npx wrangler d1 execute mrai-live-test-db --remote --config "$CONFIG_PATH" --command "PRAGMA index_list('$table');" --json > "$raw_file"
             cat "$raw_file" | tee -a "$GITHUB_STEP_SUMMARY"
 
-            # Extract only index_list rows. Fail closed if the JSON shape is not understood.
+            # Require Wrangler's documented single-result JSON envelope; reject unknown shapes and malformed rows.
             node --input-type=module - "$raw_file" "$names_file" <<'NODE'
           import fs from "node:fs";
           const [inputPath, outputPath] = process.argv.slice(2);
           const payload = JSON.parse(fs.readFileSync(inputPath, "utf8"));
+          if (!Array.isArray(payload) || payload.length !== 1) {
+            throw new Error("Unexpected Wrangler D1 JSON envelope: expected one result object");
+          }
+          const response = payload[0];
+          if (!response || typeof response !== "object" || Array.isArray(response)) {
+            throw new Error("Unexpected Wrangler D1 JSON envelope: result is not an object");
+          }
+          if (response.success !== true) {
+            throw new Error("Wrangler D1 index_list query did not report success");
+          }
+          if (!Array.isArray(response.results)) {
+            throw new Error("Unexpected Wrangler D1 JSON envelope: results array is missing");
+          }
+
           const found = [];
           const seen = new Set();
-          function visit(value) {
-            if (Array.isArray(value)) {
-              for (const item of value) visit(item);
-              return;
+          for (const [position, row] of response.results.entries()) {
+            if (!row || typeof row !== "object" || Array.isArray(row) ||
+                !Number.isInteger(row.seq) || row.seq < 0 ||
+                typeof row.name !== "string" || row.name.length === 0 ||
+                ![0, 1].includes(row.unique) ||
+                !["c", "u", "pk"].includes(row.origin) ||
+                ![0, 1].includes(row.partial)) {
+              throw new Error(`Malformed index_list row at position ${position}`);
             }
-            if (!value || typeof value !== "object") return;
-            if (typeof value.name === "string" && Number.isInteger(value.seq) &&
-                (value.unique === 0 || value.unique === 1 || typeof value.unique === "boolean")) {
-              if (value.name.includes("\n") || value.name.includes("\r") || value.name.includes("\0")) {
-                throw new Error("Unexpected control character in discovered index name");
-              }
-              if (!seen.has(value.name)) {
-                seen.add(value.name);
-                found.push(value.name);
-              }
+            if (/[\\n\\r\\0]/.test(row.name)) {
+              throw new Error("Unexpected control character in discovered index name");
             }
-            for (const child of Object.values(value)) visit(child);
+            if (!seen.has(row.name)) {
+              seen.add(row.name);
+              found.push(row.name);
+            }
           }
-          visit(payload);
-          fs.writeFileSync(outputPath, found.join("\n") + "\n", { mode: 0o600 });
-          process.stdout.write(`Parsed ${found.length} discovered index name(s).\n`);
+          fs.writeFileSync(outputPath, found.length ? found.join("\\n") + "\\n" : "", { mode: 0o600 });
+          process.stdout.write(`Validated ${response.results.length} index row(s); ${found.length} unique index name(s).\\n`);
           NODE
 
             while IFS= read -r index_name; do
