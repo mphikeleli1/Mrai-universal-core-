@@ -63,7 +63,7 @@ function transition({taskId,ownerUserId="user-1",from="RECEIVED",to="CLARIFYING"
   transitionId,headHash=null,approval=null}) {
   return repository.transition({
     taskId,ownerUserId,expectedVersion:version,expectedHeadHash:headHash,from,to,transitionId,
-    occurredAt:"2026-12-25T10:00:01.000Z",actor:"user",payload:{source:"d1-test"},
+    occurredAt:"2026-12-25T10:00:01.000Z",actor:"user",payload:{},
     nextHeadHash:"hash-"+transitionId,planHash:approval?.planHash??null,approval
   });
 }
@@ -84,7 +84,7 @@ function transition({taskId,ownerUserId="user-1",from="RECEIVED",to="CLARIFYING"
       await repository.transition({
         taskId:"race-task",ownerUserId:"user-1",expectedVersion:2,expectedHeadHash:"hash-"+event.transition_id,
         from:"CLARIFYING",to:"READY_FOR_REVIEW",transitionId:"race-cleanup",
-        occurredAt:"2026-12-25T10:00:02.000Z",actor:"system",payload:{cleanup:true},
+        occurredAt:"2026-12-25T10:00:02.000Z",actor:"system",payload:{},
         nextHeadHash:"hash-race-cleanup",planHash:null
       });
     }
@@ -738,7 +738,7 @@ test("stale 24-hour expiry racing a user's answer cannot both transition the tas
     idGenerator:{next:()=>"intake-expiry-race-expiry"},enabled:"on"
   });
   const answerEvent={eventId:"intake-expiry-race-answer",taskId,eventType:"TASK_READY_FOR_REVIEW",
-    occurredAt:"2026-12-26T10:00:02.000Z",actor:"user",payload:{source:"clarification-answer"},
+    occurredAt:"2026-12-26T10:00:02.000Z",actor:"user",payload:{},
     previousHash:"hash-intake-expiry-race-start"};
   const answerHash=await sha256Hex(answerEvent);
   const results=await Promise.allSettled([

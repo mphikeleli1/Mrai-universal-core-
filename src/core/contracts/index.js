@@ -18,6 +18,25 @@ export function assertUtcTimestamp(value, label="timestamp") {
   }
   return value;
 }
+export function taskEventPayloadContract(value) {
+  assertKnownFields(value, ["interpretationId","reason"], "task event payload");
+  if (value.interpretationId !== undefined &&
+      (typeof value.interpretationId !== "string" ||
+       !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(value.interpretationId))) {
+    throw new TypeError("task event interpretationId must be a bounded opaque identifier");
+  }
+  if (value.reason !== undefined && value.reason !== "CLARIFICATION_EXPIRED") {
+    throw new TypeError("task event reason is not an approved fixed code");
+  }
+  if (value.interpretationId !== undefined && value.reason !== undefined) {
+    throw new TypeError("task event payload may contain only one approved field");
+  }
+  return Object.freeze({
+    ...(value.interpretationId === undefined ? {} : { interpretationId:value.interpretationId }),
+    ...(value.reason === undefined ? {} : { reason:value.reason })
+  });
+}
+
 export function assertKnownFields(value, allowed, label="input") {
   if (!value || typeof value !== "object" || Array.isArray(value) ||
       (Object.getPrototypeOf(value) !== Object.prototype && Object.getPrototypeOf(value) !== null)) {

@@ -1,7 +1,7 @@
 import { assertTransition } from "./task-state.js";
 import { sha256Hex } from "../security/canonical-json.js";
 import { utcTimestamp } from "../ports/index.js";
-import { assertUtcTimestamp } from "../contracts/index.js";
+import { assertUtcTimestamp, taskEventPayloadContract } from "../contracts/index.js";
 
 export function createTaskService({ repository, clock, idGenerator }) {
   if (!repository?.create || !repository?.get || !repository?.transition ||
@@ -19,6 +19,7 @@ export function createTaskService({ repository, clock, idGenerator }) {
     },
     async transition({ taskId, ownerUserId, to, expectedVersion, transitionId, occurredAt,
       actor, payload = {}, planHash, approval = null, reconciliationOutcome = null }) {
+      const safePayload = taskEventPayloadContract(payload);
       if (!transitionId) throw new TypeError("Caller-supplied deterministic transition ID required");
       if (!actor || !Number.isSafeInteger(expectedVersion) || expectedVersion < 1) {
         throw new TypeError("Actor and expected version required");
@@ -35,7 +36,7 @@ export function createTaskService({ repository, clock, idGenerator }) {
             existing.actor === actor) {
           const replayHash = await sha256Hex({
             eventId:transitionId,taskId,eventType:"TASK_" + to,occurredAt:eventTime,
-            actor,payload,previousHash:existing.previousHash
+            actor,payload:safePayload,previousHash:existing.previousHash
           });
           if (replayHash === existing.integrityHash) {
             return { ...current, transitionResult:{status:"already_applied",transitionId} };
@@ -50,11 +51,11 @@ export function createTaskService({ repository, clock, idGenerator }) {
       });
       const nextPlanHash = planHash === undefined ? current.planHash : planHash;
       const event = { eventId:transitionId,taskId,eventType:"TASK_" + to,
-        occurredAt:eventTime,actor,payload,previousHash:current.headHash ?? null };
+        occurredAt:eventTime,actor,payload:safePayload,previousHash:current.headHash ?? null };
       event.integrityHash = await sha256Hex(event);
       const result = await repository.transition({
         taskId,ownerUserId,expectedVersion,expectedHeadHash:current.headHash ?? null,
-        from:current.status,to,transitionId,occurredAt:eventTime,actor,payload,
+        from:current.status,to,transitionId,occurredAt:eventTime,actor,payload:safePayload,
         nextHeadHash:event.integrityHash,planHash:nextPlanHash,approval
       });
       const latest = result.status === "already_applied"

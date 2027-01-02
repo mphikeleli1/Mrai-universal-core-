@@ -1,4 +1,5 @@
 import { canTransition } from "../../core/tasks/task-state.js";
+import { taskEventPayloadContract } from "../../core/contracts/index.js";
 
 const changes = result => Number(result?.meta?.changes ?? result?.changes ?? 0);
 const UTC_MILLIS = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
@@ -71,6 +72,7 @@ export function createD1TaskRepository(db, { now = () => new Date() } = {}) {
       const { taskId, ownerUserId, expectedVersion, expectedHeadHash = null, from, to,
         transitionId, occurredAt, actor, payload = {}, nextHeadHash, planHash,
         approval = null } = input ?? {};
+      const safePayload = taskEventPayloadContract(payload);
       if (!taskId || !ownerUserId || !transitionId || !actor || !nextHeadHash ||
           !Number.isSafeInteger(expectedVersion) || expectedVersion < 1 ||
           !isUtcTimestamp(occurredAt) || !canTransition(from, to)) {
@@ -171,7 +173,7 @@ export function createD1TaskRepository(db, { now = () => new Date() } = {}) {
         WHERE t.task_id=? AND t.owner_user_id=? AND t.version=?
           AND t.last_transition_id=? AND t.head_hash=?
           AND NOT EXISTS (SELECT 1 FROM core_task_events e WHERE e.transition_id=?)
-      `).bind(transitionId, `TASK_${to}`, occurredAt, JSON.stringify(payload),
+      `).bind(transitionId, `TASK_${to}`, occurredAt, JSON.stringify(safePayload),
         nextHeadHash, actor, expectedHeadHash, transitionId, taskId, ownerUserId,
         expectedVersion + 1, transitionId, nextHeadHash, transitionId);
       statements.push(insert);
