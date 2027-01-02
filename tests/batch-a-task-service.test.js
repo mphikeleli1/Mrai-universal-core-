@@ -33,6 +33,7 @@ test("task service requires deterministic event identity and safely recognizes e
   await assert.rejects(()=>service.transition({...input,transitionId:undefined}),/deterministic transition ID/);
   await assert.rejects(()=>service.transition({...input,payload:{text:"help"}}),/Unknown field/);
   await assert.rejects(()=>service.transition({...input,payload:{interpretationId:"private text"}}),/bounded opaque identifier/);
+  await assert.rejects(()=>service.transition({...input,payload:{reason:"private text"}}),/approved fixed code/);
   await assert.rejects(()=>service.transition({...input,payload:"private message"}),/plain object/);
   const next=await service.transition(input);
   assert.equal(next.version,2); assert.equal(next.status,"CLARIFYING");
