@@ -105,9 +105,11 @@ export function createJobsWhatsAppIntake({
           received>=Date.parse(pending.created_at) && received<Date.parse(pending.expires_at) &&
           reply.replace(/[a-z]/gu,c=>c.toUpperCase())===REPLY_PHRASE;
       }
-      const candidate=await candidateRepository.getByOwner(ownerUserId);
-      return Boolean(isJobsProposal && candidate &&
-        candidate.candidateStatus==="ACTIVE" && candidate.consentStatus==="ACTIVE");
+      // The first eligible Jobs proposal starts the consent exchange; a
+      // candidate record does not exist until that exchange is accepted.
+      // Later proposals are routed here only after consent has created an
+      // active candidate, so the handler can treat them as CV-intake answers.
+      return isJobsProposal;
     },
 
     async handle(interpretationId,{sensitiveData=false}={}) {
