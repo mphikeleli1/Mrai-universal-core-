@@ -36,6 +36,7 @@ test("soft sender rate cap drops the 31st persisted-window message without write
   try {
     database.exec(await readFile(new URL("../migrations/0001_core_foundation.sql", import.meta.url), "utf8"));
     database.exec(await readFile(new URL("../migrations/0002_channel_ingress.sql", import.meta.url), "utf8"));
+    database.exec(await readFile(new URL("../migrations/0013_jobs_inbound_route_binding.sql", import.meta.url), "utf8"));
     const db = d1Adapter(database);
     const start = "2026-12-26T08:00:00.000Z";
     database.prepare("INSERT INTO identities(user_id,lookup_hash,lookup_key_id,status,created_at,updated_at) VALUES(?,?,?,?,?,?)")
