@@ -152,6 +152,29 @@ export function createD1ChannelOutboxRepository(db) {
       return updated;
     },
 
+    async findByIdempotencyKey(idempotencyKey) {
+      if (typeof idempotencyKey !== "string" || !idempotencyKey.trim()) throw new TypeError("Outbound idempotency key is required");
+      const row = await db.prepare(`
+        SELECT o.outbound_message_id, o.conversation_id, o.owner_user_id, o.payload_id,
+               o.delivery_class, o.status, o.idempotency_key,
+               p.purpose, p.key_id, p.algorithm, p.nonce_b64, p.ciphertext_b64, p.auth_tag_b64
+        FROM outbound_messages o
+        JOIN protected_payloads p ON p.payload_id=o.payload_id AND p.owner_user_id=o.owner_user_id
+        WHERE o.idempotency_key=? LIMIT 1
+      `).bind(idempotencyKey).first();
+      if (!row) return null;
+      return Object.freeze({
+        outboundMessageId: row.outbound_message_id, conversationId: row.conversation_id,
+        ownerUserId: row.owner_user_id, payloadId: row.payload_id,
+        deliveryClass: row.delivery_class, status: row.status, idempotencyKey: row.idempotency_key,
+        sealed: Object.freeze({
+          payloadId: row.payload_id, ownerUserId: row.owner_user_id, purpose: row.purpose,
+          keyId: row.key_id, algorithm: row.algorithm, nonceB64: row.nonce_b64,
+          ciphertextB64: row.ciphertext_b64, authTagB64: row.auth_tag_b64
+        })
+      });
+    },
+
     async findByProviderMessageId(providerMessageId) {
       const row = await db.prepare(`SELECT outbound_message_id, conversation_id, owner_user_id, status
         FROM outbound_messages WHERE provider_message_id = ? LIMIT 1`).bind(providerMessageId).first();
