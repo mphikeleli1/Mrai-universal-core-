@@ -21,7 +21,8 @@ test("D1 task repository rejects caller-supplied event payload fields before pre
   };
   assert.throws(() => repository.prepareTransition(input), /Unknown field/);
   assert.equal(prepared, 0, "invalid event payload must be rejected before SQL preparation");
-  const valid = repository.prepareTransition({...input,payload:{}});
+  assert.throws(() => repository.prepareTransition({...input,payload:{interpretationId:"private text"}}), /bounded opaque identifier/);
+  const valid = repository.prepareTransition({...input,payload:{interpretationId:"interpretation-1"}});
   assert.equal(valid.count, 2);
   assert.equal(prepared, 2);
 });
