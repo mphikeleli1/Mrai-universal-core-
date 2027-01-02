@@ -18,6 +18,11 @@ export function assertUtcTimestamp(value, label="timestamp") {
   }
   return value;
 }
+export function taskEventPayloadContract(value) {
+  assertKnownFields(value, [], "task event payload");
+  return Object.freeze({});
+}
+
 export function assertKnownFields(value, allowed, label="input") {
   if (!value || typeof value !== "object" || Array.isArray(value) ||
       (Object.getPrototypeOf(value) !== Object.prototype && Object.getPrototypeOf(value) !== null)) {
