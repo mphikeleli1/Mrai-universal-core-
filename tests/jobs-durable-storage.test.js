@@ -49,7 +49,7 @@ async function trustedContext(owner,eventName,messageText){
  return result.identityContext;
 }
 function persistInbound(db,context,eventName){
- db.prepare("INSERT INTO conversations(conversation_id,owner_user_id,channel,status,created_at,updated_at) VALUES(?,?,'whatsapp','active',?,?)")
+ db.prepare("INSERT INTO conversations(conversation_id,owner_user_id,channel,status,created_at,updated_at) VALUES(?,?,'whatsapp','active',?,?) ON CONFLICT(conversation_id) DO NOTHING")
  .run(context.conversationId,context.ownerUserId,T0,T0);
  db.prepare(`INSERT INTO inbound_events(event_id,channel,provider_message_id,provider_event_type,owner_user_id,
  conversation_id,payload_id,provider_timestamp,received_at,processing_status)
