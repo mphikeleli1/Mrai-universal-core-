@@ -61,7 +61,7 @@ function outboundMessage(db,{messageId,conversationId,ownerUserId,payloadId,idem
 
 export function createD1IntakeHandler({
   db,taskRepository,payloadSealer,activeSealKeyId,clock,idGenerator,capabilityRegistry,enabled,
-  profilePersonaliser=null,privacyCommands=null
+  profilePersonaliser=null,privacyCommands=null,jobsIntake=null
 }) {
   if (!db?.prepare || !db?.batch || typeof taskRepository?.prepareCreate!=="function" ||
       typeof taskRepository?.prepareTransition!=="function" || typeof payloadSealer?.open!=="function" ||
@@ -74,6 +74,9 @@ export function createD1IntakeHandler({
   }
   if (privacyCommands && typeof privacyCommands.tryHandle!=="function") {
     throw new TypeError("Privacy commands are incomplete");
+  }
+  if (jobsIntake && (typeof jobsIntake.shouldHandle!=="function" || typeof jobsIntake.handle!=="function")) {
+    throw new TypeError("Jobs intake integration is incomplete");
   }
 
   async function loadOpenClarification(ownerUserId) {
@@ -304,6 +307,26 @@ export function createD1IntakeHandler({
         try { privacy=await privacyCommands.tryHandle({record,replyOutboundId}); }
         catch { console.warn("PRIVACY_COMMAND_FAILED"); }
         if (privacy) return executePrivacy(record,privacy,replyOutboundId);
+      }
+      if (jobsIntake && await jobsIntake.shouldHandle({
+        ownerUserId:record.owner_user_id, capabilityId:checked.value.capability_id, kind:checked.value.kind
+      })) {
+        const jobsResult=await jobsIntake.handle(interpretationId);
+        if (jobsResult?.status!=="handled") throw new Error("JOBS_EVENT_UNVERIFIED");
+        try {
+          await db.prepare(`INSERT INTO interpretation_handling
+            (interpretation_id,owner_user_id,task_id,reply_kind,handled_at)
+            VALUES(?,?,NULL,'informational',?)`)
+            .bind(record.interpretation_id,record.owner_user_id,clock.now()).run();
+        } catch(error) {
+          if (uniqueConflict(error)) {
+            const existing=await db.prepare("SELECT interpretation_id FROM interpretation_handling WHERE interpretation_id=? AND owner_user_id=?")
+              .bind(record.interpretation_id,record.owner_user_id).first();
+            if (existing) return Object.freeze({status:"already_handled",interpretationId});
+          }
+          throw error;
+        }
+        return Object.freeze({status:"handled",interpretationId,taskId:null,replyKind:"informational",jobs:true});
       }
       const openClarification=checked.value.kind==="clarify"
         ? await loadOpenClarification(record.owner_user_id) : null;

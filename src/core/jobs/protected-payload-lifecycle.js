@@ -93,7 +93,11 @@ export function createJobsProtectedPayloadLifecycle({
 
   return Object.freeze({
     async create(input) {
-      exactObject(input, ["identityContext", "purpose", "plaintext"], "Payload create input");
+      if (!input || typeof input !== "object" || Array.isArray(input) ||
+          !["identityContext","purpose","plaintext","payloadId"].every(key => key==="payloadId" || Object.hasOwn(input,key)) ||
+          Object.keys(input).some(key => !["identityContext","purpose","plaintext","payloadId"].includes(key))) {
+        throw new TypeError("Payload create input is invalid");
+      }
       const { identityContext, purpose, plaintext } = input;
       const policy = PURPOSES[purpose];
       if (!policy) throw new TypeError("Payload purpose is not permitted");
@@ -102,13 +106,22 @@ export function createJobsProtectedPayloadLifecycle({
       if (typeof plaintext !== "string" || !plaintext.trim()) throw new TypeError("Payload plaintext must be non-empty text");
       if (new TextEncoder().encode(plaintext).byteLength > policy.maximumBytes) throw new TypeError("Payload exceeds its purpose size limit");
       const createdAt = utc(clock.now(), "Payload creation time");
-      const payloadId = safeId(idGenerator.next(), "Payload ID");
+      const payloadId = safeId(input.payloadId === undefined ? idGenerator.next() : input.payloadId, "Payload ID");
       const expiresAt = expiry(createdAt, policy.retentionDays);
       const sealed = await sealer.seal({
         payloadId, ownerUserId: identityContext.ownerUserId, purpose,
         keyId: activeKeyId, plaintext, createdAt, expiresAt
       });
-      await payloadRepository.insert({ ...sealed, expiresAt, candidateId: candidate.candidateId });
+      const inserted = await payloadRepository.insert({ ...sealed, expiresAt, candidateId: candidate.candidateId });
+      if (inserted === false) {
+        const existing = await payloadRepository.getOwned({
+          payloadId, ownerUserId: identityContext.ownerUserId, candidateId: candidate.candidateId, purpose
+        });
+        if (!existing || await sealer.open(cryptoRecord(existing)) !== plaintext) {
+          throw new Error("Idempotent Jobs payload identity conflicts with different stored content");
+        }
+        return Object.freeze({ status: "ALREADY_CREATED", payloadId, purpose, expiresAt: existing.expiresAt });
+      }
       return Object.freeze({ status: "CREATED", payloadId, purpose, expiresAt });
     },
 

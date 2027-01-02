@@ -1,0 +1,152 @@
+import { createDurableJobsCandidateConsentFlow } from "../../core/jobs/candidate-consent.js";
+import { createJobsCandidateEnrollmentService } from "../../core/jobs/candidate-enrollment.js";
+import { getVerifiedPersistedJobsEventMessageText } from "../../core/jobs/persisted-event-authority.js";
+import { sha256Hex } from "../../core/security/canonical-json.js";
+
+const PURPOSE = "CV_AND_JOB_SEARCH";
+const REPLY_PHRASE = "I AGREE TO CV AND JOB SEARCH";
+const NOTICE_WAIT = "I have queued the consent notice. Please wait until it has been sent before replying.";
+const CONSENT_PROMPT = "Please reply with the exact consent phrase shown in the notice.";
+const CONSENT_LIMIT = "The consent reply limit has been reached. This request cannot accept more replies.";
+const PAUSED = "CV intake is paused because the required consent is not active. No new CV information was stored.";
+const ANSWER_ACK = "Your CV information has been securely received for intake. CV creation and job applications are not yet available.";
+const ENROLLED_ACK = "Your consent has been recorded. You can now send information for your CV intake.";
+
+function readOutboundText(value) {
+  let parsed;
+  try { parsed=JSON.parse(value); } catch { return null; }
+  if (!parsed || Object.getPrototypeOf(parsed)!==Object.prototype ||
+      Object.keys(parsed).sort().join(",")!=="text,v" || parsed.v!==1 ||
+      typeof parsed.text!=="string") return null;
+  return parsed.text;
+}
+
+export function createJobsWhatsAppIntake({
+  candidateRepository,consentRepository,persistedEventResolver,payloadLifecycle,
+  outboxRepository,payloadSealer,activeSealKeyId,idGenerator,clock,noticeText,noticeVersion
+}) {
+  for (const [name,value,methods] of [
+    ["candidateRepository",candidateRepository,["getByOwner"]],
+    ["consentRepository",consentRepository,["getPendingByOwner"]],
+    ["persistedEventResolver",persistedEventResolver,["resolve"]],
+    ["payloadLifecycle",payloadLifecycle,["create"]],
+    ["outboxRepository",outboxRepository,["enqueue","findByIdempotencyKey"]],
+    ["payloadSealer",payloadSealer,["seal","open"]],
+    ["idGenerator",idGenerator,["next"]],
+    ["clock",clock,["now"]]
+  ]) if (!value || methods.some(method=>typeof value[method]!=="function")) {
+    throw new TypeError("Incomplete Jobs WhatsApp intake dependency: "+name);
+  }
+  if (typeof noticeText!=="string" || !noticeText.trim() || noticeText.length>4000 ||
+      typeof noticeVersion!=="string" || !/^[a-z0-9][a-z0-9-]{2,63}$/u.test(noticeVersion) ||
+      typeof activeSealKeyId!=="string" || !activeSealKeyId) {
+    throw new TypeError("Approved Jobs consent notice configuration is required");
+  }
+
+  async function enqueueText(proof,text,idempotencyKey) {
+    const now=clock.now();
+    const payloadId=idGenerator.next();
+    const sealed=await payloadSealer.seal({
+      ownerUserId:proof.ownerUserId,payloadId,purpose:"whatsapp-outbound",
+      plaintext:JSON.stringify({v:1,text}),keyId:activeSealKeyId
+    });
+    return outboxRepository.enqueue({
+      message:{
+        outboundMessageId:idGenerator.next(),conversationId:proof.conversationId,
+        ownerUserId:proof.ownerUserId,deliveryClass:"session",idempotencyKey,createdAt:now
+      },
+      sealed
+    });
+  }
+
+  async function verifyNoticeSent({request,identityContext}) {
+    const row=await outboxRepository.findByIdempotencyKey("jobs-consent:"+request.requestId+":notice");
+    if (!row || row.status!=="SENT_ACCEPTED" || row.ownerUserId!==identityContext.ownerUserId ||
+        row.conversationId!==identityContext.conversationId || row.sealed?.ownerUserId!==identityContext.ownerUserId ||
+        row.sealed?.purpose!=="whatsapp-outbound") return false;
+    try {
+      return readOutboundText(await payloadSealer.open(row.sealed))===request.noticeText;
+    } catch { return false; }
+  }
+
+  const consentFlow=createDurableJobsCandidateConsentFlow({
+    repository:consentRepository,noticeText,noticeVersion,replyPhrase:REPLY_PHRASE,clock,
+    verifyNoticeSent
+  });
+  const enrollment=createJobsCandidateEnrollmentService({repository:candidateRepository,idGenerator,clock});
+
+  async function queueNotice(proof,request) {
+    return enqueueText(proof,request.noticeText,"jobs-consent:"+request.requestId+":notice");
+  }
+
+  return Object.freeze({
+    async shouldHandle({ownerUserId,capabilityId,kind}) {
+      const pending=await consentRepository.getPendingByOwner(ownerUserId,PURPOSE);
+      return Boolean(pending) || (capabilityId==="cv_and_applications" && kind==="propose");
+    },
+
+    async handle(interpretationId) {
+      const proof=await persistedEventResolver.resolve(interpretationId);
+      if (!proof) return Object.freeze({status:"blocked"});
+      const ownerUserId=proof.ownerUserId;
+      const accepted=await consentFlow.recoverAccepted({identityContext:proof});
+      if (accepted) {
+        await enrollment.enroll({identityContext:proof,consentEvidence:accepted});
+        await enqueueText(proof,ENROLLED_ACK,"jobs:"+proof.inboundEventId+":reply");
+        return Object.freeze({status:"handled",kind:"consent_recovery"});
+      }
+
+      const candidate=await candidateRepository.getByOwner(ownerUserId);
+      if (candidate) {
+        if (candidate.candidateStatus!=="ACTIVE" || candidate.consentStatus!=="ACTIVE") {
+          await enqueueText(proof,PAUSED,"jobs:"+proof.inboundEventId+":reply");
+          return Object.freeze({status:"handled",kind:"paused"});
+        }
+        const answer=getVerifiedPersistedJobsEventMessageText(proof);
+        if (typeof answer!=="string" || !answer.trim()) return Object.freeze({status:"blocked"});
+        const payloadId="jobs-cv-"+(await sha256Hex(proof.inboundEventId));
+        await payloadLifecycle.create({
+          identityContext:proof,purpose:"IN_PROGRESS_CV_ANSWERS",payloadId,
+          plaintext:JSON.stringify({v:1,inboundEventId:proof.inboundEventId,receivedAt:proof.receivedAt,answer})
+        });
+        await enqueueText(proof,ANSWER_ACK,"jobs:"+proof.inboundEventId+":reply");
+        return Object.freeze({status:"handled",kind:"cv_answer"});
+      }
+
+      const pending=await consentRepository.getPendingByOwner(ownerUserId,PURPOSE);
+      if (pending && Number(pending.failed_attempts)>=3) {
+        await enqueueText(proof,CONSENT_LIMIT,"jobs:"+proof.inboundEventId+":reply");
+        return Object.freeze({status:"handled",kind:"consent_limit"});
+      }
+      const request=await consentFlow.getCurrentRequest({identityContext:proof});
+      if (request) {
+        const sent=await verifyNoticeSent({request,identityContext:proof});
+        if (!sent) {
+          await queueNotice(proof,request);
+          await enqueueText(proof,NOTICE_WAIT,"jobs:"+proof.inboundEventId+":reply");
+          return Object.freeze({status:"handled",kind:"notice_pending"});
+        }
+        try {
+          const evidence=await consentFlow.accept({identityContext:proof,request,displayedText:request.noticeText});
+          await enrollment.enroll({identityContext:proof,consentEvidence:evidence});
+          await enqueueText(proof,ENROLLED_ACK,"jobs:"+proof.inboundEventId+":reply");
+          return Object.freeze({status:"handled",kind:"enrolled"});
+        } catch(error) {
+          if (/Exact consent phrase is required/u.test(String(error?.message||error))) {
+            const latest=await consentRepository.getPendingByOwner(ownerUserId,PURPOSE);
+            const text=Number(latest?.failed_attempts)>=3?CONSENT_LIMIT:CONSENT_PROMPT;
+            await enqueueText(proof,text,"jobs:"+proof.inboundEventId+":reply");
+            return Object.freeze({status:"handled",kind:"consent_rejected"});
+          }
+          throw error;
+        }
+      }
+
+      const newRequest=await consentFlow.createRequest({
+        identityContext:proof,requestId:"jobs-consent-"+proof.inboundEventId
+      });
+      await queueNotice(proof,newRequest);
+      return Object.freeze({status:"handled",kind:"consent_requested"});
+    }
+  });
+}

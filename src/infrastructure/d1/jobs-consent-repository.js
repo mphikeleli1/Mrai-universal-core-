@@ -21,6 +21,16 @@ export function createD1JobsConsentRepository(db) {
           !/^[a-z0-9][a-z0-9-]{2,63}$/u.test(input.noticeVersion) ||
           typeof input.noticeSha256!=="string" || !/^[0-9a-f]{64}$/u.test(input.noticeSha256) ||
           Date.parse(expiresAt)<=Date.parse(createdAt)) throw new TypeError("Consent request fields are invalid");
+      const existing=await db.prepare(`SELECT request_id,owner_user_id,purpose,notice_version,notice_sha256,
+        request_inbound_event_id,created_at,expires_at,status
+        FROM jobs_consent_requests WHERE request_id=? LIMIT 1`).bind(requestId).first();
+      if (existing) {
+        if (existing.owner_user_id!==owner || existing.purpose!==input.purpose ||
+            existing.notice_version!==input.noticeVersion || existing.notice_sha256!==input.noticeSha256 ||
+            existing.request_inbound_event_id!==eventId || existing.created_at!==createdAt ||
+            existing.expires_at!==expiresAt) throw new Error("Idempotent Jobs consent request conflicts with stored evidence");
+        return Object.freeze({created:false,requestId,status:existing.status});
+      }
       const supersede=db.prepare("UPDATE jobs_consent_requests SET status='SUPERSEDED' WHERE owner_user_id=? AND purpose=? AND status='PENDING'")
         .bind(owner,input.purpose);
       const insert=db.prepare(`INSERT INTO jobs_consent_requests(
@@ -28,8 +38,20 @@ export function createD1JobsConsentRepository(db) {
         request_inbound_event_id,status,created_at,expires_at
       ) VALUES(?,?,?, ?,?,?, 'PENDING',?,?)`)
         .bind(requestId,owner,input.purpose,input.noticeVersion,input.noticeSha256,eventId,createdAt,expiresAt);
-      await db.batch([supersede,insert]);
-      return Object.freeze({created:true,requestId});
+      try {
+        await db.batch([supersede,insert]);
+        return Object.freeze({created:true,requestId});
+      } catch(error) {
+        const raced=await db.prepare(`SELECT request_id,owner_user_id,purpose,notice_version,notice_sha256,
+          request_inbound_event_id,created_at,expires_at,status
+          FROM jobs_consent_requests WHERE request_id=? LIMIT 1`).bind(requestId).first();
+        if (raced && raced.owner_user_id===owner && raced.purpose===input.purpose &&
+            raced.notice_version===input.noticeVersion && raced.notice_sha256===input.noticeSha256 &&
+            raced.request_inbound_event_id===eventId && raced.created_at===createdAt && raced.expires_at===expiresAt) {
+          return Object.freeze({created:false,requestId,status:raced.status});
+        }
+        throw error;
+      }
     },
     async getPendingByOwner(ownerUserId,purpose) {
       const row=await db.prepare(`SELECT request_id,owner_user_id,purpose,notice_version,notice_sha256,

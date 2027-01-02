@@ -91,8 +91,8 @@ export function createJobsCandidateEnrollmentService({ repository, idGenerator, 
     },
 
     async getForCurrentCandidate(identityContext) {
-      if (!isAuthenticatedChannelIdentityContext(identityContext)) {
-        throw new TypeError("A trusted ingress identity context is required");
+      if (!isAuthenticatedChannelIdentityContext(identityContext) && !isVerifiedPersistedJobsEventProof(identityContext)) {
+        throw new TypeError("A trusted Core Jobs identity proof is required");
       }
       const candidate = await repository.getByOwner(identityContext.ownerUserId);
       if (!candidate || candidate.candidateStatus !== "ACTIVE" || candidate.consentStatus !== "ACTIVE") return null;
