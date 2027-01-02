@@ -1,6 +1,6 @@
 # Jobs persistent identity, consent and private-data storage proposal
 
-**Status: PROPOSAL ONLY — NOT APPROVED.** Prepared on `jobs/integrated-journey-release` for B's review. This is not a production migration, legal conclusion, retention decision, or authorisation to collect real candidate data. No SQL migration is included and no existing schema is changed by this document.
+**Status: PROPOSAL ONLY — NOT APPROVED.** Prepared on `jobs/integrated-journey-release` for B's review. This is not a production migration, legal conclusion, retention decision, or authorisation to collect real candidate data. A draft isolated migration, `migrations/0012_jobs_candidate_foundation.sql`, is included on this branch for review only; it has not been applied to any database.
 
 **Repository baseline:** branch `jobs/integrated-journey-release`, based on `main` at `0b716113b4e07e98b6441d26d354923d7d23e681` when the branch was created.
 
@@ -187,7 +187,7 @@ This foundation milestone is complete only when:
 
 ## 8. Explicit decisions still required from B
 
-This proposal does not silently make these decisions:
+The draft migration is intentionally incomplete as an executable release: the durable consent adapter/transaction, envelope sealer/key provider, candidate payload adapter, and their isolated D1 tests must be implemented and validated before it can be considered merge-ready. It must not be applied to production.\n\nThis proposal does not silently make these decisions:
 1. Approve or reject the logical schema and migration approach before SQL migration files are written.
 2. Approve the cryptographic envelope/key lifecycle after implementation-level review.
 3. Approve the consent notice wording/version and retention policy after counsel input where required.
