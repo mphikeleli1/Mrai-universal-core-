@@ -36,6 +36,9 @@ export function createD1JobsProtectedPayloadRepository(db){
       if(!record||record.payloadId!==payloadId||record.ownerUserId!==ownerUserId||record.purpose!==purpose||
         record.algorithm!=="AES-256-GCM-ENVELOPE-V1")throw new TypeError("Replacement Jobs payload identity is invalid");
       const erasedAt=record.erasedAt===null?null:utc(record.erasedAt,"Payload erasure time");
+      // Erasure is exclusively performed by the shared Core privacy erasure batch,
+      // which records an owner-matched grant before blanking all protected stores.
+      if(erasedAt!==null)return false;
       const result=await db.prepare(`UPDATE jobs_protected_payloads SET
         key_id=?,algorithm=?,nonce_b64=?,ciphertext_b64=?,auth_tag_b64=?,
         wrapped_dek_nonce_b64=?,wrapped_dek_ciphertext_b64=?,wrapped_dek_auth_tag_b64=?,
