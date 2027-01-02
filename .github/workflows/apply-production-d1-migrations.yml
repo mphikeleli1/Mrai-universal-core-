@@ -115,13 +115,13 @@ jobs:
         run: |
           set -euo pipefail
           INFO="$(npx wrangler d1 time-travel info mrai-live-test-db --remote --config "$CONFIG_PATH" 2>&1)"
-          printf '%s\\n' "$INFO"
-          BOOKMARKS="$(printf '%s\\n' "$INFO" | grep -oE '[0-9a-f]{8}-[0-9a-f]{8}-[0-9a-f]{8}-[0-9a-f]{32}' | sort -u || true)"
+          printf '%s\n' "$INFO"
+          BOOKMARKS="$(printf '%s\n' "$INFO" | grep -oE '[0-9a-f]{8}-[0-9a-f]{8}-[0-9a-f]{8}-[0-9a-f]{32}' | sort -u || true)"
           if [ -z "$BOOKMARKS" ]; then
             echo "::error::Could not extract a current Time Travel bookmark; refusing to apply."
             exit 1
           fi
-          if [ "$(printf '%s\\n' "$BOOKMARKS" | wc -l | tr -d ' ')" -ne 1 ]; then
+          if [ "$(printf '%s\n' "$BOOKMARKS" | wc -l | tr -d ' ')" -ne 1 ]; then
             echo "::error::Time Travel returned an ambiguous bookmark set; refusing to apply."
             exit 1
           fi
@@ -137,7 +137,7 @@ jobs:
             echo "Captured: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
             echo "Verified preflight bookmark: `$CURRENT_BOOKMARK`"
             echo '```'
-            printf '%s\\n' "$INFO"
+            printf '%s\n' "$INFO"
             echo '```'
             echo
             echo "> Recovery reference only, not a tested restore."
