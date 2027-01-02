@@ -1,5 +1,5 @@
 -- Jobs foundation proposal (synthetic/isolated use only until separately approved).
--- Adds durable candidate/consent records and candidate-scoped envelope fields.
+-- Adds durable candidate/consent records and a separate envelope-encrypted Jobs payload store.
 -- This migration is not production-authorised by being present in a branch.
 
 PRAGMA foreign_keys = ON;
@@ -27,8 +27,7 @@ CREATE TABLE jobs_consent_requests (
 );
 CREATE UNIQUE INDEX jobs_consent_one_pending_per_owner
   ON jobs_consent_requests(owner_user_id,purpose) WHERE status='PENDING';
-CREATE INDEX jobs_consent_expiry
-  ON jobs_consent_requests(status,expires_at);
+CREATE INDEX jobs_consent_expiry ON jobs_consent_requests(status,expires_at);
 
 CREATE TABLE jobs_candidates (
   candidate_id TEXT PRIMARY KEY,
@@ -49,56 +48,114 @@ CREATE TABLE jobs_candidates (
     (consent_status='REVOKED' AND consent_revoked_at IS NOT NULL AND status IN ('PAUSED','CLOSED'))
   )
 );
-CREATE INDEX jobs_candidates_status_updated
-  ON jobs_candidates(status,updated_at);
+CREATE INDEX jobs_candidates_status_updated ON jobs_candidates(status,updated_at);
 
--- Existing general-purpose protected payloads remain valid with NULL candidate_id.
--- Jobs payloads must be explicitly candidate-owned and use the envelope fields.
-ALTER TABLE protected_payloads ADD COLUMN candidate_id TEXT REFERENCES jobs_candidates(candidate_id);
-ALTER TABLE protected_payloads ADD COLUMN wrapped_dek_nonce_b64 TEXT;
-ALTER TABLE protected_payloads ADD COLUMN wrapped_dek_ciphertext_b64 TEXT;
-ALTER TABLE protected_payloads ADD COLUMN wrapped_dek_auth_tag_b64 TEXT;
-ALTER TABLE protected_payloads ADD COLUMN payload_schema_version INTEGER NOT NULL DEFAULT 1
-  CHECK(typeof(payload_schema_version)='integer' AND payload_schema_version > 0);
-
-CREATE INDEX protected_payloads_candidate_purpose
-  ON protected_payloads(candidate_id,purpose,created_at);
-
-CREATE TRIGGER protected_payloads_jobs_scope_insert
-BEFORE INSERT ON protected_payloads
-WHEN (
-  NEW.purpose IN ('IN_PROGRESS_CV_ANSWERS','CONFIRMED_PRIVATE_CV_DRAFT','INTERVIEW_PRACTICE_ANSWERS','APPLICATION_PACKAGE')
-  AND (
-    NEW.candidate_id IS NULL OR
-    NEW.wrapped_dek_nonce_b64 IS NULL OR NEW.wrapped_dek_nonce_b64='' OR
-    NEW.wrapped_dek_ciphertext_b64 IS NULL OR NEW.wrapped_dek_ciphertext_b64='' OR
-    NEW.wrapped_dek_auth_tag_b64 IS NULL OR NEW.wrapped_dek_auth_tag_b64=''
-  )
-) OR (
-  NEW.candidate_id IS NOT NULL AND
-  NEW.purpose NOT IN ('IN_PROGRESS_CV_ANSWERS','CONFIRMED_PRIVATE_CV_DRAFT','INTERVIEW_PRACTICE_ANSWERS','APPLICATION_PACKAGE')
+CREATE TRIGGER jobs_candidates_consent_match
+BEFORE INSERT ON jobs_candidates
+WHEN NOT EXISTS (
+  SELECT 1 FROM jobs_consent_requests r
+  WHERE r.request_id=NEW.consent_request_id
+    AND r.owner_user_id=NEW.owner_user_id
+    AND r.purpose=NEW.consent_purpose
+    AND r.notice_version=NEW.consent_notice_version
+    AND r.status='ACCEPTED'
+    AND r.accepted_at=NEW.consent_accepted_at
 )
-BEGIN SELECT RAISE(ABORT,'Jobs payloads require candidate ownership and wrapped data key'); END;
+BEGIN SELECT RAISE(ABORT,'Candidate requires matching durable accepted consent'); END;
 
--- Replace the Revision 10 erasure guard so erasure also destroys wrapped DEKs.
--- Candidate ownership and schema metadata are immutable; all wrapped-key material
--- must be blanked in the same authorised erasure transition as ciphertext.
-DROP TRIGGER protected_payloads_erase_only;
-CREATE TRIGGER protected_payloads_erase_only BEFORE UPDATE ON protected_payloads
+CREATE TRIGGER jobs_candidates_owner_immutable
+BEFORE UPDATE OF candidate_id,owner_user_id ON jobs_candidates
+WHEN NEW.candidate_id<>OLD.candidate_id OR NEW.owner_user_id<>OLD.owner_user_id
+BEGIN SELECT RAISE(ABORT,'Jobs candidate identity binding is immutable'); END;
+
+-- Separate table is intentional: the general protected_payloads table has a
+-- legacy AES-256-GCM CHECK and immutable Core semantics. Jobs uses the existing
+-- envelope sealer (AES-256-GCM-ENVELOPE-V1) with a random per-payload DEK.
+CREATE TABLE jobs_protected_payloads (
+  payload_id TEXT PRIMARY KEY,
+  candidate_id TEXT NOT NULL REFERENCES jobs_candidates(candidate_id),
+  owner_user_id TEXT NOT NULL REFERENCES identities(user_id),
+  purpose TEXT NOT NULL CHECK(purpose IN (
+    'IN_PROGRESS_CV_ANSWERS','CONFIRMED_PRIVATE_CV_DRAFT',
+    'INTERVIEW_PRACTICE_ANSWERS','APPLICATION_PACKAGE'
+  )),
+  key_id TEXT NOT NULL,
+  algorithm TEXT NOT NULL CHECK(algorithm='AES-256-GCM-ENVELOPE-V1'),
+  nonce_b64 TEXT NOT NULL,
+  ciphertext_b64 TEXT NOT NULL,
+  auth_tag_b64 TEXT NOT NULL,
+  wrapped_dek_nonce_b64 TEXT NOT NULL,
+  wrapped_dek_ciphertext_b64 TEXT NOT NULL,
+  wrapped_dek_auth_tag_b64 TEXT NOT NULL,
+  payload_schema_version INTEGER NOT NULL DEFAULT 1 CHECK(typeof(payload_schema_version)='integer' AND payload_schema_version > 0),
+  created_at TEXT NOT NULL,
+  expires_at TEXT NOT NULL,
+  erased_at TEXT,
+  UNIQUE(candidate_id,payload_id),
+  CHECK(julianday(expires_at)>julianday(created_at)),
+  CHECK(
+    (erased_at IS NULL AND length(ciphertext_b64)>0 AND length(nonce_b64)>0
+      AND length(auth_tag_b64)>0 AND length(wrapped_dek_nonce_b64)>0
+      AND length(wrapped_dek_ciphertext_b64)>0 AND length(wrapped_dek_auth_tag_b64)>0)
+    OR
+    (erased_at IS NOT NULL AND ciphertext_b64='' AND nonce_b64=''
+      AND auth_tag_b64='' AND wrapped_dek_nonce_b64=''
+      AND wrapped_dek_ciphertext_b64='' AND wrapped_dek_auth_tag_b64='')
+  )
+);
+CREATE INDEX jobs_payloads_owner_purpose ON jobs_protected_payloads(owner_user_id,purpose,created_at);
+CREATE INDEX jobs_payloads_candidate_purpose ON jobs_protected_payloads(candidate_id,purpose,created_at);
+
+CREATE TRIGGER jobs_payloads_owner_match
+BEFORE INSERT ON jobs_protected_payloads
+WHEN NOT EXISTS (
+  SELECT 1 FROM jobs_candidates c
+  WHERE c.candidate_id=NEW.candidate_id
+    AND c.owner_user_id=NEW.owner_user_id
+    AND c.status='ACTIVE' AND c.consent_status='ACTIVE'
+)
+BEGIN SELECT RAISE(ABORT,'Jobs payload owner, candidate and active consent must match'); END;
+
+CREATE TABLE jobs_payload_erasure_grants (
+  payload_id TEXT PRIMARY KEY REFERENCES jobs_protected_payloads(payload_id),
+  request_id TEXT NOT NULL REFERENCES erasure_requests(request_id),
+  granted_at TEXT NOT NULL
+);
+CREATE TRIGGER jobs_payload_erasure_grants_owner_match
+BEFORE INSERT ON jobs_payload_erasure_grants
+WHEN NOT EXISTS (
+  SELECT 1 FROM erasure_requests r
+  JOIN jobs_protected_payloads p ON p.payload_id=NEW.payload_id
+  JOIN jobs_candidates c ON c.candidate_id=p.candidate_id
+  WHERE r.request_id=NEW.request_id AND r.completed_at IS NULL
+    AND r.subject_user_id=p.owner_user_id AND c.owner_user_id=r.subject_user_id
+)
+BEGIN SELECT RAISE(ABORT,'Jobs erasure grant must match the requesting candidate owner'); END;
+CREATE TRIGGER jobs_payload_erasure_grants_no_update
+BEFORE UPDATE ON jobs_payload_erasure_grants
+BEGIN SELECT RAISE(ABORT,'Jobs erasure grants are append-only'); END;
+CREATE TRIGGER jobs_payload_erasure_grants_no_delete
+BEFORE DELETE ON jobs_payload_erasure_grants
+BEGIN SELECT RAISE(ABORT,'Jobs erasure grants are append-only'); END;
+
+CREATE TRIGGER jobs_payloads_erase_only
+BEFORE UPDATE ON jobs_protected_payloads
 WHEN NOT (
   OLD.erased_at IS NULL AND NEW.erased_at IS NOT NULL
-  AND NEW.ciphertext_b64 = '' AND NEW.nonce_b64 = '' AND NEW.auth_tag_b64 = ''
-  AND (OLD.wrapped_dek_nonce_b64 IS NULL OR NEW.wrapped_dek_nonce_b64 = '')
-  AND (OLD.wrapped_dek_ciphertext_b64 IS NULL OR NEW.wrapped_dek_ciphertext_b64 = '')
-  AND (OLD.wrapped_dek_auth_tag_b64 IS NULL OR NEW.wrapped_dek_auth_tag_b64 = '')
-  AND NEW.payload_id = OLD.payload_id AND NEW.owner_user_id = OLD.owner_user_id
-  AND NEW.candidate_id IS OLD.candidate_id
-  AND NEW.purpose = OLD.purpose AND NEW.key_id = OLD.key_id AND NEW.algorithm = OLD.algorithm
-  AND NEW.payload_schema_version = OLD.payload_schema_version
-  AND NEW.created_at = OLD.created_at AND NEW.expires_at IS OLD.expires_at
-  AND EXISTS (SELECT 1 FROM erasure_grants g WHERE g.payload_id = OLD.payload_id)
+  AND NEW.ciphertext_b64='' AND NEW.nonce_b64='' AND NEW.auth_tag_b64=''
+  AND NEW.wrapped_dek_nonce_b64='' AND NEW.wrapped_dek_ciphertext_b64=''
+  AND NEW.wrapped_dek_auth_tag_b64=''
+  AND NEW.payload_id=OLD.payload_id AND NEW.candidate_id=OLD.candidate_id
+  AND NEW.owner_user_id=OLD.owner_user_id AND NEW.purpose=OLD.purpose
+  AND NEW.key_id=OLD.key_id AND NEW.algorithm=OLD.algorithm
+  AND NEW.payload_schema_version=OLD.payload_schema_version
+  AND NEW.created_at=OLD.created_at AND NEW.expires_at=OLD.expires_at
+  AND EXISTS (SELECT 1 FROM jobs_payload_erasure_grants g WHERE g.payload_id=OLD.payload_id)
 )
-BEGIN SELECT RAISE(ABORT,'protected payloads can only be erased through a recorded erasure request'); END;
+BEGIN SELECT RAISE(ABORT,'Jobs payloads can only be erased through a recorded Core erasure request'); END;
+CREATE TRIGGER jobs_payloads_no_delete
+BEFORE DELETE ON jobs_protected_payloads
+BEGIN SELECT RAISE(ABORT,'Jobs payload rows are retained as non-content audit links'); END;
 
 CREATE TRIGGER jobs_consent_requests_no_delete
 BEFORE DELETE ON jobs_consent_requests
@@ -107,16 +164,30 @@ BEGIN SELECT RAISE(ABORT,'Jobs consent requests are append-only'); END;
 CREATE TRIGGER jobs_consent_requests_transition_guard
 BEFORE UPDATE ON jobs_consent_requests
 WHEN NOT (
-  OLD.status='PENDING' AND NEW.status IN ('ACCEPTED','EXPIRED','SUPERSEDED','REVOKED')
-  AND NEW.request_id=OLD.request_id AND NEW.owner_user_id=OLD.owner_user_id
+  NEW.request_id=OLD.request_id AND NEW.owner_user_id=OLD.owner_user_id
   AND NEW.purpose=OLD.purpose AND NEW.notice_version=OLD.notice_version
   AND NEW.notice_sha256=OLD.notice_sha256
   AND NEW.request_inbound_event_id=OLD.request_inbound_event_id
   AND NEW.created_at=OLD.created_at AND NEW.expires_at=OLD.expires_at
   AND NEW.failed_attempts>=OLD.failed_attempts AND NEW.failed_attempts<=3
   AND (
-    (NEW.status='ACCEPTED' AND NEW.reply_inbound_event_id IS NOT NULL AND NEW.accepted_at IS NOT NULL AND NEW.consumed_at IS NOT NULL) OR
-    (NEW.status IN ('EXPIRED','SUPERSEDED','REVOKED'))
+    (OLD.status='PENDING' AND NEW.status='PENDING'
+      AND NEW.reply_inbound_event_id IS NULL AND NEW.accepted_at IS NULL AND NEW.consumed_at IS NULL
+      AND NEW.failed_attempts>OLD.failed_attempts)
+    OR
+    (OLD.status='PENDING' AND NEW.status='ACCEPTED'
+      AND NEW.reply_inbound_event_id IS NOT NULL AND NEW.accepted_at IS NOT NULL AND NEW.consumed_at IS NOT NULL
+      AND EXISTS (
+        SELECT 1 FROM inbound_events e
+        WHERE e.event_id=NEW.reply_inbound_event_id
+          AND e.owner_user_id=NEW.owner_user_id
+          AND e.provider_event_type='incomingMessageReceived'
+          AND e.received_at=NEW.accepted_at
+          AND e.event_id<>NEW.request_inbound_event_id
+      ))
+    OR
+    (OLD.status='PENDING' AND NEW.status IN ('EXPIRED','SUPERSEDED','REVOKED')
+      AND NEW.reply_inbound_event_id IS NULL AND NEW.accepted_at IS NULL AND NEW.consumed_at IS NULL)
   )
 )
 BEGIN SELECT RAISE(ABORT,'Invalid or repeated Jobs consent transition'); END;
