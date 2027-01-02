@@ -65,7 +65,7 @@ jobs:
           }
 
           const databaseId = matches[0].uuid;
-          process.stdout.write(`::add-mask::${databaseId}\\n`);
+          process.stdout.write(`::add-mask::${databaseId}\n`);
           const config = {
             name: "mrai-live-migration-readonly",
             compatibility_date: "2026-12-25",
@@ -78,7 +78,7 @@ jobs:
           };
           const configPath = path.join(process.env.RUNNER_TEMP, "wrangler.production.jsonc");
           fs.writeFileSync(configPath, JSON.stringify(config, null, 2), { mode: 0o600 });
-          process.stdout.write("Production D1 database resolved; temporary config created. UUID masked.\\n");
+          process.stdout.write("Production D1 database resolved; temporary config created. UUID masked.\n");
           NODE
 
       - name: List pending production migrations (read-only)
