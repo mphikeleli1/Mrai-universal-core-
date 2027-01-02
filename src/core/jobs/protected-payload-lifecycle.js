@@ -77,7 +77,7 @@ export function createJobsProtectedPayloadLifecycle({
     const candidate = await activeCandidate(identityContext, true);
     if (!candidate && !allowMissingCandidate) return null;
     const record = await payloadRepository.getOwned({
-      payloadId, ownerUserId: identityContext.ownerUserId, purpose
+      payloadId, ownerUserId: identityContext.ownerUserId, candidateId: candidate?.candidateId ?? null, purpose
     });
     if (!record || record.payloadId !== payloadId || record.purpose !== purpose ||
         (candidate && record.candidateId !== candidate.candidateId) || record.ownerUserId !== identityContext.ownerUserId) return null;
@@ -121,7 +121,7 @@ export function createJobsProtectedPayloadLifecycle({
         if (found.record.erasedAt === null) {
           const erased = sealer.erase(cryptoRecord(found.record), now);
           await payloadRepository.replaceOwned({
-            payloadId, ownerUserId: identityContext.ownerUserId, purpose,
+            payloadId, ownerUserId: identityContext.ownerUserId, candidateId: found.candidate.candidateId, purpose,
             record: erased, expiresAt: found.record.expiresAt
           });
         }
@@ -139,7 +139,7 @@ export function createJobsProtectedPayloadLifecycle({
       const now = utc(clock.now(), "Payload erasure time");
       const erased = sealer.erase(cryptoRecord(found.record), now);
       const changed = await payloadRepository.replaceOwned({
-        payloadId, ownerUserId: identityContext.ownerUserId, purpose,
+        payloadId, ownerUserId: identityContext.ownerUserId, candidateId: found.record.candidateId, purpose,
         record: erased, expiresAt: found.record.expiresAt
       });
       return Object.freeze({ erased: changed === true, alreadyErased: found.record.erasedAt !== null });
@@ -155,7 +155,7 @@ export function createJobsProtectedPayloadLifecycle({
           found.record.keyId !== expectedKeyId) return Object.freeze({ rotated: false });
       const next = await sealer.rewrap(cryptoRecord(found.record), newKeyId);
       const changed = await payloadRepository.replaceOwned({
-        payloadId, ownerUserId: identityContext.ownerUserId, purpose,
+        payloadId, ownerUserId: identityContext.ownerUserId, candidateId: found.candidate.candidateId, purpose,
         record: next, expiresAt: found.record.expiresAt
       });
       return Object.freeze({ rotated: changed === true, keyId: changed === true ? newKeyId : expectedKeyId });
