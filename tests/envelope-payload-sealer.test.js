@@ -20,7 +20,8 @@ const base = Object.freeze({
   purpose: "jobs-cv",
   keyId: "seal-old",
   plaintext: "Candidate CV content",
-  createdAt: "2027-01-01T10:00:00.000Z"
+  createdAt: "2027-01-01T10:00:00.000Z",
+  expiresAt: "2027-01-31T10:00:00.000Z"
 });
 
 test("envelope sealer encrypts content under a random DEK and opens it", async () => {
