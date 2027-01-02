@@ -1,0 +1,216 @@
+name: Read-only production D1 schema verification
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mrai-live-operations
+  cancel-in-progress: false
+
+jobs:
+  verify-schema:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: mrai-live
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: main
+          persist-credentials: false
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install locked dependencies
+        run: npm ci
+
+      - name: Resolve production D1 and prepare temporary Wrangler config
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          RUNNER_TEMP: ${{ runner.temp }}
+          GITHUB_WORKSPACE: ${{ github.workspace }}
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'NODE'
+          import fs from "node:fs";
+          import path from "node:path";
+          const accountId = process.env.CLOUDFLARE_ACCOUNT_ID;
+          const token = process.env.CLOUDFLARE_API_TOKEN;
+          if (!accountId || !token) throw new Error("Required Cloudflare credentials are unavailable");
+          const response = await fetch("https://api.cloudflare.com/client/v4/accounts/" + encodeURIComponent(accountId) + "/d1/database", {
+            headers: { Authorization: "Bearer " + token }
+          });
+          const payload = await response.json();
+          if (!response.ok || payload?.success !== true || !Array.isArray(payload.result)) {
+            throw new Error("Cloudflare D1 inventory lookup failed");
+          }
+          const matches = payload.result.filter((item) => item?.name === "mrai-live-test-db");
+          if (matches.length !== 1 || !/^[0-9a-f-]{36}$/i.test(matches[0].uuid ?? "")) {
+            throw new Error("Expected exactly one mrai-live-test-db; refusing to continue");
+          }
+          const migrationsDir = path.resolve(process.env.GITHUB_WORKSPACE ?? process.cwd(), "migrations");
+          if (!fs.statSync(migrationsDir).isDirectory()) throw new Error("Repository migrations directory is missing");
+          const databaseId = matches[0].uuid;
+          process.stdout.write("::add-mask::" + databaseId + "\n");
+          const config = {
+            name: "mrai-live-schema-readonly",
+            compatibility_date: "2026-12-25",
+            d1_databases: [{
+              binding: "DB",
+              database_name: "mrai-live-test-db",
+              database_id: databaseId,
+              migrations_dir: migrationsDir
+            }]
+          };
+          fs.writeFileSync(path.join(process.env.RUNNER_TEMP, "wrangler.production.jsonc"), JSON.stringify(config, null, 2), { mode: 0o600 });
+          process.stdout.write("Production D1 resolved; temporary config created. Database UUID masked.\n");
+          NODE
+
+      - name: Capture schema objects and definitions (read-only)
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CONFIG_PATH: ${{ runner.temp }}/wrangler.production.jsonc
+        run: |
+          set -euo pipefail
+          run_sql() {
+            local label="$1"
+            local sql="$2"
+            echo "## $label" | tee -a "$GITHUB_STEP_SUMMARY"
+            npx wrangler d1 execute mrai-live-test-db --remote --config "$CONFIG_PATH" --command "$sql" --json 2>&1 | tee -a "$GITHUB_STEP_SUMMARY"
+          }
+          run_sql "Jobs and inbound_events schema objects" "SELECT type, name, tbl_name, sql FROM sqlite_schema WHERE name GLOB 'jobs_*' OR tbl_name GLOB 'jobs_*' OR (tbl_name = 'inbound_events' AND type IN ('table','index','trigger')) ORDER BY type, tbl_name, name;"
+          run_sql "Migration tracker rows" "SELECT name FROM d1_migrations WHERE name IN ('0012_jobs_candidate_foundation.sql','0013_jobs_inbound_route_binding.sql','0014_jobs_cv_intake_and_retention.sql') ORDER BY name;"
+
+      - name: Capture table columns and foreign keys (read-only)
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CONFIG_PATH: ${{ runner.temp }}/wrangler.production.jsonc
+        run: |
+          set -euo pipefail
+          tables=(jobs_consent_requests jobs_consent_attempts jobs_candidates jobs_protected_payloads jobs_payload_erasure_grants jobs_cv_intakes jobs_payload_expiry_events inbound_events)
+          for table in "${tables[@]}"; do
+            echo "## Columns: $table" | tee -a "$GITHUB_STEP_SUMMARY"
+            npx wrangler d1 execute mrai-live-test-db --remote --config "$CONFIG_PATH" --command "PRAGMA table_xinfo('$table');" --json 2>&1 | tee -a "$GITHUB_STEP_SUMMARY"
+            if [ "$table" != "inbound_events" ]; then
+              echo "## Foreign keys: $table" | tee -a "$GITHUB_STEP_SUMMARY"
+              npx wrangler d1 execute mrai-live-test-db --remote --config "$CONFIG_PATH" --command "PRAGMA foreign_key_list('$table');" --json 2>&1 | tee -a "$GITHUB_STEP_SUMMARY"
+              echo "## Indexes: $table" | tee -a "$GITHUB_STEP_SUMMARY"
+              npx wrangler d1 execute mrai-live-test-db --remote --config "$CONFIG_PATH" --command "PRAGMA index_list('$table');" --json 2>&1 | tee -a "$GITHUB_STEP_SUMMARY"
+            fi
+          done
+
+      - name: Capture index_xinfo for every discovered Jobs index (read-only)
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CONFIG_PATH: ${{ runner.temp }}/wrangler.production.jsonc
+          RUNNER_TEMP: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          tables=(jobs_consent_requests jobs_consent_attempts jobs_candidates jobs_protected_payloads jobs_payload_erasure_grants jobs_cv_intakes jobs_payload_expiry_events)
+
+          # Keep the migration-defined manifest separate from discovered production indexes.
+          expected_indexes=(
+            jobs_consent_one_pending_per_owner
+            jobs_consent_expiry
+            jobs_consent_attempts_request_time
+            jobs_candidates_status_updated
+            jobs_payloads_owner_purpose
+            jobs_payloads_candidate_purpose
+            jobs_payloads_intake
+            jobs_cv_intakes_one_active
+            jobs_cv_intakes_expiry
+            jobs_cv_intakes_owner
+            jobs_payload_expiry_once
+            jobs_payload_expiry_recorded
+          )
+          {
+            echo "## Expected Jobs index manifest (migration definitions)"
+            printf '%s\n' "${expected_indexes[@]}"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+
+          for table in "${tables[@]}"; do
+            raw_file="$RUNNER_TEMP/index-list-$table.json"
+            names_file="$RUNNER_TEMP/index-names-$table.txt"
+            echo "## Discovered index list: $table" | tee -a "$GITHUB_STEP_SUMMARY"
+            npx wrangler d1 execute mrai-live-test-db --remote --config "$CONFIG_PATH" --command "PRAGMA index_list('$table');" --json > "$raw_file"
+            cat "$raw_file" | tee -a "$GITHUB_STEP_SUMMARY"
+
+            # Require Wrangler's documented single-result JSON envelope; reject unknown shapes and malformed rows.
+            node --input-type=module - "$raw_file" "$names_file" <<'NODE'
+          import fs from "node:fs";
+          const [inputPath, outputPath] = process.argv.slice(2);
+          const payload = JSON.parse(fs.readFileSync(inputPath, "utf8"));
+          if (!Array.isArray(payload) || payload.length !== 1) {
+            throw new Error("Unexpected Wrangler D1 JSON envelope: expected one result object");
+          }
+          const response = payload[0];
+          if (!response || typeof response !== "object" || Array.isArray(response)) {
+            throw new Error("Unexpected Wrangler D1 JSON envelope: result is not an object");
+          }
+          if (response.success !== true) {
+            throw new Error("Wrangler D1 index_list query did not report success");
+          }
+          if (!Array.isArray(response.results)) {
+            throw new Error("Unexpected Wrangler D1 JSON envelope: results array is missing");
+          }
+
+          const found = [];
+          const seen = new Set();
+          for (const [position, row] of response.results.entries()) {
+            if (!row || typeof row !== "object" || Array.isArray(row) ||
+                !Number.isInteger(row.seq) || row.seq < 0 ||
+                typeof row.name !== "string" || row.name.length === 0 ||
+                ![0, 1].includes(row.unique) ||
+                !["c", "u", "pk"].includes(row.origin) ||
+                ![0, 1].includes(row.partial)) {
+              throw new Error(`Malformed index_list row at position ${position}`);
+            }
+            if (/[\n\r\0]/.test(row.name)) {
+              throw new Error("Unexpected control character in discovered index name");
+            }
+            if (!seen.has(row.name)) {
+              seen.add(row.name);
+              found.push(row.name);
+            }
+          }
+          fs.writeFileSync(outputPath, found.length ? found.join("\n") + "\n" : "", { mode: 0o600 });
+          process.stdout.write(`Validated ${response.results.length} index row(s); ${found.length} unique index name(s).\n`);
+          NODE
+
+            while IFS= read -r index_name; do
+              [ -n "$index_name" ] || continue
+              # Quote discovered identifiers as SQLite identifiers, doubling embedded quotes.
+              quoted_index="${index_name//\"/\"\"}"
+              echo "## index_xinfo: $table / $index_name" | tee -a "$GITHUB_STEP_SUMMARY"
+              npx wrangler d1 execute mrai-live-test-db --remote --config "$CONFIG_PATH" --command "PRAGMA index_xinfo(\"$quoted_index\");" --json 2>&1 | tee -a "$GITHUB_STEP_SUMMARY"
+            done < "$names_file"
+            rm -f "$raw_file" "$names_file"
+          done
+
+      - name: List pending production migrations (read-only)
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CONFIG_PATH: ${{ runner.temp }}/wrangler.production.jsonc
+        run: |
+          set -euo pipefail
+          npx wrangler d1 migrations list mrai-live-test-db --remote --config "$CONFIG_PATH" 2>&1 | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Remove temporary production config
+        if: always()
+        env:
+          CONFIG_PATH: ${{ runner.temp }}/wrangler.production.jsonc
+        run: |
+          if [ -f "$CONFIG_PATH" ]; then
+            rm -f "$CONFIG_PATH"
+            echo "Temporary production config removed."
+          fi
