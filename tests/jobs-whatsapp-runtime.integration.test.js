@@ -187,12 +187,12 @@ test("JOB-025 restart/replay: consent request, acceptance and enrolment remain i
     const start=await ingest(f,OWNER,CHAT,"jobs-restart-start","Start CV intake");
     const startId=await addInterpretation(f,start);
     assert.equal((await f.runtime.jobsIntake.handle(startId)).kind,"consent_requested");
+    const request=f.database.prepare("SELECT request_id FROM jobs_consent_requests WHERE owner_user_id=?").get(OWNER);
+    acceptedNotice(f,request.request_id);
     f.runtime=f.restart();
     assert.equal((await f.runtime.jobsIntake.handle(startId)).kind,"consent_requested");
     assert.equal(count(f.database,"SELECT COUNT(*) AS n FROM jobs_consent_requests"),1);
     assert.equal(count(f.database,"SELECT COUNT(*) AS n FROM outbound_messages WHERE idempotency_key LIKE 'jobs-consent:%'"),1);
-    const request=f.database.prepare("SELECT request_id FROM jobs_consent_requests WHERE owner_user_id=?").get(OWNER);
-    acceptedNotice(f,request.request_id);
 
     const reply=await ingest(f,OWNER,CHAT,"jobs-restart-reply","I AGREE TO CV AND JOB SEARCH");
     const replyId=await addInterpretation(f,reply,{kind:"informational"});

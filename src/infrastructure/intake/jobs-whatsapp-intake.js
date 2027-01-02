@@ -132,6 +132,10 @@ export function createJobsWhatsAppIntake({
       }
       const request=await consentFlow.getCurrentRequest({identityContext:proof});
       if (request) {
+        if (proof.inboundEventId===request.requestInboundEventId) {
+          await queueNotice(proof,request);
+          return Object.freeze({status:"handled",kind:"consent_requested"});
+        }
         const sent=await verifyNoticeSent({request,identityContext:proof});
         if (!sent) {
           await queueNotice(proof,request);
