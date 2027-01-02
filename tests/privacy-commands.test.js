@@ -295,15 +295,15 @@ test("the intake sweeper keeps its result unless the privacy step is on, and sur
     db, handler: { handlePending: async () => ({ handled: 3 }) }, taskRepository: { transition() {} },
     clock: { now: () => NOW }, idGenerator: { next: () => "x" }, enabled: "on"
   };
-  assert.deepEqual({ ...(await createIntakeSweeper(base).run()) }, { handled: 3, expired: 0, disabled: false });
+  assert.deepEqual({ ...(await createIntakeSweeper(base).run()) }, { handled: 3, expired: 0, disabled: false, jobsExpired: 0 });
   const withEraser = createIntakeSweeper({ ...base, privacyEraser: { run: async () => ({ erased: 2 }) } });
-  assert.deepEqual({ ...(await withEraser.run()) }, { handled: 3, expired: 0, disabled: false, erased: 2 });
+  assert.deepEqual({ ...(await withEraser.run()) }, { handled: 3, expired: 0, disabled: false, jobsExpired: 0, erased: 2 });
   const warn = console.warn;
   const seen = [];
   console.warn = (...args) => seen.push(args.join(" "));
   try {
     const failing = createIntakeSweeper({ ...base, privacyEraser: { run: async () => { throw new Error("boom with a private detail"); } } });
-    assert.deepEqual({ ...(await failing.run()) }, { handled: 3, expired: 0, disabled: false, erased: 0 });
+    assert.deepEqual({ ...(await failing.run()) }, { handled: 3, expired: 0, disabled: false, jobsExpired: 0, erased: 0 });
   } finally { console.warn = warn; }
   assert.deepEqual(seen, ["PRIVACY_ERASE_STEP_FAILED"]);
   assert.throws(() => createIntakeSweeper({ ...base, privacyEraser: {} }), TypeError);
