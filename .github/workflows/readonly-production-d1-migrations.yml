@@ -97,7 +97,7 @@ jobs:
           CONFIG_PATH: ${{ runner.temp }}/wrangler.production.jsonc
         run: |
           set -euo pipefail
-          if ! INFO="$(npx wrangler d1 time-travel info mrai-live-test-db --config "$CONFIG_PATH" 2>&1)"; then
+          if ! INFO="$(npx wrangler d1 time-travel info mrai-live-test-db --remote --config "$CONFIG_PATH" 2>&1)"; then
             printf '%s\n' "$INFO"
             echo "::error::Cloudflare Time Travel info command failed; no migrations were applied."
             exit 1
