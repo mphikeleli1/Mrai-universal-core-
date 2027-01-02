@@ -71,7 +71,7 @@ jobs:
           }
 
           const databaseId = matches[0].uuid;
-          process.stdout.write(`::add-mask::${databaseId}\n`);
+          process.stdout.write(`::add-mask::${databaseId}\\n`);
           const config = {
             name: "mrai-live-migration-apply",
             compatibility_date: "2026-12-25",
@@ -84,7 +84,7 @@ jobs:
           };
           const configPath = path.join(process.env.RUNNER_TEMP, "wrangler.production.jsonc");
           fs.writeFileSync(configPath, JSON.stringify(config, null, 2), { mode: 0o600 });
-          process.stdout.write("Production D1 database resolved; temporary config created. UUID masked.\n");
+          process.stdout.write("Production D1 database resolved; temporary config created. UUID masked.\\n");
           NODE
 
       - name: Guard - pending set must be exactly 0012, 0013, 0014
@@ -95,7 +95,7 @@ jobs:
         run: |
           set -euo pipefail
           npx wrangler d1 migrations list mrai-live-test-db --remote --config "$CONFIG_PATH" 2>&1 | tee /tmp/pending.txt
-          PENDING=$(grep -oE '^[0-9]{4}' /tmp/pending.txt | sort -u | tr '\n' ' ' | sed 's/ $//')
+          PENDING=$(grep -oE '[0-9]{4}_[A-Za-z0-9_]+\\.sql' /tmp/pending.txt | cut -c1-4 | sort -u | tr '\\n' ' ' | sed 's/ $//')
           echo "Pending migrations: ${PENDING:-<none>}"
           if [ "$PENDING" != "0012 0013 0014" ]; then
             echo "::error::Pending set is not exactly 0012 0013 0014; refusing to apply"
@@ -137,11 +137,11 @@ jobs:
           CONFIG_PATH: ${{ runner.temp }}/wrangler.production.jsonc
         run: |
           set -euo pipefail
-          npx wrangler d1 execute mrai-live-test-db --remote --config "$CONFIG_PATH" \
+          npx wrangler d1 execute mrai-live-test-db --remote --config "$CONFIG_PATH" \\
             --command "SELECT name FROM d1_migrations WHERE name LIKE '0012%' OR name LIKE '0013%' OR name LIKE '0014%' ORDER BY name"
-          npx wrangler d1 execute mrai-live-test-db --remote --config "$CONFIG_PATH" \
+          npx wrangler d1 execute mrai-live-test-db --remote --config "$CONFIG_PATH" \\
             --command "SELECT name, type FROM sqlite_master WHERE name IN ('jobs','jobs_payloads','jobs_payloads_controlled_update') ORDER BY name"
-          npx wrangler d1 execute mrai-live-test-db --remote --config "$CONFIG_PATH" \
+          npx wrangler d1 execute mrai-live-test-db --remote --config "$CONFIG_PATH" \\
             --command "PRAGMA table_info(inbound_events)"
 
       - name: Remove temporary production config
