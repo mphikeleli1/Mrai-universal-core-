@@ -150,3 +150,37 @@ test("rejects altered authenticated metadata and purpose confusion", async () =>
   assert.equal(sealed.purpose, PURPOSE);
   s.db.close();
 });
+
+test("tampering with creation and expiry dates together fails authenticated decryption", async () => {
+  const s = await setup();
+  const created = await s.service.create({ identityContext: s.a, purpose: PURPOSE, plaintext: "Authenticated retention dates" });
+  const row = s.db.prepare("SELECT record_json FROM synthetic_encrypted_payloads WHERE payload_id=?").get(created.payloadId);
+  const record = JSON.parse(row.record_json);
+  record.createdAt = "2028-01-01T00:00:00.000Z";
+  record.expiresAt = "2028-01-31T00:00:00.000Z";
+  s.db.prepare("UPDATE synthetic_encrypted_payloads SET record_json=?,expires_at=? WHERE payload_id=?").run(JSON.stringify(record), record.expiresAt, created.payloadId);
+  await assert.rejects(() => s.service.read({ identityContext: s.a, payloadId: created.payloadId, purpose: PURPOSE }));
+  s.db.close();
+});
+
+test("expired payload is tombstoned even after consent is revoked", async () => {
+  const s = await setup();
+  const created = await s.service.create({ identityContext: s.a, purpose: PURPOSE, plaintext: "Expired after revocation" });
+  s.candidates.set("owner-a", { ...s.candidates.get("owner-a"), candidateStatus: "PAUSED", consentStatus: "REVOKED" });
+  s.setNow(created.expiresAt);
+  assert.equal(await s.service.read({ identityContext: s.a, payloadId: created.payloadId, purpose: PURPOSE }), null);
+  const stored = JSON.parse(s.payloadRepository.raw(created.payloadId));
+  assert.equal(stored.erasedAt, created.expiresAt);
+  assert.equal(stored.ciphertextB64, "");
+  s.db.close();
+});
+
+test("owner can erase payload after candidate record has been deleted", async () => {
+  const s = await setup();
+  const created = await s.service.create({ identityContext: s.a, purpose: PURPOSE, plaintext: "Erase after profile deletion" });
+  s.candidates.delete("owner-a");
+  const erased = await s.service.erase({ identityContext: s.a, payloadId: created.payloadId, purpose: PURPOSE });
+  assert.equal(erased.erased, true);
+  assert.equal(JSON.parse(s.payloadRepository.raw(created.payloadId)).ciphertextB64, "");
+  s.db.close();
+});
