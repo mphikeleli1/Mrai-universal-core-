@@ -3,11 +3,11 @@ import assert from "node:assert/strict";
 import { readdir, readFile } from "node:fs/promises";
 import { DatabaseSync } from "node:sqlite";
 import { webcrypto } from "node:crypto";
-import { createChannelRuntime } from "../src/infrastructure/channel/runtime.js";
-import { createEnvKeyProvider } from "../src/infrastructure/crypto/env-key-provider.js";
-import { createAesGcmSealer } from "../src/infrastructure/crypto/aes-gcm-sealer.js";
-import { createHmacHasher } from "../src/infrastructure/crypto/hmac-hasher.js";
-import { createEnvelopePayloadSealer } from "../src/infrastructure/crypto/envelope-payload-sealer.js";
+import { createChannelRuntime } from "../../src/infrastructure/channel/runtime.js";
+import { createEnvKeyProvider } from "../../src/infrastructure/crypto/env-key-provider.js";
+import { createAesGcmSealer } from "../../src/infrastructure/crypto/aes-gcm-sealer.js";
+import { createHmacHasher } from "../../src/infrastructure/crypto/hmac-hasher.js";
+import { createEnvelopePayloadSealer } from "../../src/infrastructure/crypto/envelope-payload-sealer.js";
 
 const HMAC_ID="hmac-jobs-test";
 const SEAL_ID="seal-jobs-test";
@@ -53,8 +53,8 @@ function d1Adapter(database) {
 async function fixture({jobsEnabled=true,noticeConfigured=true}={}) {
   const database=new DatabaseSync(":memory:");
   database.exec("PRAGMA foreign_keys=ON");
-  const migrations=(await readdir(new URL("../migrations/",import.meta.url))).filter(x=>x.endsWith(".sql")).sort();
-  for(const name of migrations)database.exec(await readFile(new URL("../migrations/"+name,import.meta.url),"utf8"));
+  const migrations=(await readdir(new URL("../../migrations/",import.meta.url))).filter(x=>x.endsWith(".sql")).sort();
+  for(const name of migrations)database.exec(await readFile(new URL("../../migrations/"+name,import.meta.url),"utf8"));
   const env={
     DB:d1Adapter(database),
     MRAI_HMAC_KEYS:JSON.stringify({[HMAC_ID]:base64url(1)}),
