@@ -35,7 +35,7 @@ function d1Adapter(database) {
 
 async function setup() {
   const db = new DatabaseSync(":memory:");
-  for (const name of ["0001_core_foundation.sql", "0002_channel_ingress.sql", "0009_user_profile.sql", "0010_erasure.sql"]) {
+  for (const name of ["0001_core_foundation.sql", "0002_channel_ingress.sql", "0009_user_profile.sql", "0010_erasure.sql", "0012_jobs_candidate_foundation.sql"]) {
     db.exec(await readFile(new URL("../migrations/" + name, import.meta.url), "utf8"));
   }
   for (const user of ["u1", "u2"]) {
@@ -246,5 +246,37 @@ test("a request made from WhatsApp is refused unless its confirmation is ready",
     assert.equal(result.payloadsErased, 3);
     const row = one(db, "SELECT status,request_id,code_hash FROM erasure_confirmations WHERE confirmation_id='conf-pending'");
     assert.deepEqual({ ...row }, { status: "done", request_id: "req-1", code_hash: "" });
+  } finally { db.close(); }
+});
+
+test("shared Core erasure also blanks Jobs ciphertext and wrapped DEKs", async () => {
+  const { db, repo } = await setup();
+  try {
+    db.prepare(`INSERT INTO inbound_events(event_id,channel,provider_message_id,provider_event_type,owner_user_id,
+      conversation_id,payload_id,provider_timestamp,received_at,processing_status)
+      VALUES('consent-reply-u1','whatsapp','consent-reply-u1','incomingMessageReceived','u1','c-u1','u1a',1,?,'IGNORED')`).run(NOW);
+    db.prepare(`INSERT INTO jobs_consent_requests(request_id,owner_user_id,purpose,notice_version,notice_sha256,
+      request_inbound_event_id,status,created_at,expires_at)
+      VALUES('jobs-consent-u1','u1','CV_AND_JOB_SEARCH','jobs-consent-v1',?,'event-u1','PENDING',?,?)`)
+      .run("a".repeat(64),AT,"2027-01-02T00:00:00.000Z");
+    db.prepare(`UPDATE jobs_consent_requests SET reply_inbound_event_id='consent-reply-u1',
+      status='ACCEPTED',accepted_at=?,consumed_at=? WHERE request_id='jobs-consent-u1'`).run(NOW,NOW);
+    db.prepare(`INSERT INTO jobs_candidates(candidate_id,owner_user_id,status,created_at,updated_at,version,
+      consent_id,consent_request_id,consent_purpose,consent_notice_version,consent_status,consent_accepted_at)
+      VALUES('candidate-u1','u1','ACTIVE',?,?,1,'consent-id-u1','jobs-consent-u1',
+      'CV_AND_JOB_SEARCH','jobs-consent-v1','ACTIVE',?)`).run(NOW,NOW,NOW);
+    db.prepare(`INSERT INTO jobs_protected_payloads(payload_id,candidate_id,owner_user_id,purpose,key_id,algorithm,
+      nonce_b64,ciphertext_b64,auth_tag_b64,wrapped_dek_nonce_b64,wrapped_dek_ciphertext_b64,
+      wrapped_dek_auth_tag_b64,created_at,expires_at)
+      VALUES('jobs-payload-u1','candidate-u1','u1','IN_PROGRESS_CV_ANSWERS','seal-v1',
+      'AES-256-GCM-ENVELOPE-V1','nonce','ciphertext','tag','wrapped-nonce','wrapped-key','wrapped-tag',?,?)`)
+      .run(AT,"2027-01-31T00:00:00.000Z");
+    const result=await repo.eraseSubject({requestId:"req-jobs-u1",subjectUserId:"u1",now:NOW});
+    assert.equal(result.payloadsErased,4);
+    const payload=one(db,"SELECT * FROM jobs_protected_payloads WHERE payload_id='jobs-payload-u1'");
+    assert.equal(payload.ciphertext_b64,"");
+    assert.equal(payload.wrapped_dek_ciphertext_b64,"");
+    assert.equal(payload.erased_at,NOW);
+    assert.equal(one(db,"SELECT COUNT(*) AS n FROM jobs_payload_erasure_grants WHERE request_id='req-jobs-u1'").n,1);
   } finally { db.close(); }
 });

@@ -9,7 +9,8 @@ const isId = value => typeof value === "string" && value.length > 0 && value.len
 const changes = result => Number(result?.meta?.changes ?? result?.changes ?? 0);
 
 const BLANK_STEP = 2;
-const COMPLETE_STEP = 10;
+const JOBS_BLANK_STEP = 4;
+const COMPLETE_STEP = 12;
 
 export function createD1ErasureRepository(db) {
   if (!db?.prepare || !db?.batch) throw new TypeError("D1 binding with batch support required");
@@ -31,28 +32,39 @@ export function createD1ErasureRepository(db) {
         db.prepare(`UPDATE protected_payloads
           SET ciphertext_b64='',nonce_b64='',auth_tag_b64='',erased_at=?
           WHERE owner_user_id=? AND erased_at IS NULL`).bind(now, subjectUserId),
-        // 3. Nothing is sent after erasure. Replies already sent or unknown keep their status.
+        // 3. Grant the same Core erasure request access to candidate-scoped Jobs payloads.
+        db.prepare(`INSERT INTO jobs_payload_erasure_grants(payload_id,request_id,granted_at)
+          SELECT payload_id,?,? FROM jobs_protected_payloads
+          WHERE owner_user_id=? AND erased_at IS NULL`).bind(requestId,now,subjectUserId),
+        // 4. Blank Jobs ciphertext and wrapped DEKs. The Jobs table enforces the grant.
+        db.prepare(`UPDATE jobs_protected_payloads
+          SET ciphertext_b64='',nonce_b64='',auth_tag_b64='',
+              wrapped_dek_nonce_b64='',wrapped_dek_ciphertext_b64='',
+              wrapped_dek_auth_tag_b64='',erased_at=?
+          WHERE owner_user_id=? AND erased_at IS NULL`).bind(now,subjectUserId),
+        // 5. Nothing is sent after erasure. Replies already sent or unknown keep their status.
         db.prepare(`UPDATE outbound_messages SET status='FAILED_FINAL',updated_at=?,version=version+1
           WHERE owner_user_id=? AND status='PENDING'`).bind(now, subjectUserId),
-        // 4. Revoke the route and break the link between the phone number and this record.
+        // 6. Revoke the route and break the link between the phone number and this record.
         db.prepare(`UPDATE channel_routes SET status='revoked',lookup_hash='erased:'||route_id,updated_at=?
           WHERE owner_user_id=?`).bind(now, subjectUserId),
-        // 5. Close the conversation.
+        // 7. Close the conversation.
         db.prepare(`UPDATE conversations SET status='closed',updated_at=?,version=version+1
           WHERE owner_user_id=? AND status='active'`).bind(now, subjectUserId),
-        // 6. Nothing waiting for approval can be approved any more.
+        // 8. Nothing waiting for approval can be approved any more.
         db.prepare(`UPDATE approvals SET status='superseded',decided_at=?
           WHERE owner_user_id=? AND status IN ('pending','approved')`).bind(now, subjectUserId),
-        // 7. Close the identity and make its number hash unmatchable.
+        // 9. Close the identity and make its number hash unmatchable.
         db.prepare(`UPDATE identities SET status='closed',lookup_hash='erased:'||user_id,updated_at=?,version=version+1
           WHERE user_id=?`).bind(now, subjectUserId),
-        // 8. Delete the saved name.
+        // 10. Delete the saved name.
         db.prepare("DELETE FROM user_profile WHERE user_id=?").bind(subjectUserId),
-        // 9. Record that it happened, without any content.
+        // 11. Record that it happened, without any content.
         db.prepare(`INSERT INTO erasure_log(request_id,subject_user_id,payloads_erased,method,erased_at)
-          SELECT ?,?,(SELECT COUNT(*) FROM erasure_grants WHERE request_id=?),'in_place_blanking',?`)
-          .bind(requestId, subjectUserId, requestId, now),
-        // 10. Close the request. The database allows this once.
+          SELECT ?,?,(SELECT COUNT(*) FROM erasure_grants WHERE request_id=?)
+            +(SELECT COUNT(*) FROM jobs_payload_erasure_grants WHERE request_id=?),
+            'in_place_blanking',?`).bind(requestId, subjectUserId, requestId, requestId, now),
+        // 12. Close the request. The database allows this once.
         db.prepare("UPDATE erasure_requests SET completed_at=? WHERE request_id=? AND completed_at IS NULL")
           .bind(now, requestId)
       ];
@@ -75,7 +87,7 @@ export function createD1ErasureRepository(db) {
           if (changes(results[COMPLETE_STEP]) !== 1) {
             throw Object.assign(new Error("Erasure could not be completed"), { code: "ERASURE_INCOMPLETE" });
           }
-          return Object.freeze({ status: "erased", requestId, payloadsErased: changes(results[BLANK_STEP]) });
+          return Object.freeze({ status: "erased", requestId, payloadsErased: changes(results[BLANK_STEP]) + changes(results[JOBS_BLANK_STEP]) });
         }
       });
     },
