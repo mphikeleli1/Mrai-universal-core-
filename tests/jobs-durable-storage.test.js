@@ -92,6 +92,7 @@ test("D1 consent rejects wrong owner, stale request and altered notice/reply",as
  await assert.rejects(()=>flow.accept({identityContext:badTwo,request:req,displayedText:NOTICE}),/Exact consent phrase/u);
  await assert.rejects(()=>flow.accept({identityContext:badThree,request:req,displayedText:NOTICE}),/Exact consent phrase/u);
  assert.equal((await repo.getPendingByOwner("owner-1","CV_AND_JOB_SEARCH")).failed_attempts,3);
+ assert.equal(await flow.getCurrentRequest({identityContext:origin}),null);
  const correctAfterLimit=await trustedContext("owner-1","correct-after-limit","I AGREE TO CV AND JOB SEARCH");
  await assert.rejects(()=>flow.accept({identityContext:correctAfterLimit,request:req,displayedText:NOTICE}),/no longer pending/u);
  db.close();
