@@ -11,7 +11,8 @@ test("new Core keeps the immutable foundation and includes Jobs candidate founda
     "0001_core_foundation.sql": "ac4af964b0a505e4f79aaeff8657918ad2bc7f2c",
     "0002_channel_ingress.sql": "dbaff559a950e908768249fe1cc74b26aa231b93",
     "0003_interpretation.sql": "b3652d72873f3d8bcf8ab88ec612d16b30ada28d",
-    "0004_intake.sql": "4a44a8881f012046e764470c1849de6adc53961b"
+    "0004_intake.sql": "4a44a8881f012046e764470c1849de6adc53961b",
+    "0013_jobs_inbound_route_binding.sql": "f2372622b72fd683f64a5ba24b68d9664aa1b399"
   };
   for (const [name, sha] of Object.entries(expected)) {
     const content = await readFile(new URL(name, directory));
