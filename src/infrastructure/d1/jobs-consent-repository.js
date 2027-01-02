@@ -43,7 +43,7 @@ export function createD1JobsConsentRepository(db) {
         SET reply_inbound_event_id=?,status='ACCEPTED',accepted_at=?,consumed_at=?
         WHERE request_id=? AND owner_user_id=? AND request_inbound_event_id=?
           AND status='PENDING' AND expires_at>? AND created_at<=?
-          AND failed_attempts<=3`)
+          AND failed_attempts<3`)
         .bind(id(input.replyInboundEventId,"Reply inbound event ID"),
           utc(input.acceptedAt,"Consent acceptance time"),utc(input.consumedAt,"Consent consumption time"),
           id(input.requestId,"Consent request ID"),id(input.ownerUserId,"Owner ID"),
