@@ -27,8 +27,7 @@ export function createD1JobsConsentRepository(db) {
       if (existing) {
         if (existing.owner_user_id!==owner || existing.purpose!==input.purpose ||
             existing.notice_version!==input.noticeVersion || existing.notice_sha256!==input.noticeSha256 ||
-            existing.request_inbound_event_id!==eventId || existing.created_at!==createdAt ||
-            existing.expires_at!==expiresAt) throw new Error("Idempotent Jobs consent request conflicts with stored evidence");
+            existing.request_inbound_event_id!==eventId) throw new Error("Idempotent Jobs consent request conflicts with stored evidence");
         return Object.freeze({created:false,requestId,status:existing.status});
       }
       const supersede=db.prepare("UPDATE jobs_consent_requests SET status='SUPERSEDED' WHERE owner_user_id=? AND purpose=? AND status='PENDING'")
@@ -47,7 +46,7 @@ export function createD1JobsConsentRepository(db) {
           FROM jobs_consent_requests WHERE request_id=? LIMIT 1`).bind(requestId).first();
         if (raced && raced.owner_user_id===owner && raced.purpose===input.purpose &&
             raced.notice_version===input.noticeVersion && raced.notice_sha256===input.noticeSha256 &&
-            raced.request_inbound_event_id===eventId && raced.created_at===createdAt && raced.expires_at===expiresAt) {
+            raced.request_inbound_event_id===eventId) {
           return Object.freeze({created:false,requestId,status:raced.status});
         }
         throw error;

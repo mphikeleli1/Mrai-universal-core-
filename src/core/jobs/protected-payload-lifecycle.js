@@ -21,6 +21,7 @@ function exactObject(value, keys, label, optional = []) {
   if (own.some(key => typeof key !== "string" || !keys.includes(key)) ||
       keys.some(key => !optional.includes(key) && !Object.hasOwn(value, key))) throw new TypeError(label + " has unexpected or missing fields");
   for (const key of keys) {
+    if (optional.includes(key) && !Object.hasOwn(value, key)) continue;
     const descriptor = Object.getOwnPropertyDescriptor(value, key);
     if (!descriptor?.enumerable || !Object.hasOwn(descriptor, "value")) throw new TypeError(label + " contains an accessor");
   }
