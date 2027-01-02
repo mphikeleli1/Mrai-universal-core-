@@ -29,8 +29,10 @@ test("task service requires deterministic event identity and safely recognizes e
   });
   const task=await service.create({ownerUserId:"u"});
   const input={taskId:task.taskId,ownerUserId:"u",to:"CLARIFYING",expectedVersion:1,
-    transitionId:"inbound-message-1",occurredAt:"2026-12-25T10:00:01.000Z",actor:"user",payload:{text:"help"}};
+    transitionId:"inbound-message-1",occurredAt:"2026-12-25T10:00:01.000Z",actor:"user",payload:{}};
   await assert.rejects(()=>service.transition({...input,transitionId:undefined}),/deterministic transition ID/);
+  await assert.rejects(()=>service.transition({...input,payload:{text:"help"}}),/Unknown field/);
+  await assert.rejects(()=>service.transition({...input,payload:"private message"}),/plain object/);
   const next=await service.transition(input);
   assert.equal(next.version,2); assert.equal(next.status,"CLARIFYING");
   const replay=await service.transition(input);
