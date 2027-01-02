@@ -32,7 +32,7 @@ test("new Core keeps the immutable foundation and includes Jobs candidate founda
   const confirmationsSql = await readFile(new URL("0011_erasure_confirmations.sql", directory), "utf8");
   const jobsSql = await readFile(new URL("0012_jobs_candidate_foundation.sql", directory), "utf8");
   const routeBindingSql = await readFile(new URL("0013_jobs_inbound_route_binding.sql", directory), "utf8");
-  assert.match(routeBindingSql, /^ALTER TABLE inbound_events ADD COLUMN route_id TEXT;\\s*$/);
+  assert.match(routeBindingSql.replace(/^--.*(?:\\r?\\n|$)/gm, ""), /^ALTER TABLE inbound_events ADD COLUMN route_id TEXT;\\s*$/);
   assert.match(interpretationSql,/CREATE TABLE interpretation_jobs/);
   assert.match(interpretationSql,/generation INTEGER NOT NULL DEFAULT 0/);
   assert.match(interpretationSql,/current_reservation_id TEXT/);

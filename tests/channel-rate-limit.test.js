@@ -57,7 +57,7 @@ test("soft sender rate cap drops the 31st persisted-window message without write
       routeRepository: {
         findActiveByLookupHashes: async hashes => {
           assert.deepEqual(hashes, [{ keyId: "hmac-old", lookupHash: "hmac-old:27820000000" }]);
-          return { ownerUserId: "user-1", status: "active" };
+          return { ownerUserId: "user-1", routeId: "route-1", status: "active" };
         }
       },
       conversationRepository: createD1ChannelConversationRepository(db),
