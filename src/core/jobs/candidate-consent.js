@@ -248,7 +248,7 @@ export function createDurableJobsCandidateConsentFlow({
       if (!isAuthenticatedChannelIdentityContext(identityContext)) {
         throw new TypeError("A trusted ingress identity context is required");
       }
-      if (CONSUMED_REPLY_CONTEXTS.has(identityContext)) {
+      if (CONSUMED_REPLY_CONTEXTS.has(identityContext) || ATTEMPTED_REPLY_CONTEXTS.has(identityContext)) {
         throw new Error("Authenticated reply event has already been used for a consent request");
       }
       if (!request || typeof request !== "object" || !REQUESTS.has(request)) {
