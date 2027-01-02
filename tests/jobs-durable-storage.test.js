@@ -117,3 +117,42 @@ test("Jobs payload repository persists envelope records, owner-scopes reads and 
  assert.equal(await payloadRepo.getOwned({payloadId:"payload-1",ownerUserId:"owner-2",purpose:saved.purpose}),null);
  db.close();
 });
+
+
+test("durable consent, candidate enrolment and encrypted CV storage work as one synthetic D1 journey",async()=>{
+ const db=await database();seedOwner(db);
+ const origin=await trustedContext("owner-1","e2e-origin","origin");persistInbound(db,origin,"e2e-origin");
+ const consentRepository=createD1JobsConsentRepository(d1(db));
+ const consentFlow=createDurableJobsCandidateConsentFlow({
+  repository:consentRepository,noticeText:NOTICE,noticeVersion:"jobs-consent-v1",
+  clock:{now:()=>T0},cryptoImpl:webcrypto
+ });
+ const request=await consentFlow.createRequest({identityContext:origin,requestId:"e2e-consent-request"});
+ const reply=await trustedContext("owner-1","e2e-reply","I AGREE TO CV AND JOB SEARCH");persistInbound(db,reply,"e2e-reply");
+ const evidence=await consentFlow.accept({identityContext:reply,request,displayedText:NOTICE});
+ const candidateRepository=(await import("../src/infrastructure/d1/jobs-candidate-repository.js")).createD1JobsCandidateRepository(d1(db));
+ const {createJobsCandidateEnrollmentService}=await import("../src/core/jobs/candidate-enrollment.js");
+ let sequence=0;
+ const enrollment=createJobsCandidateEnrollmentService({
+  repository:candidateRepository,idGenerator:{next:()=>["candidate-e2e","consent-e2e"][sequence++]},
+  clock:{now:()=>T1}
+ });
+ const enrolled=await enrollment.enroll({identityContext:reply,consentEvidence:evidence});
+ assert.equal(enrolled.status,"ENROLLED");
+ const keys={"seal-v1":new Uint8Array(32).fill(7)};
+ const sealer=createEnvelopePayloadSealer({keyProvider:{getEncryptionKey:async keyId=>new Uint8Array(keys[keyId])},cryptoImpl:webcrypto});
+ const payloadRepository=createD1JobsProtectedPayloadRepository(d1(db));
+ const {createJobsProtectedPayloadLifecycle}=await import("../src/core/jobs/protected-payload-lifecycle.js");
+ const lifecycle=createJobsProtectedPayloadLifecycle({
+  candidateRepository,payloadRepository,sealer,idGenerator:{next:()=>"cv-payload-e2e"},
+  clock:{now:()=>T1},activeKeyId:"seal-v1"
+ });
+ const created=await lifecycle.create({identityContext:reply,purpose:"IN_PROGRESS_CV_ANSWERS",plaintext:"Synthetic candidate CV answers"});
+ assert.equal(created.status,"CREATED");
+ assert.equal(await lifecycle.read({identityContext:reply,payloadId:created.payloadId,purpose:"IN_PROGRESS_CV_ANSWERS"}),"Synthetic candidate CV answers");
+ const other=await trustedContext("owner-2","e2e-other","hello");
+ assert.equal(await lifecycle.read({identityContext:other,payloadId:created.payloadId,purpose:"IN_PROGRESS_CV_ANSWERS"}),null);
+ assert.deepEqual(await enrollment.revokeCurrentCandidateConsent(reply),{revoked:true,candidatePaused:true});
+ assert.equal(await lifecycle.read({identityContext:reply,payloadId:created.payloadId,purpose:"IN_PROGRESS_CV_ANSWERS"}),null);
+ db.close();
+});
