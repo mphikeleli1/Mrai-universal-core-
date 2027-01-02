@@ -1,4 +1,5 @@
 import { isAuthenticatedChannelIdentityContext } from "../channel/ingress-orchestrator.js";
+import { isVerifiedPersistedJobsEventProof } from "./persisted-event-authority.js";
 
 const OPERATIONS = Object.freeze(["READ", "UPDATE", "DELETE", "REQUEST_APPLICATION_APPROVAL", "APPROVE_APPLICATION"]);
 
@@ -31,7 +32,7 @@ export function evaluateJobsOwnerAccess(input) {
   }
 
   const { identityContext, recordOwnerUserId, recordStatus, operation } = input;
-  if (!isAuthenticatedChannelIdentityContext(identityContext)) {
+  if (!isAuthenticatedChannelIdentityContext(identityContext) && !isVerifiedPersistedJobsEventProof(identityContext)) {
     throw new TypeError("A trusted ingress identity context is required");
   }
   if (typeof recordOwnerUserId !== "string" || !recordOwnerUserId.trim()) {
