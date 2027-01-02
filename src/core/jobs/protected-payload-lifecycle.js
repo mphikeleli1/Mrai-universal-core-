@@ -8,7 +8,7 @@ const PURPOSES = Object.freeze({
 });
 const ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,79}$/u;
 const KEY_ID = /^[a-z0-9][a-z0-9-]{2,31}$/u;
-const SEALED_FIELDS = Object.freeze(["payloadId", "ownerUserId", "purpose", "keyId", "algorithm", "nonceB64", "ciphertextB64", "authTagB64", "wrappedDekNonceB64", "wrappedDekCiphertextB64", "wrappedDekAuthTagB64", "createdAt", "erasedAt"]);
+const SEALED_FIELDS = Object.freeze(["payloadId", "ownerUserId", "purpose", "keyId", "algorithm", "nonceB64", "ciphertextB64", "authTagB64", "wrappedDekNonceB64", "wrappedDekCiphertextB64", "wrappedDekAuthTagB64", "createdAt", "expiresAt", "erasedAt"]);
 function cryptoRecord(record) { return Object.freeze(Object.fromEntries(SEALED_FIELDS.map(key => [key, record[key]]))); }
 
 function exactObject(value, keys, label) {
@@ -71,21 +71,22 @@ export function createJobsProtectedPayloadLifecycle({
     if (!allowInactive && (candidate.candidateStatus !== "ACTIVE" || candidate.consentStatus !== "ACTIVE")) return null;
     return candidate;
   }
-  async function ownedRecord(identityContext, payloadId, purpose, operation, allowInactive = false) {
+  async function ownedRecord(identityContext, payloadId, purpose, operation, allowInactive = false, allowMissingCandidate = false) {
     safeId(payloadId, "Payload ID");
     if (!Object.hasOwn(PURPOSES, purpose)) throw new TypeError("Payload purpose is not permitted");
-    const candidate = await activeCandidate(identityContext, allowInactive);
-    if (!candidate) return null;
+    const candidate = await activeCandidate(identityContext, true);
+    if (!candidate && !allowMissingCandidate) return null;
     const record = await payloadRepository.getOwned({
       payloadId, ownerUserId: identityContext.ownerUserId, purpose
     });
     if (!record || record.payloadId !== payloadId || record.purpose !== purpose ||
-        record.candidateId !== candidate.candidateId || record.ownerUserId !== identityContext.ownerUserId) return null;
+        (candidate && record.candidateId !== candidate.candidateId) || record.ownerUserId !== identityContext.ownerUserId) return null;
     const policy = PURPOSES[purpose];
     const createdAt = utc(record.createdAt, "Stored payload creation time");
     const expiresAt = utc(record.expiresAt, "Stored payload expiry time");
     if (expiresAt !== expiry(createdAt, policy.retentionDays)) return null;
-    if (!allowInactive && !requireOwner(identityContext, { ...record, candidateStatus: candidate.candidateStatus }, operation)) return null;
+    if (!allowInactive && (!candidate || candidate.candidateStatus !== "ACTIVE" || candidate.consentStatus !== "ACTIVE" ||
+        !requireOwner(identityContext, { ...record, candidateStatus: candidate.candidateStatus }, operation))) return null;
     return { candidate, record };
   }
 
@@ -101,11 +102,11 @@ export function createJobsProtectedPayloadLifecycle({
       if (new TextEncoder().encode(plaintext).byteLength > policy.maximumBytes) throw new TypeError("Payload exceeds its purpose size limit");
       const createdAt = utc(clock.now(), "Payload creation time");
       const payloadId = safeId(idGenerator.next(), "Payload ID");
+      const expiresAt = expiry(createdAt, policy.retentionDays);
       const sealed = await sealer.seal({
         payloadId, ownerUserId: identityContext.ownerUserId, purpose,
-        keyId: activeKeyId, plaintext, createdAt
+        keyId: activeKeyId, plaintext, createdAt, expiresAt
       });
-      const expiresAt = expiry(createdAt, policy.retentionDays);
       await payloadRepository.insert({ ...sealed, expiresAt, candidateId: candidate.candidateId });
       return Object.freeze({ status: "CREATED", payloadId, purpose, expiresAt });
     },
@@ -113,7 +114,7 @@ export function createJobsProtectedPayloadLifecycle({
     async read(input) {
       exactObject(input, ["identityContext", "payloadId", "purpose"], "Payload read input");
       const { identityContext, payloadId, purpose } = input;
-      const found = await ownedRecord(identityContext, payloadId, purpose, "READ");
+      const found = await ownedRecord(identityContext, payloadId, purpose, "READ", true);
       if (!found) return null;
       const now = utc(clock.now(), "Payload read time");
       if (found.record.erasedAt !== null || found.record.expiresAt <= now) {
@@ -126,13 +127,14 @@ export function createJobsProtectedPayloadLifecycle({
         }
         return null;
       }
+      if (!found.candidate || found.candidate.candidateStatus !== "ACTIVE" || found.candidate.consentStatus !== "ACTIVE") return null;
       return await sealer.open(cryptoRecord(found.record));
     },
 
     async erase(input) {
       exactObject(input, ["identityContext", "payloadId", "purpose"], "Payload erase input");
       const { identityContext, payloadId, purpose } = input;
-      const found = await ownedRecord(identityContext, payloadId, purpose, "DELETE", true);
+      const found = await ownedRecord(identityContext, payloadId, purpose, "DELETE", true, true);
       if (!found) return Object.freeze({ erased: false });
       const now = utc(clock.now(), "Payload erasure time");
       const erased = sealer.erase(cryptoRecord(found.record), now);
