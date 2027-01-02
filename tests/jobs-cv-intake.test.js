@@ -12,8 +12,8 @@ function fakeRepository(){
       rows.set(intakeId,Object.freeze({intakeId,candidateId,ownerUserId,status:"ACTIVE",startedAt,lastActivityAt:startedAt,expiresAt,endedAt:null,version:1}));
       return{created:true,intakeId};
     },
-    async getActiveByCandidate({candidateId}){
-      return [...rows.values()].find(r=>r.candidateId===candidateId&&r.status==="ACTIVE")??null;
+    async getActiveByCandidate({candidateId,ownerUserId}){
+      return [...rows.values()].find(r=>r.candidateId===candidateId&&r.ownerUserId===ownerUserId&&r.status==="ACTIVE")??null;
     },
     async touch({intakeId,lastActivityAt,expiresAt}){
       const row=rows.get(intakeId);
@@ -53,7 +53,7 @@ test("affirmative and stop detection stay conversational without exact phrases",
 
 test("intake starts active with the approved 30-day retention window",async()=>{
   const f=flow();
-  const intake=await f.api.start({candidateId:"candidate-1"});
+  const intake=await f.api.start({candidateId:"candidate-1",ownerUserId:"owner-1"});
   assert.equal(intake.status,"ACTIVE");
   assert.equal(intake.created,true);
   assert.equal(Date.parse(intake.expiresAt)-Date.parse(intake.startedAt),30*DAY);
@@ -61,26 +61,26 @@ test("intake starts active with the approved 30-day retention window",async()=>{
 
 test("an active answer extends expiry and uses the newer activity time",async()=>{
   const f=flow();
-  const intake=await f.api.start({candidateId:"candidate-1"});
+  const intake=await f.api.start({candidateId:"candidate-1",ownerUserId:"owner-1"});
   f.advance(2*DAY);
-  const expiry=await f.api.recordAnswerActivity({intake});
+  const expiry=await f.api.recordAnswerActivity({intake,ownerUserId:"owner-1"});
   assert.equal(Date.parse(expiry)-Date.parse(f.clock.now()),30*DAY);
-  const active=await f.api.current({candidateId:"candidate-1"});
+  const active=await f.api.current({candidateId:"candidate-1",ownerUserId:"owner-1"});
   assert.equal(active.expiresAt,expiry);
   assert.equal(active.version,2);
 });
 
 test("finishing closes the intake so later messages are not answers",async()=>{
   const f=flow();
-  const intake=await f.api.start({candidateId:"candidate-1"});
-  assert.equal(await f.api.finish({intake,status:"COMPLETED"}),true);
-  assert.equal(await f.api.current({candidateId:"candidate-1"}),null);
-  assert.equal(await f.api.recordAnswerActivity({intake}).then(()=>"ok",()=>"rejected"),"rejected");
+  const intake=await f.api.start({candidateId:"candidate-1",ownerUserId:"owner-1"});
+  assert.equal(await f.api.finish({intake,ownerUserId:"owner-1",status:"COMPLETED"}),true);
+  assert.equal(await f.api.current({candidateId:"candidate-1",ownerUserId:"owner-1"}),null);
+  assert.equal(await f.api.recordAnswerActivity({intake,ownerUserId:"owner-1"}).then(()=>"ok",()=>"rejected"),"rejected");
 });
 
 test("expiry sweep is idempotent and only closes due intakes",async()=>{
   const f=flow();
-  await f.api.start({candidateId:"candidate-1"});
+  await f.api.start({candidateId:"candidate-1",ownerUserId:"owner-1"});
   f.advance(31*DAY);
   assert.equal((await f.api.expireDue()).expired,1);
   assert.equal((await f.api.expireDue()).expired,0);

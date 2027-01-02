@@ -10,7 +10,7 @@ const changes = result => Number(result?.meta?.changes ?? result?.changes ?? 0);
 
 const BLANK_STEP = 2;
 const JOBS_BLANK_STEP = 4;
-const COMPLETE_STEP = 12;
+const COMPLETE_STEP = 13;
 
 export function createD1ErasureRepository(db) {
   if (!db?.prepare || !db?.batch) throw new TypeError("D1 binding with batch support required");
@@ -42,29 +42,31 @@ export function createD1ErasureRepository(db) {
               wrapped_dek_nonce_b64='',wrapped_dek_ciphertext_b64='',
               wrapped_dek_auth_tag_b64='',erased_at=?
           WHERE owner_user_id=? AND erased_at IS NULL`).bind(now,subjectUserId),
-        // 5. Nothing is sent after erasure. Replies already sent or unknown keep their status.
+        // 5. Close active Jobs CV intakes without deleting non-content activity evidence.
+        db.prepare("UPDATE jobs_cv_intakes SET status='ABANDONED',ended_at=?,version=version+1 WHERE owner_user_id=? AND status='ACTIVE'").bind(now,subjectUserId),
+        // 6. Nothing is sent after erasure. Replies already sent or unknown keep their status.
         db.prepare(`UPDATE outbound_messages SET status='FAILED_FINAL',updated_at=?,version=version+1
           WHERE owner_user_id=? AND status='PENDING'`).bind(now, subjectUserId),
-        // 6. Revoke the route and break the link between the phone number and this record.
+        // 7. Revoke the route and break the link between the phone number and this record.
         db.prepare(`UPDATE channel_routes SET status='revoked',lookup_hash='erased:'||route_id,updated_at=?
           WHERE owner_user_id=?`).bind(now, subjectUserId),
-        // 7. Close the conversation.
+        // 8. Close the conversation.
         db.prepare(`UPDATE conversations SET status='closed',updated_at=?,version=version+1
           WHERE owner_user_id=? AND status='active'`).bind(now, subjectUserId),
-        // 8. Nothing waiting for approval can be approved any more.
+        // 9. Nothing waiting for approval can be approved any more.
         db.prepare(`UPDATE approvals SET status='superseded',decided_at=?
           WHERE owner_user_id=? AND status IN ('pending','approved')`).bind(now, subjectUserId),
-        // 9. Close the identity and make its number hash unmatchable.
+        // 10. Close the identity and make its number hash unmatchable.
         db.prepare(`UPDATE identities SET status='closed',lookup_hash='erased:'||user_id,updated_at=?,version=version+1
           WHERE user_id=?`).bind(now, subjectUserId),
-        // 10. Delete the saved name.
+        // 11. Delete the saved name.
         db.prepare("DELETE FROM user_profile WHERE user_id=?").bind(subjectUserId),
-        // 11. Record that it happened, without any content.
+        // 12. Record that it happened, without any content.
         db.prepare(`INSERT INTO erasure_log(request_id,subject_user_id,payloads_erased,method,erased_at)
           SELECT ?,?,(SELECT COUNT(*) FROM erasure_grants WHERE request_id=?)
             +(SELECT COUNT(*) FROM jobs_payload_erasure_grants WHERE request_id=?),
             'in_place_blanking',?`).bind(requestId, subjectUserId, requestId, requestId, now),
-        // 12. Close the request. The database allows this once.
+        // 13. Close the request. The database allows this once.
         db.prepare("UPDATE erasure_requests SET completed_at=? WHERE request_id=? AND completed_at IS NULL")
           .bind(now, requestId)
       ];

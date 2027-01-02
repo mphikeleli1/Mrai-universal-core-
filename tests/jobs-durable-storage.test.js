@@ -33,6 +33,15 @@ function seedOwner(db,owner="owner-1"){
  db.prepare("INSERT INTO identities(user_id,lookup_hash,lookup_key_id,status,created_at,updated_at) VALUES(?,?,?,'active',?,?)")
  .run(owner,"hash-"+owner,"hmac-v1",T0,T0);
 }
+function seedActiveIntake(db,{intakeId,candidateId,ownerUserId,now}) {
+ db.prepare(`INSERT INTO jobs_cv_intakes(
+  intake_id,candidate_id,owner_user_id,status,started_at,last_activity_at,expires_at,ended_at,version
+ ) VALUES(?,?,?,'ACTIVE',?,?,?,NULL,1)`).run(
+  intakeId,candidateId,ownerUserId,now,now,
+  new Date(Date.parse(now)+30*86400000).toISOString()
+ );
+ return intakeId;
+}
 async function trustedContext(owner,eventName,messageText){
  let n=0;
  const ingress=createChannelIngress({
@@ -116,7 +125,7 @@ test("Jobs payload repository persists envelope records, owner-scopes reads and 
  const sealer=createEnvelopePayloadSealer({keyProvider:{getEncryptionKey:async keyId=>new Uint8Array(keys[keyId])},cryptoImpl:webcrypto});
  const sealed=await sealer.seal({payloadId:"payload-1",ownerUserId:"owner-1",purpose:"IN_PROGRESS_CV_ANSWERS",keyId:"seal-v1",plaintext:"synthetic CV answers",createdAt:T1,expiresAt:"2027-01-31T10:01:00.000Z"});
  const payloadRepo=createD1JobsProtectedPayloadRepository(d1(db));
- await payloadRepo.insert({...sealed,candidateId:"candidate-1"});
+ await payloadRepo.insert({...sealed,candidateId:"candidate-1",intakeId});
  const saved=await payloadRepo.getOwned({payloadId:"payload-1",ownerUserId:"owner-1",candidateId:"candidate-1",purpose:"IN_PROGRESS_CV_ANSWERS"});
  assert.equal(await sealer.open(cryptoRecord(saved)),"synthetic CV answers");
  const rotated=await sealer.rewrap(cryptoRecord(saved),"seal-v2");
