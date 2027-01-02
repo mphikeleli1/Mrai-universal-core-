@@ -57,13 +57,13 @@ Required invariants:
 ### 3.2 Durable consent request and evidence
 
 Proposed tables:
-- `jobs_consent_requests`: request ID, owner ID, purpose, notice version, notice-content hash, request/reply inbound-event IDs, created/expiry timestamps, status, failed-attempt count and consumed timestamp.
+- `jobs_consent_requests`: request ID, owner ID, purpose, notice version, notice-content hash, request/reply inbound-event IDs, created/expiry timestamps, status, failed-attempt count and consumed timestamp.\n- `jobs_consent_attempts`: append-only record of each distinct rejected reply event, keyed by its authenticated inbound event ID to prevent retries or duplicate webhooks from consuming multiple attempts.
 - `jobs_candidates`: current consent projection (purpose, notice version, acceptance time, active/revoked state). An append-only consent event ledger is still outstanding; the current implementation must not be described as a complete revocation evidence ledger.
 
 Constraints:
 - at most one current pending request per owner and purpose;
 - request expiry and attempt limits enforced by Core and SQL state transition;
-- exact reply text checked against the Core-owned notice phrase using the trusted ingress context, not an AI proposal;
+- exact reply text checked against the Core-owned notice phrase using the trusted ingress context, not an AI proposal;\n- each rejected reply event is recorded once by inbound event ID; duplicate delivery cannot increment the failed-attempt count again;
 - inbound event ID unique for consent acceptance so one reply cannot satisfy multiple requests;
 - acceptance and candidate creation committed atomically or recoverably idempotent;
 - no generic YES; no caller-supplied timestamp; Core clock only;
