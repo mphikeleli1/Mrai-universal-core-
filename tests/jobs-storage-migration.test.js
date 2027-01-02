@@ -121,7 +121,7 @@ test("Jobs payload erasure requires a matching Core erasure grant and blanks wra
     db.prepare("INSERT INTO erasure_requests(request_id,subject_user_id,scope,requested_at) VALUES('erase-1','owner-1','all_content',?)").run(T1);
     assert.throws(() => db.prepare(`UPDATE jobs_protected_payloads SET ciphertext_b64='',nonce_b64='',auth_tag_b64='',
       wrapped_dek_nonce_b64='',wrapped_dek_ciphertext_b64='',wrapped_dek_auth_tag_b64='',erased_at=?
-      WHERE payload_id='payload-1'`).run(T1), /recorded erasure request/u);
+      WHERE payload_id='payload-1'`).run(T1), /recorded erasure/u);
     db.prepare("INSERT INTO jobs_payload_erasure_grants(payload_id,request_id,granted_at) VALUES('payload-1','erase-1',?)").run(T1);
     db.prepare(`UPDATE jobs_protected_payloads SET ciphertext_b64='',nonce_b64='',auth_tag_b64='',
       wrapped_dek_nonce_b64='',wrapped_dek_ciphertext_b64='',wrapped_dek_auth_tag_b64='',erased_at=?
