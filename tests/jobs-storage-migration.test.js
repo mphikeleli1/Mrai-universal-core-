@@ -65,6 +65,7 @@ test("all migrations apply in order and Jobs consent requires a trusted distinct
     ) VALUES('candidate-1','owner-1','ACTIVE',?,?,1,'consent-id-1',?,
       'CV_AND_JOB_SEARCH','jobs-notice-v1','ACTIVE',?)`).run(T0, T0, requestId, T1);
     const intakeId=seedActiveIntake(db,{intakeId:"intake-1",candidateId:"candidate-1",ownerUserId:"owner-1",now:T0});
+    const intakeId=seedActiveIntake(db,{intakeId:"intake-1",candidateId:"candidate-1",ownerUserId:"owner-1",now:T0});
     assert.equal(db.prepare("SELECT COUNT(*) AS n FROM jobs_candidates").get().n, 1);
     assert.throws(() => db.prepare(`INSERT INTO jobs_consent_requests(
       request_id,owner_user_id,purpose,notice_version,notice_sha256,
@@ -88,6 +89,7 @@ test("Jobs payloads require an active candidate owner and envelope-encrypted fie
       consent_status,consent_accepted_at
     ) VALUES('candidate-1','owner-1','ACTIVE',?,?,1,'consent-id-1',?,
       'CV_AND_JOB_SEARCH','jobs-notice-v1','ACTIVE',?)`).run(T0, T0, requestId, T1);
+    const intakeId=seedActiveIntake(db,{intakeId:"intake-1",candidateId:"candidate-1",ownerUserId:"owner-1",now:T0});
     const insert = db.prepare(`INSERT INTO jobs_protected_payloads(
       payload_id,candidate_id,owner_user_id,purpose,key_id,algorithm,
       nonce_b64,ciphertext_b64,auth_tag_b64,wrapped_dek_nonce_b64,
@@ -121,6 +123,7 @@ test("Jobs payload erasure requires a matching Core erasure grant and blanks wra
       consent_status,consent_accepted_at
     ) VALUES('candidate-1','owner-1','ACTIVE',?,?,1,'consent-id-1',?,
       'CV_AND_JOB_SEARCH','jobs-notice-v1','ACTIVE',?)`).run(T0, T0, requestId, T1);
+    const intakeId=seedActiveIntake(db,{intakeId:"intake-1",candidateId:"candidate-1",ownerUserId:"owner-1",now:T0});
     db.prepare(`INSERT INTO jobs_protected_payloads(
       payload_id,candidate_id,owner_user_id,purpose,key_id,algorithm,
       nonce_b64,ciphertext_b64,auth_tag_b64,wrapped_dek_nonce_b64,
