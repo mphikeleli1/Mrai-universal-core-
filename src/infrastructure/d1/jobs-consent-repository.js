@@ -38,6 +38,14 @@ export function createD1JobsConsentRepository(db) {
         ORDER BY created_at DESC LIMIT 1`).bind(id(ownerUserId,"Owner ID"),purpose).first();
       return row ?? null;
     },
+    async getAcceptedByReplyEvent({ replyInboundEventId, ownerUserId }) {
+      const row = await db.prepare(`SELECT request_id,owner_user_id,purpose,notice_version,
+        reply_inbound_event_id,accepted_at,status
+        FROM jobs_consent_requests
+        WHERE reply_inbound_event_id=? AND owner_user_id=? AND status='ACCEPTED' LIMIT 1`)
+        .bind(id(replyInboundEventId,"Reply inbound event ID"),id(ownerUserId,"Owner ID")).first();
+      return row ?? null;
+    },
     async acceptPending(input) {
       const result=await db.prepare(`UPDATE jobs_consent_requests
         SET reply_inbound_event_id=?,status='ACCEPTED',accepted_at=?,consumed_at=?
