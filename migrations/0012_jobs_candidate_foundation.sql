@@ -25,6 +25,12 @@ CREATE TABLE jobs_consent_requests (
     (status IN ('EXPIRED','SUPERSEDED','REVOKED'))
   )
 );
+CREATE TRIGGER jobs_consent_requests_start_pending
+BEFORE INSERT ON jobs_consent_requests
+WHEN NEW.status<>'PENDING' OR NEW.reply_inbound_event_id IS NOT NULL
+  OR NEW.accepted_at IS NOT NULL OR NEW.consumed_at IS NOT NULL
+BEGIN SELECT RAISE(ABORT,'Jobs consent requests must start pending'); END;
+
 CREATE UNIQUE INDEX jobs_consent_one_pending_per_owner
   ON jobs_consent_requests(owner_user_id,purpose) WHERE status='PENDING';
 CREATE INDEX jobs_consent_expiry ON jobs_consent_requests(status,expires_at);
