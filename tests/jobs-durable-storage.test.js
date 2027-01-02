@@ -118,7 +118,7 @@ test("Jobs payload repository persists envelope records, owner-scopes reads and 
  assert.equal(await sealer.open(cryptoRecord(saved)),"synthetic CV answers");
  const rotated=await sealer.rewrap(cryptoRecord(saved),"seal-v2");
  assert.equal(await payloadRepo.replaceOwned({payloadId:"payload-1",ownerUserId:"owner-1",candidateId:"candidate-1",purpose:saved.purpose,record:rotated}),true);
- const after=await payloadRepo.getOwned({payloadId:"payload-1",ownerUserId:"owner-1",purpose:saved.purpose});
+ const after=await payloadRepo.getOwned({payloadId:"payload-1",ownerUserId:"owner-1",candidateId:"candidate-1",purpose:saved.purpose});
  assert.equal(after.keyId,"seal-v2");
  assert.equal(await sealer.open(cryptoRecord(after)),"synthetic CV answers");
  assert.equal(await payloadRepo.getOwned({payloadId:"payload-1",ownerUserId:"owner-2",candidateId:"candidate-1",purpose:saved.purpose}),null);
