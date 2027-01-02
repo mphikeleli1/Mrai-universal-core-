@@ -9,6 +9,7 @@ const CONSUMED_EVIDENCE = new WeakSet();
 // A trusted inbound event can authorize at most one pending consent request.
 // WeakSet identity is safe here because ingress issues one opaque context per persisted event.
 const CONSUMED_REPLY_CONTEXTS = new WeakSet();
+const ATTEMPTED_REPLY_CONTEXTS = new WeakSet();
 
 function id(value, label) {
   if (typeof value !== "string" || !/^[A-Za-z0-9][A-Za-z0-9_-]{2,99}$/u.test(value)) {
@@ -91,7 +92,7 @@ export function createJobsCandidateConsentFlow({
       if (!isAuthenticatedChannelIdentityContext(identityContext)) {
         throw new TypeError("A trusted ingress identity context is required");
       }
-      if (CONSUMED_REPLY_CONTEXTS.has(identityContext)) {
+      if (CONSUMED_REPLY_CONTEXTS.has(identityContext) || ATTEMPTED_REPLY_CONTEXTS.has(identityContext)) {
         throw new Error("Authenticated reply event has already been used for a consent request");
       }
       if (!request || typeof request !== "object" || !REQUESTS.has(request)) {
@@ -265,8 +266,10 @@ export function createDurableJobsCandidateConsentFlow({
       }
       if (!exactReply(getAuthenticatedChannelMessageText(identityContext), request.requiredReply)) {
         await repository.recordFailedAttempt({
-          requestId: request.requestId, ownerUserId: request.ownerUserId
+          requestId: request.requestId, ownerUserId: request.ownerUserId,
+          inboundEventId: identityContext.inboundEventId, attemptedAt: identityContext.receivedAt
         });
+        ATTEMPTED_REPLY_CONTEXTS.add(identityContext);
         throw new Error("Exact consent phrase is required from the authenticated inbound event");
       }
       const receivedAt = identityContext.receivedAt;
