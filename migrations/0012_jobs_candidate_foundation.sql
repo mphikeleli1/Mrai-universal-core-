@@ -144,21 +144,37 @@ CREATE TRIGGER jobs_payload_erasure_grants_no_delete
 BEFORE DELETE ON jobs_payload_erasure_grants
 BEGIN SELECT RAISE(ABORT,'Jobs erasure grants are append-only'); END;
 
-CREATE TRIGGER jobs_payloads_erase_only
+CREATE TRIGGER jobs_payloads_controlled_update
 BEFORE UPDATE ON jobs_protected_payloads
 WHEN NOT (
-  OLD.erased_at IS NULL AND NEW.erased_at IS NOT NULL
-  AND NEW.ciphertext_b64='' AND NEW.nonce_b64='' AND NEW.auth_tag_b64=''
-  AND NEW.wrapped_dek_nonce_b64='' AND NEW.wrapped_dek_ciphertext_b64=''
-  AND NEW.wrapped_dek_auth_tag_b64=''
-  AND NEW.payload_id=OLD.payload_id AND NEW.candidate_id=OLD.candidate_id
-  AND NEW.owner_user_id=OLD.owner_user_id AND NEW.purpose=OLD.purpose
-  AND NEW.key_id=OLD.key_id AND NEW.algorithm=OLD.algorithm
-  AND NEW.payload_schema_version=OLD.payload_schema_version
-  AND NEW.created_at=OLD.created_at AND NEW.expires_at=OLD.expires_at
-  AND EXISTS (SELECT 1 FROM jobs_payload_erasure_grants g WHERE g.payload_id=OLD.payload_id)
+  -- Controlled key rotation: payload ciphertext and identity remain unchanged;
+  -- only the wrapped DEK and its key ID may change.
+  (OLD.erased_at IS NULL AND NEW.erased_at IS NULL
+    AND NEW.payload_id=OLD.payload_id AND NEW.candidate_id=OLD.candidate_id
+    AND NEW.owner_user_id=OLD.owner_user_id AND NEW.purpose=OLD.purpose
+    AND NEW.algorithm=OLD.algorithm AND NEW.nonce_b64=OLD.nonce_b64
+    AND NEW.ciphertext_b64=OLD.ciphertext_b64 AND NEW.auth_tag_b64=OLD.auth_tag_b64
+    AND NEW.payload_schema_version=OLD.payload_schema_version
+    AND NEW.created_at=OLD.created_at AND NEW.expires_at=OLD.expires_at
+    AND NEW.key_id<>OLD.key_id
+    AND length(NEW.wrapped_dek_nonce_b64)>0
+    AND length(NEW.wrapped_dek_ciphertext_b64)>0
+    AND length(NEW.wrapped_dek_auth_tag_b64)>0)
+  OR
+  -- Controlled erasure: blank ciphertext and wrapped DEK with a matching grant.
+  (OLD.erased_at IS NULL AND NEW.erased_at IS NOT NULL
+    AND NEW.ciphertext_b64='' AND NEW.nonce_b64='' AND NEW.auth_tag_b64=''
+    AND NEW.wrapped_dek_nonce_b64='' AND NEW.wrapped_dek_ciphertext_b64=''
+    AND NEW.wrapped_dek_auth_tag_b64=''
+    AND NEW.payload_id=OLD.payload_id AND NEW.candidate_id=OLD.candidate_id
+    AND NEW.owner_user_id=OLD.owner_user_id AND NEW.purpose=OLD.purpose
+    AND NEW.key_id=OLD.key_id AND NEW.algorithm=OLD.algorithm
+    AND NEW.payload_schema_version=OLD.payload_schema_version
+    AND NEW.created_at=OLD.created_at AND NEW.expires_at=OLD.expires_at
+    AND EXISTS (SELECT 1 FROM jobs_payload_erasure_grants g WHERE g.payload_id=OLD.payload_id))
 )
-BEGIN SELECT RAISE(ABORT,'Jobs payloads can only be erased through a recorded Core erasure request'); END;
+BEGIN SELECT RAISE(ABORT,'Jobs payloads only permit wrapped-key rotation or recorded erasure'); END;
+
 CREATE TRIGGER jobs_payloads_no_delete
 BEFORE DELETE ON jobs_protected_payloads
 BEGIN SELECT RAISE(ABORT,'Jobs payload rows are retained as non-content audit links'); END;
