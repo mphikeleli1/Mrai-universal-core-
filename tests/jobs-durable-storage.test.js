@@ -94,7 +94,7 @@ test("Jobs payload repository persists envelope records, owner-scopes reads and 
  const db=await database();seedOwner(db);
  const origin=await trustedContext("owner-1","origin3","origin");persistInbound(db,origin,"origin3");
  const repo=createD1JobsConsentRepository(d1(db));
- const flow=createDurableJobsCandidateConsentFlow({repository:repo,noticeText:NOTICE,noticeVersion:"jobs-consent-v1",clock:{now:()=>T0},cryptoImpl:webcrypto});
+ const flow=createDurableJobsCandidateConsentFlow({repository:repo,noticeText:NOTICE,noticeVersion:"jobs-consent-v1",clock:{now:()=>T1},cryptoImpl:webcrypto});
  const req=await flow.createRequest({identityContext:origin,requestId:"jobs-request-3"});
  const reply=await trustedContext("owner-1","reply3","I AGREE TO CV AND JOB SEARCH");persistInbound(db,reply,"reply3");
  const evidence=await flow.accept({identityContext:reply,request:req,displayedText:NOTICE});
