@@ -53,7 +53,7 @@ export function createJobsWhatsAppIntake({
     return outboxRepository.enqueue({
       message:{
         outboundMessageId:idGenerator.next(),conversationId:proof.conversationId,
-        ownerUserId:proof.ownerUserId,deliveryClass:"session",idempotencyKey,createdAt:now
+        ownerUserId:proof.ownerUserId,payloadId,deliveryClass:"session",idempotencyKey,createdAt:now
       },
       sealed
     });
