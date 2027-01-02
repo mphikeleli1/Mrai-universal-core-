@@ -98,6 +98,9 @@ export function createJobsWhatsAppIntake({
 
       const candidate=await candidateRepository.getByOwner(ownerUserId);
       if (candidate) {
+        if (candidate.consentRequestId==="jobs-consent-"+proof.inboundEventId) {
+          return Object.freeze({status:"handled",kind:"consent_origin_replay"});
+        }
         if (candidate.candidateStatus!=="ACTIVE" || candidate.consentStatus!=="ACTIVE") {
           await enqueueText(proof,PAUSED,"jobs:"+proof.inboundEventId+":reply");
           return Object.freeze({status:"handled",kind:"paused"});
@@ -132,6 +135,9 @@ export function createJobsWhatsAppIntake({
         const sent=await verifyNoticeSent({request,identityContext:proof});
         if (!sent) {
           await queueNotice(proof,request);
+          if (proof.inboundEventId===request.requestInboundEventId) {
+            return Object.freeze({status:"handled",kind:"consent_requested"});
+          }
           await enqueueText(proof,NOTICE_WAIT,"jobs:"+proof.inboundEventId+":reply");
           return Object.freeze({status:"handled",kind:"notice_pending"});
         }
