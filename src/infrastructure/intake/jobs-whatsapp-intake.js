@@ -80,9 +80,9 @@ export function createJobsWhatsAppIntake({
   }
 
   return Object.freeze({
-    async shouldHandle({ownerUserId,capabilityId,kind}) {
+    async shouldHandle({ownerUserId,capabilityId,kind,proposalAllowed=false}) {
       const pending=await consentRepository.getPendingByOwner(ownerUserId,PURPOSE);
-      return Boolean(pending) || (capabilityId==="cv_and_applications" && kind==="propose");
+      return Boolean(pending) || (proposalAllowed===true && capabilityId==="cv_and_applications" && kind==="propose");
     },
 
     async handle(interpretationId,{sensitiveData=false}={}) {

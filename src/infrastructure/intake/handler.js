@@ -309,8 +309,12 @@ export function createD1IntakeHandler({
         catch { console.warn("PRIVACY_COMMAND_FAILED"); }
         if (privacy) return executePrivacy(record,privacy,replyOutboundId);
       }
+      const jobsGateDecision=decideIntakeReply({
+        interpretation:checked.value,capabilityPack:capabilityRegistry.get(checked.value.capability_id)
+      });
       if (jobsIntake && await jobsIntake.shouldHandle({
-        ownerUserId:record.owner_user_id, capabilityId:checked.value.capability_id, kind:checked.value.kind
+        ownerUserId:record.owner_user_id, capabilityId:checked.value.capability_id,
+        kind:checked.value.kind, proposalAllowed:jobsGateDecision.reply==="recorded"
       })) {
         const jobsResult=await jobsIntake.handle(interpretationId,{sensitiveData:checked.value.flags.includes("sensitive_data")});
         if (jobsResult?.status!=="handled") throw new Error("JOBS_EVENT_UNVERIFIED");
