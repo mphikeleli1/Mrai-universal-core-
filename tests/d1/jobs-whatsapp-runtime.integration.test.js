@@ -67,7 +67,7 @@ async function fixture({jobsEnabled=true,noticeConfigured=true}={}) {
     GREEN_API_BASE_URL:"https://api.green-api.com",
     CORE_REPLIES:"on",
     INTERPRETER_ENABLED:"off",
-    OUTBOUND_ENABLED:"off",
+    OUTBOUND_ENABLED:"on",
     ...(jobsEnabled?{JOBS_ENABLED:"on"}:{}),
     ...(noticeConfigured?{JOBS_CONSENT_NOTICE_TEXT:NOTICE,JOBS_CONSENT_NOTICE_VERSION:VERSION}:{})
   };
@@ -91,8 +91,10 @@ async function fixture({jobsEnabled=true,noticeConfigured=true}={}) {
       VALUES(?,?,'whatsapp',?,?,?,'active',?,?)`)
       .run(routeId,owner,address.payloadId,lookupHash,HMAC_ID,now,now);
   }
-  const runtime=createChannelRuntime(env);
-  return {database,env,keyProvider,coreSealer,runtime,restart(){return createChannelRuntime(env);}};
+  let providerSequence=0;
+  const fetchImpl=async()=>({ok:true,status:200,json:async()=>({idMessage:"fake-provider-"+(++providerSequence)})});
+  const runtime=createChannelRuntime(env,{fetchImpl});
+  return {database,env,keyProvider,coreSealer,runtime,restart(){return createChannelRuntime(env,{fetchImpl});}};
 }
 async function ingest(f,owner,chat,id,text) {
   const result=await f.runtime.ingress.receive({
@@ -139,30 +141,29 @@ async function createOwnerFixture(){
   const f=await fixture();
   return f;
 }
-function acceptedNotice(f,requestId) {
-  f.database.prepare("UPDATE outbound_messages SET status='SENT_ACCEPTED',provider_message_id=? WHERE idempotency_key=?")
-    .run("provider-"+requestId,"jobs-consent:"+requestId+":notice");
-}
+
 
 test("JOB-025 happy path: consent notice, exact reply, candidate enrolment and encrypted CV readback",async()=>{
   const f=await createOwnerFixture();
   try {
     const start=await ingest(f,OWNER,CHAT,"jobs-start","Start CV intake");
     const startId=await addInterpretation(f,start);
-    assert.equal((await f.runtime.intakeHandler.handleOne(startId)).status,"handled");
+    await f.runtime.sweeper.runInboundFastPath();
     assert.equal(count(f.database,"SELECT COUNT(*) AS n FROM jobs_consent_requests"),1);
     const request=f.database.prepare("SELECT request_id FROM jobs_consent_requests WHERE owner_user_id=?").get(OWNER);
-    acceptedNotice(f,request.request_id);
+    const notice=f.database.prepare("SELECT status FROM outbound_messages WHERE idempotency_key=?")
+      .get("jobs-consent:"+request.request_id+":notice");
+    assert.equal(notice.status,"SENT_ACCEPTED");
 
     const reply=await ingest(f,OWNER,CHAT,"jobs-consent-reply","I AGREE TO CV AND JOB SEARCH");
     const replyId=await addInterpretation(f,reply,{kind:"informational"});
-    assert.equal((await f.runtime.intakeHandler.handleOne(replyId)).status,"handled");
+    await f.runtime.sweeper.runInboundFastPath();
     assert.equal(count(f.database,"SELECT COUNT(*) AS n FROM jobs_candidates WHERE owner_user_id=?",OWNER),1);
 
     const answerText="I worked as a site supervisor for three years.";
     const answer=await ingest(f,OWNER,CHAT,"jobs-cv-answer",answerText);
     const answerId=await addInterpretation(f,answer);
-    assert.equal((await f.runtime.intakeHandler.handleOne(answerId)).status,"handled");
+    await f.runtime.sweeper.runInboundFastPath();
     const row=f.database.prepare("SELECT * FROM jobs_protected_payloads WHERE owner_user_id=? AND purpose='IN_PROGRESS_CV_ANSWERS'").get(OWNER);
     assert.ok(row);
     assert.equal(row.ciphertext_b64.includes(answerText),false);
@@ -188,7 +189,9 @@ test("JOB-025 restart/replay: consent request, acceptance and enrolment remain i
     const startId=await addInterpretation(f,start);
     assert.equal((await f.runtime.jobsIntake.handle(startId)).kind,"consent_requested");
     const request=f.database.prepare("SELECT request_id FROM jobs_consent_requests WHERE owner_user_id=?").get(OWNER);
-    acceptedNotice(f,request.request_id);
+    await f.runtime.drain();
+    assert.equal(f.database.prepare("SELECT status FROM outbound_messages WHERE idempotency_key=?")
+      .get("jobs-consent:"+request.request_id+":notice").status,"SENT_ACCEPTED");
     f.runtime=f.restart();
     assert.equal((await f.runtime.jobsIntake.handle(startId)).kind,"consent_requested");
     assert.equal(count(f.database,"SELECT COUNT(*) AS n FROM jobs_consent_requests"),1);
@@ -249,5 +252,46 @@ test("JOBS_ENABLED defaults off and requires explicit notice configuration when 
     assert.equal(f.runtime.jobsEnabled,false);
     assert.equal(f.runtime.jobsIntake,null);
     assert.throws(()=>createChannelRuntime({...f.env,JOBS_ENABLED:"on"}),/Approved Jobs consent notice text and version are required/u);
+  } finally { f.database.close(); }
+});
+
+
+test("JOB-025 pending consent does not capture unrelated messages",async()=>{
+  const f=await createOwnerFixture();
+  try {
+    const start=await ingest(f,OWNER,CHAT,"jobs-unrelated-start","Start CV intake");
+    await addInterpretation(f,start);
+    await f.runtime.intakeSweeper.run();
+    const unrelated=await ingest(f,OWNER,CHAT,"jobs-unrelated-message","What is the weather today?");
+    const unrelatedId=await addInterpretation(f,unrelated,{kind:"informational"});
+    await f.runtime.intakeSweeper.run();
+    assert.equal(count(f.database,"SELECT COUNT(*) AS n FROM jobs_candidates WHERE owner_user_id=?",OWNER),0);
+    assert.equal(count(f.database,"SELECT COUNT(*) AS n FROM jobs_consent_attempts"),0);
+    assert.equal(count(f.database,"SELECT COUNT(*) AS n FROM outbound_messages WHERE idempotency_key=?",
+      "intake:"+unrelatedId+":reply"),1);
+    assert.equal(count(f.database,"SELECT COUNT(*) AS n FROM interpretation_handling WHERE interpretation_id=?",unrelatedId),1);
+  } finally { f.database.close(); }
+});
+
+test("JOB-025 reply received before provider acceptance cannot grant consent when processed later",async()=>{
+  const f=await createOwnerFixture();
+  try {
+    const start=await ingest(f,OWNER,CHAT,"jobs-early-start","Start CV intake");
+    await addInterpretation(f,start);
+    await f.runtime.intakeSweeper.run();
+    const request=f.database.prepare("SELECT request_id FROM jobs_consent_requests WHERE owner_user_id=?").get(OWNER);
+    const early=await ingest(f,OWNER,CHAT,"jobs-early-consent-reply","I AGREE TO CV AND JOB SEARCH");
+    const earlyId=await addInterpretation(f,early,{kind:"informational"});
+    await f.runtime.drain();
+    const attempt=f.database.prepare(`SELECT a.attempted_at FROM outbound_attempts a
+      JOIN outbound_messages o ON o.outbound_message_id=a.outbound_message_id
+      WHERE o.idempotency_key=? AND a.outcome='accepted'`)
+      .get("jobs-consent:"+request.request_id+":notice");
+    assert.ok(attempt);
+    assert.ok(Date.parse(attempt.attempted_at)>Date.parse(early.receivedAt));
+    await f.runtime.sweeper.runInboundFastPath();
+    assert.equal(count(f.database,"SELECT COUNT(*) AS n FROM jobs_candidates WHERE owner_user_id=?",OWNER),0);
+    assert.equal(count(f.database,"SELECT COUNT(*) AS n FROM jobs_consent_requests WHERE status='ACCEPTED'"),0);
+    assert.equal(count(f.database,"SELECT COUNT(*) AS n FROM interpretation_handling WHERE interpretation_id=?",earlyId),1);
   } finally { f.database.close(); }
 });

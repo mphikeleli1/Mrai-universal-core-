@@ -152,6 +152,21 @@ export function createD1ChannelOutboxRepository(db) {
       return updated;
     },
 
+    async findAcceptedAttemptByIdempotencyKey(idempotencyKey,receivedAt) {
+      if (typeof idempotencyKey !== "string" || !idempotencyKey.trim() ||
+          typeof receivedAt !== "string" || !Number.isFinite(Date.parse(receivedAt))) {
+        throw new TypeError("Outbound idempotency key and inbound receipt time are required");
+      }
+      const row=await db.prepare(`SELECT a.attempted_at,a.provider_message_id
+        FROM outbound_attempts a
+        JOIN outbound_messages o ON o.outbound_message_id=a.outbound_message_id
+        WHERE o.idempotency_key=? AND o.status='SENT_ACCEPTED'
+          AND a.outcome='accepted' AND a.attempted_at<=?
+        ORDER BY a.attempted_at,a.attempt_id LIMIT 1`)
+        .bind(idempotencyKey,receivedAt).first();
+      return row?Object.freeze({attemptedAt:row.attempted_at,providerMessageId:row.provider_message_id}):null;
+    },
+
     async findByIdempotencyKey(idempotencyKey) {
       if (typeof idempotencyKey !== "string" || !idempotencyKey.trim()) throw new TypeError("Outbound idempotency key is required");
       const row = await db.prepare(`

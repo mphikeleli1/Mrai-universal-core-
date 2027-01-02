@@ -60,10 +60,14 @@ export function createJobsWhatsAppIntake({
   }
 
   async function verifyNoticeSent({request,identityContext}) {
-    const row=await outboxRepository.findByIdempotencyKey("jobs-consent:"+request.requestId+":notice");
+    const key="jobs-consent:"+request.requestId+":notice";
+    const row=await outboxRepository.findByIdempotencyKey(key);
     if (!row || row.status!=="SENT_ACCEPTED" || row.ownerUserId!==identityContext.ownerUserId ||
         row.conversationId!==identityContext.conversationId || row.sealed?.ownerUserId!==identityContext.ownerUserId ||
         row.sealed?.purpose!=="whatsapp-outbound") return false;
+    // Durable accepted-provider evidence must predate receipt of this inbound reply.
+    const attempt=await outboxRepository.findAcceptedAttemptByIdempotencyKey(key,identityContext.receivedAt);
+    if (!attempt || (attempt.providerMessageId && attempt.providerMessageId!==row.providerMessageId)) return false;
     try {
       return readOutboundText(await payloadSealer.open(row.sealed))===request.noticeText;
     } catch { return false; }
@@ -80,9 +84,22 @@ export function createJobsWhatsAppIntake({
   }
 
   return Object.freeze({
-    async shouldHandle({ownerUserId,capabilityId,kind,proposalAllowed=false}) {
+    async shouldHandle({interpretationId,ownerUserId,capabilityId,kind,proposalAllowed=false}) {
+      const proof=await persistedEventResolver.resolve(interpretationId);
+      if (!proof || proof.ownerUserId!==ownerUserId) return false;
       const pending=await consentRepository.getPendingByOwner(ownerUserId,PURPOSE);
-      return Boolean(pending) || (proposalAllowed===true && capabilityId==="cv_and_applications" && kind==="propose");
+      if (pending) {
+        // Only a distinct, exact consent reply received inside this request's
+        // validity window belongs to the pending consent exchange.
+        const received=Date.parse(proof.receivedAt);
+        const reply=getVerifiedPersistedJobsEventMessageText(proof);
+        return proof.inboundEventId!==pending.request_inbound_event_id &&
+          received>=Date.parse(pending.created_at) && received<Date.parse(pending.expires_at) &&
+          reply.replace(/[a-z]/gu,c=>c.toUpperCase())===REPLY_PHRASE;
+      }
+      if (proposalAllowed!==true || capabilityId!=="cv_and_applications" || kind!=="propose") return false;
+      const candidate=await candidateRepository.getByOwner(ownerUserId);
+      return Boolean(candidate && candidate.candidateStatus==="ACTIVE" && candidate.consentStatus==="ACTIVE");
     },
 
     async handle(interpretationId,{sensitiveData=false}={}) {
