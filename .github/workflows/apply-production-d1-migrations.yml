@@ -95,7 +95,7 @@ jobs:
         run: |
           set -euo pipefail
           npx wrangler d1 migrations list mrai-live-test-db --remote --config "$CONFIG_PATH" 2>&1 | tee /tmp/pending.txt
-          PENDING=$(grep -oE '[0-9]{4}_[A-Za-z0-9_]+\\.sql' /tmp/pending.txt | cut -c1-4 | sort -u | tr '\\n' ' ' | sed 's/ $//')
+          PENDING=$(grep -oE '[0-9]{4}_[A-Za-z0-9_]+\.sql' /tmp/pending.txt | cut -c1-4 | sort -u | tr '\n' ' ' | sed 's/ $//')
           echo "Pending migrations: ${PENDING:-<none>}"
           if [ "$PENDING" != "0012 0013 0014" ]; then
             echo "::error::Pending set is not exactly 0012 0013 0014; refusing to apply"
