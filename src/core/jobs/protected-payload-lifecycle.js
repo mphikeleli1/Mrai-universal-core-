@@ -1,4 +1,5 @@
 import { isAuthenticatedChannelIdentityContext } from "../channel/ingress-orchestrator.js";
+import { isVerifiedPersistedJobsEventProof } from "./persisted-event-authority.js";
 import { evaluateJobsOwnerAccess } from "./owner-access.js";
 
 const PURPOSES = Object.freeze({
@@ -65,7 +66,7 @@ export function createJobsProtectedPayloadLifecycle({
       typeof activeKeyId !== "string" || !KEY_ID.test(activeKeyId)) throw new TypeError("Payload ID generator, clock and active key ID are required");
 
   async function activeCandidate(identityContext, allowInactive = false) {
-    if (!isAuthenticatedChannelIdentityContext(identityContext)) throw new TypeError("A trusted ingress identity context is required");
+    if (!isAuthenticatedChannelIdentityContext(identityContext) && !isVerifiedPersistedJobsEventProof(identityContext)) throw new TypeError("A trusted Core Jobs identity proof is required");
     const candidate = await candidateRepository.getByOwner(identityContext.ownerUserId);
     if (!candidate || candidate.ownerUserId !== identityContext.ownerUserId) return null;
     if (!allowInactive && (candidate.candidateStatus !== "ACTIVE" || candidate.consentStatus !== "ACTIVE")) return null;
