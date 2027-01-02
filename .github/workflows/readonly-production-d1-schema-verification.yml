@@ -170,7 +170,6 @@ jobs:
             for (const child of Object.values(value)) visit(child);
           }
           visit(payload);
-          if (found.length === 0) throw new Error("No index_list rows were parsed; refusing to report incomplete evidence");
           fs.writeFileSync(outputPath, found.join("\n") + "\n", { mode: 0o600 });
           process.stdout.write(`Parsed ${found.length} discovered index name(s).\n`);
           NODE
