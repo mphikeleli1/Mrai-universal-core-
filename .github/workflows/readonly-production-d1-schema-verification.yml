@@ -134,7 +134,7 @@ jobs:
           )
           {
             echo "## Expected Jobs index manifest (migration definitions)"
-            printf '%s\\n' "${expected_indexes[@]}"
+            printf '%s\n' "${expected_indexes[@]}"
           } | tee -a "$GITHUB_STEP_SUMMARY"
 
           for table in "${tables[@]}"; do
@@ -159,7 +159,7 @@ jobs:
             if (!value || typeof value !== "object") return;
             if (typeof value.name === "string" && Number.isInteger(value.seq) &&
                 (value.unique === 0 || value.unique === 1 || typeof value.unique === "boolean")) {
-              if (value.name.includes("\\n") || value.name.includes("\\r") || value.name.includes("\\0")) {
+              if (value.name.includes("\n") || value.name.includes("\r") || value.name.includes("\0")) {
                 throw new Error("Unexpected control character in discovered index name");
               }
               if (!seen.has(value.name)) {
@@ -171,14 +171,14 @@ jobs:
           }
           visit(payload);
           if (found.length === 0) throw new Error("No index_list rows were parsed; refusing to report incomplete evidence");
-          fs.writeFileSync(outputPath, found.join("\\n") + "\\n", { mode: 0o600 });
-          process.stdout.write(`Parsed ${found.length} discovered index name(s).\\n`);
+          fs.writeFileSync(outputPath, found.join("\n") + "\n", { mode: 0o600 });
+          process.stdout.write(`Parsed ${found.length} discovered index name(s).\n`);
           NODE
 
             while IFS= read -r index_name; do
               [ -n "$index_name" ] || continue
               # Quote discovered identifiers as SQLite identifiers, doubling embedded quotes.
-              quoted_index="${index_name//\\\"/\\\"\\\"}"
+              quoted_index="${index_name//\"/\"\"}"
               echo "## index_xinfo: $table / $index_name" | tee -a "$GITHUB_STEP_SUMMARY"
               npx wrangler d1 execute mrai-live-test-db --remote --config "$CONFIG_PATH" --command "PRAGMA index_xinfo(\"$quoted_index\");" --json 2>&1 | tee -a "$GITHUB_STEP_SUMMARY"
             done < "$names_file"
