@@ -116,7 +116,7 @@ jobs:
           {
             echo "## Time Travel preflight bookmark"
             echo "Captured: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
-            echo "Preflight bookmark (paste exactly into the guarded apply input): `$CURRENT_BOOKMARK`"
+            echo "Preflight bookmark (paste exactly into the guarded apply input): $CURRENT_BOOKMARK"
             echo '```'
             printf '%s\n' "$INFO"
             echo '```'
