@@ -174,7 +174,7 @@ jobs:
                 ![0, 1].includes(row.partial)) {
               throw new Error(`Malformed index_list row at position ${position}`);
             }
-            if (/[\\n\\r\\0]/.test(row.name)) {
+            if (/[\n\r\0]/.test(row.name)) {
               throw new Error("Unexpected control character in discovered index name");
             }
             if (!seen.has(row.name)) {
@@ -182,8 +182,8 @@ jobs:
               found.push(row.name);
             }
           }
-          fs.writeFileSync(outputPath, found.length ? found.join("\\n") + "\\n" : "", { mode: 0o600 });
-          process.stdout.write(`Validated ${response.results.length} index row(s); ${found.length} unique index name(s).\\n`);
+          fs.writeFileSync(outputPath, found.length ? found.join("\n") + "\n" : "", { mode: 0o600 });
+          process.stdout.write(`Validated ${response.results.length} index row(s); ${found.length} unique index name(s).\n`);
           NODE
 
             while IFS= read -r index_name; do
