@@ -10,6 +10,8 @@ import { createEnvelopePayloadSealer } from "../src/infrastructure/crypto/envelo
 import { webcrypto } from "node:crypto";
 
 const T0="2027-01-01T10:00:00.000Z",T1="2027-01-01T10:01:00.000Z";
+const sealedFields=["payloadId","ownerUserId","purpose","keyId","algorithm","nonceB64","ciphertextB64","authTagB64","wrappedDekNonceB64","wrappedDekCiphertextB64","wrappedDekAuthTagB64","createdAt","expiresAt","erasedAt"];
+const cryptoRecord=record=>Object.fromEntries(sealedFields.map(key=>[key,record[key]]));
 const NOTICE="Synthetic test notice for durable Jobs consent. This is not approved live legal wording.";
 function d1(db){
  return {
@@ -106,12 +108,12 @@ test("Jobs payload repository persists envelope records, owner-scopes reads and 
  const payloadRepo=createD1JobsProtectedPayloadRepository(d1(db));
  await payloadRepo.insert({...sealed,candidateId:"candidate-1"});
  const saved=await payloadRepo.getOwned({payloadId:"payload-1",ownerUserId:"owner-1",purpose:"IN_PROGRESS_CV_ANSWERS"});
- assert.equal(await sealer.open(saved),"synthetic CV answers");
- const rotated=await sealer.rewrap(saved,"seal-v2");
+ assert.equal(await sealer.open(cryptoRecord(saved)),"synthetic CV answers");
+ const rotated=await sealer.rewrap(cryptoRecord(saved),"seal-v2");
  assert.equal(await payloadRepo.replaceOwned({payloadId:"payload-1",ownerUserId:"owner-1",purpose:saved.purpose,record:rotated}),true);
  const after=await payloadRepo.getOwned({payloadId:"payload-1",ownerUserId:"owner-1",purpose:saved.purpose});
  assert.equal(after.keyId,"seal-v2");
- assert.equal(await sealer.open(after),"synthetic CV answers");
+ assert.equal(await sealer.open(cryptoRecord(after)),"synthetic CV answers");
  assert.equal(await payloadRepo.getOwned({payloadId:"payload-1",ownerUserId:"owner-2",purpose:saved.purpose}),null);
  db.close();
 });
