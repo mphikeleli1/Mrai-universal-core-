@@ -87,8 +87,11 @@ test("D1 consent rejects wrong owner, stale request and altered notice/reply",as
  const bad=await trustedContext("owner-1","bad","YES");persistInbound(db,bad,"bad");
  await assert.rejects(()=>flow.accept({identityContext:bad,request:req,displayedText:"altered"}),/approved consent notice/u);
  await assert.rejects(()=>flow.accept({identityContext:bad,request:req,displayedText:NOTICE}),/Exact consent phrase/u);
- const badTwo=await trustedContext("owner-1","bad-two","NO");
- const badThree=await trustedContext("owner-1","bad-three","NOT ACCEPTED");
+ const duplicateBad=await trustedContext("owner-1","bad","YES");
+ await assert.rejects(()=>flow.accept({identityContext:duplicateBad,request:req,displayedText:NOTICE}),/Exact consent phrase/u);
+ assert.equal((await repo.getPendingByOwner("owner-1","CV_AND_JOB_SEARCH")).failed_attempts,1);
+ const badTwo=await trustedContext("owner-1","bad-two","NO");persistInbound(db,badTwo,"bad-two");
+ const badThree=await trustedContext("owner-1","bad-three","NOT ACCEPTED");persistInbound(db,badThree,"bad-three");
  await assert.rejects(()=>flow.accept({identityContext:badTwo,request:req,displayedText:NOTICE}),/Exact consent phrase/u);
  await assert.rejects(()=>flow.accept({identityContext:badThree,request:req,displayedText:NOTICE}),/Exact consent phrase/u);
  assert.equal((await repo.getPendingByOwner("owner-1","CV_AND_JOB_SEARCH")).failed_attempts,3);
