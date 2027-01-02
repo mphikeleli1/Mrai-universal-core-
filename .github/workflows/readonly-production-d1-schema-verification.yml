@@ -57,7 +57,7 @@ jobs:
           const migrationsDir = path.resolve(process.env.GITHUB_WORKSPACE ?? process.cwd(), "migrations");
           if (!fs.statSync(migrationsDir).isDirectory()) throw new Error("Repository migrations directory is missing");
           const databaseId = matches[0].uuid;
-          process.stdout.write("::add-mask::" + databaseId + "\\n");
+          process.stdout.write("::add-mask::" + databaseId + "\n");
           const config = {
             name: "mrai-live-schema-readonly",
             compatibility_date: "2026-12-25",
@@ -69,7 +69,7 @@ jobs:
             }]
           };
           fs.writeFileSync(path.join(process.env.RUNNER_TEMP, "wrangler.production.jsonc"), JSON.stringify(config, null, 2), { mode: 0o600 });
-          process.stdout.write("Production D1 resolved; temporary config created. Database UUID masked.\\n");
+          process.stdout.write("Production D1 resolved; temporary config created. Database UUID masked.\n");
           NODE
 
       - name: Capture schema objects and definitions (read-only)
