@@ -1,4 +1,5 @@
 import { isAuthenticatedChannelIdentityContext } from "../channel/ingress-orchestrator.js";
+import { isVerifiedPersistedJobsEventProof } from "./persisted-event-authority.js";
 import { consumeJobsCandidateConsentEvidence, isJobsCandidateConsentEvidence, isUnconsumedJobsCandidateConsentEvidence } from "./candidate-consent.js";
 
 function id(value, label) {
@@ -32,7 +33,7 @@ export function createJobsCandidateEnrollmentService({ repository, idGenerator, 
 
   return Object.freeze({
     async enroll({ identityContext, consentEvidence }) {
-      if (!isAuthenticatedChannelIdentityContext(identityContext)) {
+      if (!isAuthenticatedChannelIdentityContext(identityContext) && !isVerifiedPersistedJobsEventProof(identityContext)) {
         throw new TypeError("A trusted ingress identity context is required");
       }
       if (!isJobsCandidateConsentEvidence(consentEvidence)) {
