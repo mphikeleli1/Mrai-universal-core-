@@ -107,14 +107,14 @@ test("Jobs payload repository persists envelope records, owner-scopes reads and 
  const sealed=await sealer.seal({payloadId:"payload-1",ownerUserId:"owner-1",purpose:"IN_PROGRESS_CV_ANSWERS",keyId:"seal-v1",plaintext:"synthetic CV answers",createdAt:T1,expiresAt:"2027-01-31T10:01:00.000Z"});
  const payloadRepo=createD1JobsProtectedPayloadRepository(d1(db));
  await payloadRepo.insert({...sealed,candidateId:"candidate-1"});
- const saved=await payloadRepo.getOwned({payloadId:"payload-1",ownerUserId:"owner-1",purpose:"IN_PROGRESS_CV_ANSWERS"});
+ const saved=await payloadRepo.getOwned({payloadId:"payload-1",ownerUserId:"owner-1",candidateId:"candidate-1",purpose:"IN_PROGRESS_CV_ANSWERS"});
  assert.equal(await sealer.open(cryptoRecord(saved)),"synthetic CV answers");
  const rotated=await sealer.rewrap(cryptoRecord(saved),"seal-v2");
- assert.equal(await payloadRepo.replaceOwned({payloadId:"payload-1",ownerUserId:"owner-1",purpose:saved.purpose,record:rotated}),true);
+ assert.equal(await payloadRepo.replaceOwned({payloadId:"payload-1",ownerUserId:"owner-1",candidateId:"candidate-1",purpose:saved.purpose,record:rotated}),true);
  const after=await payloadRepo.getOwned({payloadId:"payload-1",ownerUserId:"owner-1",purpose:saved.purpose});
  assert.equal(after.keyId,"seal-v2");
  assert.equal(await sealer.open(cryptoRecord(after)),"synthetic CV answers");
- assert.equal(await payloadRepo.getOwned({payloadId:"payload-1",ownerUserId:"owner-2",purpose:saved.purpose}),null);
+ assert.equal(await payloadRepo.getOwned({payloadId:"payload-1",ownerUserId:"owner-2",candidateId:"candidate-1",purpose:saved.purpose}),null);
  db.close();
 });
 
