@@ -10,6 +10,7 @@
 - Production must explicitly declare `APP_ENV=production`.
 - A production `NODE_ENV` cannot be paired with a non-production `APP_ENV`.
 - Validate all untrusted input at system boundaries and enforce bounded input sizes.
+- Task-event payloads are metadata-only. The current write contract accepts an empty object only; future fields require an explicit reviewed allowlist and tests.
 - Missing configuration, failed validation, or unavailable safeguards must stop the operation without side effects.
 
 ## Data and files
