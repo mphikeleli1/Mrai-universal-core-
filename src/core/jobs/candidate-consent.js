@@ -148,3 +148,154 @@ export function isJobsCandidateConsentEvidence(value) {
 export function isUnconsumedJobsCandidateConsentEvidence(value) {
   return Boolean(value && typeof value === "object" && ACCEPTED_EVIDENCE.has(value) && !CONSUMED_EVIDENCE.has(value));
 }
+
+
+/**
+ * Durable D1-backed consent flow for runtime integration. Unlike the legacy
+ * in-memory flow above, request state and one-time reply consumption survive
+ * Worker restarts and concurrent isolates.
+ */
+export function createDurableJobsCandidateConsentFlow({
+  repository, noticeText, noticeVersion, replyPhrase = "I AGREE TO CV AND JOB SEARCH",
+  maximumValidityMs = 15 * 60 * 1000, clock, cryptoImpl = globalThis.crypto
+}) {
+  if (typeof repository?.createPending !== "function" ||
+      typeof repository?.getPendingByOwner !== "function" ||
+      typeof repository?.acceptPending !== "function" ||
+      typeof repository?.recordFailedAttempt !== "function") {
+    throw new TypeError("Durable Jobs consent repository is incomplete");
+  }
+  if (typeof noticeText !== "string" || !noticeText.trim() || noticeText.length > 4000 ||
+      typeof noticeVersion !== "string" || !/^[a-z0-9][a-z0-9-]{2,63}$/u.test(noticeVersion) ||
+      typeof replyPhrase !== "string" || !/^[A-Z0-9 ]{8,100}$/u.test(replyPhrase) ||
+      !Number.isSafeInteger(maximumValidityMs) || maximumValidityMs < 60_000 ||
+      maximumValidityMs > 60 * 60 * 1000 || typeof clock?.now !== "function" ||
+      typeof cryptoImpl?.subtle?.digest !== "function") {
+    throw new TypeError("Approved Jobs consent catalogue, clock and WebCrypto are required");
+  }
+  const noticeBytes = new TextEncoder().encode(noticeText);
+  const digestHex = async () => Array.from(new Uint8Array(await cryptoImpl.subtle.digest("SHA-256", noticeBytes)))
+    .map(byte => byte.toString(16).padStart(2, "0")).join("");
+
+  return Object.freeze({
+    async createRequest({ identityContext, requestId }) {
+      if (!isAuthenticatedChannelIdentityContext(identityContext)) {
+        throw new TypeError("A trusted ingress identity context is required");
+      }
+      const createdAt = timestamp(clock.now(), "Consent request time");
+      const expiresAt = new Date(Date.parse(createdAt) + maximumValidityMs).toISOString();
+      const noticeSha256 = await digestHex();
+      const request = Object.freeze({
+        version: 1,
+        requestId: id(requestId, "Consent request ID"),
+        ownerUserId: identityContext.ownerUserId,
+        requestInboundEventId: identityContext.inboundEventId,
+        purpose: PURPOSE,
+        noticeVersion,
+        noticeText,
+        noticeSha256,
+        requiredReply: replyPhrase,
+        createdAt,
+        expiresAt
+      });
+      await repository.createPending({
+        requestId: request.requestId,
+        ownerUserId: request.ownerUserId,
+        purpose: request.purpose,
+        noticeVersion: request.noticeVersion,
+        noticeSha256,
+        requestInboundEventId: request.requestInboundEventId,
+        createdAt,
+        expiresAt
+      });
+      REQUESTS.add(request);
+      return request;
+    },
+
+    async getCurrentRequest({ identityContext }) {
+      if (!isAuthenticatedChannelIdentityContext(identityContext)) {
+        throw new TypeError("A trusted ingress identity context is required");
+      }
+      const row = await repository.getPendingByOwner(identityContext.ownerUserId, PURPOSE);
+      if (!row) return null;
+      const expectedHash = await digestHex();
+      if (row.notice_version !== noticeVersion || row.notice_sha256 !== expectedHash) {
+        throw new Error("Pending consent notice no longer matches the approved catalogue");
+      }
+      const request = Object.freeze({
+        version: 1,
+        requestId: row.request_id,
+        ownerUserId: row.owner_user_id,
+        requestInboundEventId: row.request_inbound_event_id,
+        purpose: row.purpose,
+        noticeVersion: row.notice_version,
+        noticeText,
+        noticeSha256: row.notice_sha256,
+        requiredReply: replyPhrase,
+        createdAt: row.created_at,
+        expiresAt: row.expires_at
+      });
+      REQUESTS.add(request);
+      return request;
+    },
+
+    async accept({ identityContext, request, displayedText }) {
+      if (!isAuthenticatedChannelIdentityContext(identityContext)) {
+        throw new TypeError("A trusted ingress identity context is required");
+      }
+      if (CONSUMED_REPLY_CONTEXTS.has(identityContext)) {
+        throw new Error("Authenticated reply event has already been used for a consent request");
+      }
+      if (!request || typeof request !== "object" || !REQUESTS.has(request)) {
+        throw new TypeError("A Core-issued pending consent request is required");
+      }
+      if (request.ownerUserId !== identityContext.ownerUserId) {
+        throw new Error("Consent request belongs to another Core identity");
+      }
+      if (request.requestInboundEventId === identityContext.inboundEventId) {
+        throw new Error("Consent reply must be a distinct authenticated inbound event");
+      }
+      if (displayedText !== request.noticeText || request.noticeVersion !== noticeVersion ||
+          request.noticeSha256 !== await digestHex()) {
+        throw new Error("Exact approved consent notice must be presented");
+      }
+      if (!exactReply(getAuthenticatedChannelMessageText(identityContext), request.requiredReply)) {
+        await repository.recordFailedAttempt({
+          requestId: request.requestId, ownerUserId: request.ownerUserId
+        });
+        throw new Error("Exact consent phrase is required from the authenticated inbound event");
+      }
+      const receivedAt = timestamp(identityContext.receivedAt, "Consent reply time");
+      const now = timestamp(clock.now(), "Consent evaluation time");
+      if (Date.parse(receivedAt) < Date.parse(request.createdAt) ||
+          Date.parse(receivedAt) >= Date.parse(request.expiresAt) ||
+          Date.parse(now) >= Date.parse(request.expiresAt) ||
+          Date.parse(receivedAt) > Date.parse(now)) {
+        throw new Error("Consent request is expired or reply time is invalid");
+      }
+      const accepted = await repository.acceptPending({
+        requestId: request.requestId,
+        ownerUserId: request.ownerUserId,
+        requestInboundEventId: request.requestInboundEventId,
+        replyInboundEventId: identityContext.inboundEventId,
+        acceptedAt: receivedAt,
+        consumedAt: now
+      });
+      if (!accepted) throw new Error("Consent request is no longer pending, has expired, or was already consumed");
+      CONSUMED_REPLY_CONTEXTS.add(identityContext);
+      REQUESTS.delete(request);
+      PENDING_REQUEST_BY_OWNER.delete(request.ownerUserId);
+      const evidence = Object.freeze({
+        version: 1,
+        requestId: request.requestId,
+        ownerUserId: request.ownerUserId,
+        purpose: request.purpose,
+        noticeVersion: request.noticeVersion,
+        acceptedAt: receivedAt,
+        inboundEventId: identityContext.inboundEventId
+      });
+      ACCEPTED_EVIDENCE.add(evidence);
+      return evidence;
+    }
+  });
+}
