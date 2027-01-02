@@ -135,7 +135,7 @@ jobs:
           {
             echo "## Restore point"
             echo "Captured: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
-            echo "Verified preflight bookmark: `$CURRENT_BOOKMARK`"
+            echo "Verified preflight bookmark: $CURRENT_BOOKMARK"
             echo '```'
             printf '%s\n' "$INFO"
             echo '```'
