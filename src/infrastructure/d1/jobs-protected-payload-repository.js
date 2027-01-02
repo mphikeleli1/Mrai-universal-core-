@@ -25,14 +25,14 @@ export function createD1JobsProtectedPayloadRepository(db){
         input.wrappedDekCiphertextB64,input.wrappedDekAuthTagB64,input.createdAt,input.expiresAt
       ).run();
     },
-    async getOwned({payloadId,ownerUserId,purpose}){
+    async getOwned({payloadId,ownerUserId,candidateId,purpose}){
       const row=await db.prepare(`SELECT * FROM jobs_protected_payloads
-        WHERE payload_id=? AND owner_user_id=? AND purpose=? LIMIT 1`)
-        .bind(id(payloadId,"Payload ID"),id(ownerUserId,"Owner ID"),purpose).first();
+        WHERE payload_id=? AND owner_user_id=? AND candidate_id=? AND purpose=? LIMIT 1`)
+        .bind(id(payloadId,"Payload ID"),id(ownerUserId,"Owner ID"),id(candidateId,"Candidate ID"),purpose).first();
       return row?recordFromRow(row):null;
     },
-    async replaceOwned({payloadId,ownerUserId,purpose,record}){
-      id(payloadId,"Payload ID");id(ownerUserId,"Owner ID");
+    async replaceOwned({payloadId,ownerUserId,candidateId,purpose,record}){
+      id(payloadId,"Payload ID");id(ownerUserId,"Owner ID");id(candidateId,"Candidate ID");
       if(!record||record.payloadId!==payloadId||record.ownerUserId!==ownerUserId||record.purpose!==purpose||
         record.algorithm!=="AES-256-GCM-ENVELOPE-V1")throw new TypeError("Replacement Jobs payload identity is invalid");
       const erasedAt=record.erasedAt===null?null:utc(record.erasedAt,"Payload erasure time");
@@ -43,10 +43,10 @@ export function createD1JobsProtectedPayloadRepository(db){
         key_id=?,algorithm=?,nonce_b64=?,ciphertext_b64=?,auth_tag_b64=?,
         wrapped_dek_nonce_b64=?,wrapped_dek_ciphertext_b64=?,wrapped_dek_auth_tag_b64=?,
         erased_at=?
-        WHERE payload_id=? AND owner_user_id=? AND purpose=? AND erased_at IS NULL`)
+        WHERE payload_id=? AND owner_user_id=? AND candidate_id=? AND purpose=? AND erased_at IS NULL`)
         .bind(record.keyId,record.algorithm,record.nonceB64,record.ciphertextB64,record.authTagB64,
           record.wrappedDekNonceB64,record.wrappedDekCiphertextB64,record.wrappedDekAuthTagB64,
-          erasedAt,payloadId,ownerUserId,purpose).run();
+          erasedAt,payloadId,ownerUserId,candidateId,purpose).run();
       return changes(result)===1;
     }
   });
