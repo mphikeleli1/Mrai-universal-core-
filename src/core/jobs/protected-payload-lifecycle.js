@@ -94,7 +94,7 @@ export function createJobsProtectedPayloadLifecycle({
 
   return Object.freeze({
     async create(input) {
-      exactObject(input, ["identityContext","purpose","plaintext","payloadId"], "Payload create input", ["payloadId"]);
+      exactObject(input, ["identityContext","purpose","plaintext","payloadId","intakeId"], "Payload create input", ["payloadId","intakeId"]);
       const { identityContext, purpose, plaintext } = input;
       const policy = PURPOSES[purpose];
       if (!policy) throw new TypeError("Payload purpose is not permitted");
@@ -109,7 +109,9 @@ export function createJobsProtectedPayloadLifecycle({
         payloadId, ownerUserId: identityContext.ownerUserId, purpose,
         keyId: activeKeyId, plaintext, createdAt, expiresAt
       });
-      const inserted = await payloadRepository.insert({ ...sealed, expiresAt, candidateId: candidate.candidateId });
+      if (purpose === "IN_PROGRESS_CV_ANSWERS" && (typeof input.intakeId !== "string" || !input.intakeId.trim())) throw new TypeError("An active CV intake ID is required for in-progress CV answers");
+      if (purpose !== "IN_PROGRESS_CV_ANSWERS" && input.intakeId !== undefined) throw new TypeError("CV intake linkage is only valid for in-progress CV answers");
+      const inserted = await payloadRepository.insert({ ...sealed, expiresAt, candidateId: candidate.candidateId, intakeId: input.intakeId ?? null });
       if (inserted === false) {
         const existing = await payloadRepository.getOwned({
           payloadId, ownerUserId: identityContext.ownerUserId, candidateId: candidate.candidateId, purpose
