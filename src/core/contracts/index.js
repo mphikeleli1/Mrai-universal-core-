@@ -19,8 +19,14 @@ export function assertUtcTimestamp(value, label="timestamp") {
   return value;
 }
 export function taskEventPayloadContract(value) {
-  assertKnownFields(value, [], "task event payload");
-  return Object.freeze({});
+  assertKnownFields(value, ["interpretationId"], "task event payload");
+  if (value.interpretationId !== undefined &&
+      (typeof value.interpretationId !== "string" ||
+       !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(value.interpretationId))) {
+    throw new TypeError("task event interpretationId must be a bounded opaque identifier");
+  }
+  return Object.freeze(value.interpretationId === undefined
+    ? {} : { interpretationId:value.interpretationId });
 }
 
 export function assertKnownFields(value, allowed, label="input") {
