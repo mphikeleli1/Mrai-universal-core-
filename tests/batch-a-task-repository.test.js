@@ -22,7 +22,10 @@ test("D1 task repository rejects caller-supplied event payload fields before pre
   assert.throws(() => repository.prepareTransition(input), /Unknown field/);
   assert.equal(prepared, 0, "invalid event payload must be rejected before SQL preparation");
   assert.throws(() => repository.prepareTransition({...input,payload:{interpretationId:"private text"}}), /bounded opaque identifier/);
+  assert.throws(() => repository.prepareTransition({...input,payload:{reason:"arbitrary text"}}), /approved fixed code/);
   const valid = repository.prepareTransition({...input,payload:{interpretationId:"interpretation-1"}});
   assert.equal(valid.count, 2);
-  assert.equal(prepared, 2);
+  const fixedReason = repository.prepareTransition({...input,payload:{reason:"CLARIFICATION_EXPIRED"}});
+  assert.equal(fixedReason.count, 2);
+  assert.equal(prepared, 4);
 });
