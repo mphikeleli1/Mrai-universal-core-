@@ -51,12 +51,35 @@ export function createD1JobsConsentRepository(db) {
           utc(input.acceptedAt,"Consent acceptance time"),utc(input.acceptedAt,"Consent acceptance time")).run();
       return changes(result)===1;
     },
-    async recordFailedAttempt({requestId,ownerUserId}) {
-      const result=await db.prepare(`UPDATE jobs_consent_requests
+    async recordFailedAttempt({requestId,ownerUserId,inboundEventId,attemptedAt}) {
+      const request=id(requestId,"Consent request ID"), owner=id(ownerUserId,"Owner ID");
+      const event=id(inboundEventId,"Failed reply event ID"), at=utc(attemptedAt,"Failed reply time");
+      const existing=await db.prepare("SELECT attempt_id FROM jobs_consent_attempts WHERE inbound_event_id=? LIMIT 1")
+        .bind(event).first();
+      if(existing)return false;
+      const insert=db.prepare(`INSERT INTO jobs_consent_attempts(
+        attempt_id,request_id,owner_user_id,inbound_event_id,outcome,attempted_at
+      )
+      SELECT ?,?,?,?,'REJECTED',?
+      WHERE EXISTS (
+        SELECT 1 FROM jobs_consent_requests
+        WHERE request_id=? AND owner_user_id=? AND status='PENDING'
+          AND failed_attempts<3 AND expires_at>?
+      )`).bind(event,request,owner,event,at,request,owner,at);
+      const update=db.prepare(`UPDATE jobs_consent_requests
         SET failed_attempts=failed_attempts+1
-        WHERE request_id=? AND owner_user_id=? AND status='PENDING' AND failed_attempts<3`)
-        .bind(id(requestId,"Consent request ID"),id(ownerUserId,"Owner ID")).run();
-      return changes(result)===1;
+        WHERE request_id=? AND owner_user_id=? AND status='PENDING' AND failed_attempts<3
+          AND EXISTS (SELECT 1 FROM jobs_consent_attempts WHERE attempt_id=?)
+      `).bind(request,owner,event);
+      try {
+        const results=await db.batch([insert,update]);
+        return changes(results[1])===1;
+      } catch(error) {
+        const duplicate=await db.prepare("SELECT attempt_id FROM jobs_consent_attempts WHERE inbound_event_id=? LIMIT 1")
+          .bind(event).first();
+        if(duplicate)return false;
+        throw error;
+      }
     }
   });
 }
