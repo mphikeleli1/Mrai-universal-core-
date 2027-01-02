@@ -85,9 +85,17 @@ export function createJobsWhatsAppIntake({
 
   return Object.freeze({
     async shouldHandle({interpretationId,ownerUserId,capabilityId,kind,proposalAllowed=false}) {
-      const proof=await persistedEventResolver.resolve(interpretationId);
-      if (!proof || proof.ownerUserId!==ownerUserId) return false;
+      const isJobsProposal=proposalAllowed===true &&
+        capabilityId==="cv_and_applications" && kind==="propose";
       const pending=await consentRepository.getPendingByOwner(ownerUserId,PURPOSE);
+      // Only Jobs proposals or an owner with a pending consent exchange need
+      // the Jobs-specific persisted-event proof. Ordinary unrelated messages
+      // stay on the existing Core path without being claimed by Jobs.
+      if (!isJobsProposal && !pending) return false;
+      const proof=await persistedEventResolver.resolve(interpretationId);
+      // An eligible Jobs event with a missing, revoked or mismatched persisted
+      // route must fail closed; it must not silently fall through to Core.
+      if (!proof || proof.ownerUserId!==ownerUserId) throw new Error("JOBS_EVENT_UNVERIFIED");
       if (pending) {
         // Only a distinct, exact consent reply received inside this request's
         // validity window belongs to the pending consent exchange.
@@ -97,9 +105,9 @@ export function createJobsWhatsAppIntake({
           received>=Date.parse(pending.created_at) && received<Date.parse(pending.expires_at) &&
           reply.replace(/[a-z]/gu,c=>c.toUpperCase())===REPLY_PHRASE;
       }
-      if (proposalAllowed!==true || capabilityId!=="cv_and_applications" || kind!=="propose") return false;
       const candidate=await candidateRepository.getByOwner(ownerUserId);
-      return Boolean(candidate && candidate.candidateStatus==="ACTIVE" && candidate.consentStatus==="ACTIVE");
+      return Boolean(isJobsProposal && candidate &&
+        candidate.candidateStatus==="ACTIVE" && candidate.consentStatus==="ACTIVE");
     },
 
     async handle(interpretationId,{sensitiveData=false}={}) {
