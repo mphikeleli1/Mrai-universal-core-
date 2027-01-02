@@ -166,7 +166,8 @@ test("durable consent, candidate enrolment and encrypted CV storage work as one 
   candidateRepository,payloadRepository,sealer,idGenerator:{next:()=>"cv-payload-e2e"},
   clock:{now:()=>T1},activeKeyId:"seal-v1"
  });
- const created=await lifecycle.create({identityContext:reply,purpose:"IN_PROGRESS_CV_ANSWERS",plaintext:"Synthetic candidate CV answers"});
+ const intakeId=seedActiveIntake(db,{intakeId:"intake-cv-payload",candidateId:enrolled.candidateId,ownerUserId:"owner-1",now:T1});
+  const created=await lifecycle.create({identityContext:reply,purpose:"IN_PROGRESS_CV_ANSWERS",intakeId,plaintext:"Synthetic candidate CV answers"});
  assert.equal(created.status,"CREATED");
  assert.equal(await lifecycle.read({identityContext:reply,payloadId:created.payloadId,purpose:"IN_PROGRESS_CV_ANSWERS"}),"Synthetic candidate CV answers");
  const other=await trustedContext("owner-2","e2e-other","hello");
