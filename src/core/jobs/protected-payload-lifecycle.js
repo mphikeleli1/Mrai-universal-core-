@@ -1,4 +1,5 @@
 import { isAuthenticatedChannelIdentityContext } from "../channel/ingress-orchestrator.js";
+import { isVerifiedPersistedJobsEventProof } from "./persisted-event-authority.js";
 import { evaluateJobsOwnerAccess } from "./owner-access.js";
 
 const PURPOSES = Object.freeze({
@@ -11,15 +12,16 @@ const KEY_ID = /^[a-z0-9][a-z0-9-]{2,31}$/u;
 const SEALED_FIELDS = Object.freeze(["payloadId", "ownerUserId", "purpose", "keyId", "algorithm", "nonceB64", "ciphertextB64", "authTagB64", "wrappedDekNonceB64", "wrappedDekCiphertextB64", "wrappedDekAuthTagB64", "createdAt", "expiresAt", "erasedAt"]);
 function cryptoRecord(record) { return Object.freeze(Object.fromEntries(SEALED_FIELDS.map(key => [key, record[key]]))); }
 
-function exactObject(value, keys, label) {
+function exactObject(value, keys, label, optional = []) {
   if (!value || typeof value !== "object" || Array.isArray(value) ||
       (Object.getPrototypeOf(value) !== Object.prototype && Object.getPrototypeOf(value) !== null)) {
     throw new TypeError(label + " is invalid");
   }
   const own = Reflect.ownKeys(value);
   if (own.some(key => typeof key !== "string" || !keys.includes(key)) ||
-      keys.some(key => !Object.hasOwn(value, key))) throw new TypeError(label + " has unexpected or missing fields");
+      keys.some(key => !optional.includes(key) && !Object.hasOwn(value, key))) throw new TypeError(label + " has unexpected or missing fields");
   for (const key of keys) {
+    if (optional.includes(key) && !Object.hasOwn(value, key)) continue;
     const descriptor = Object.getOwnPropertyDescriptor(value, key);
     if (!descriptor?.enumerable || !Object.hasOwn(descriptor, "value")) throw new TypeError(label + " contains an accessor");
   }
@@ -65,7 +67,7 @@ export function createJobsProtectedPayloadLifecycle({
       typeof activeKeyId !== "string" || !KEY_ID.test(activeKeyId)) throw new TypeError("Payload ID generator, clock and active key ID are required");
 
   async function activeCandidate(identityContext, allowInactive = false) {
-    if (!isAuthenticatedChannelIdentityContext(identityContext)) throw new TypeError("A trusted ingress identity context is required");
+    if (!isAuthenticatedChannelIdentityContext(identityContext) && !isVerifiedPersistedJobsEventProof(identityContext)) throw new TypeError("A trusted Core Jobs identity proof is required");
     const candidate = await candidateRepository.getByOwner(identityContext.ownerUserId);
     if (!candidate || candidate.ownerUserId !== identityContext.ownerUserId) return null;
     if (!allowInactive && (candidate.candidateStatus !== "ACTIVE" || candidate.consentStatus !== "ACTIVE")) return null;
@@ -92,7 +94,7 @@ export function createJobsProtectedPayloadLifecycle({
 
   return Object.freeze({
     async create(input) {
-      exactObject(input, ["identityContext", "purpose", "plaintext"], "Payload create input");
+      exactObject(input, ["identityContext","purpose","plaintext","payloadId"], "Payload create input", ["payloadId"]);
       const { identityContext, purpose, plaintext } = input;
       const policy = PURPOSES[purpose];
       if (!policy) throw new TypeError("Payload purpose is not permitted");
@@ -101,13 +103,22 @@ export function createJobsProtectedPayloadLifecycle({
       if (typeof plaintext !== "string" || !plaintext.trim()) throw new TypeError("Payload plaintext must be non-empty text");
       if (new TextEncoder().encode(plaintext).byteLength > policy.maximumBytes) throw new TypeError("Payload exceeds its purpose size limit");
       const createdAt = utc(clock.now(), "Payload creation time");
-      const payloadId = safeId(idGenerator.next(), "Payload ID");
+      const payloadId = safeId(input.payloadId === undefined ? idGenerator.next() : input.payloadId, "Payload ID");
       const expiresAt = expiry(createdAt, policy.retentionDays);
       const sealed = await sealer.seal({
         payloadId, ownerUserId: identityContext.ownerUserId, purpose,
         keyId: activeKeyId, plaintext, createdAt, expiresAt
       });
-      await payloadRepository.insert({ ...sealed, expiresAt, candidateId: candidate.candidateId });
+      const inserted = await payloadRepository.insert({ ...sealed, expiresAt, candidateId: candidate.candidateId });
+      if (inserted === false) {
+        const existing = await payloadRepository.getOwned({
+          payloadId, ownerUserId: identityContext.ownerUserId, candidateId: candidate.candidateId, purpose
+        });
+        if (!existing || await sealer.open(cryptoRecord(existing)) !== plaintext) {
+          throw new Error("Idempotent Jobs payload identity conflicts with different stored content");
+        }
+        return Object.freeze({ status: "ALREADY_CREATED", payloadId, purpose, expiresAt: existing.expiresAt });
+      }
       return Object.freeze({ status: "CREATED", payloadId, purpose, expiresAt });
     },
 

@@ -53,10 +53,11 @@ export function createD1ChannelInboundRepository(db) {
       return Number(row?.message_count ?? 0);
     },
 
-    async insertMessage({ event, dedupeKey, sealed }) {
+    async insertMessage({ event, routeId, dedupeKey, sealed }) {
       if (!event || !sealed || event.ownerUserId !== sealed.ownerUserId ||
-          event.payloadId !== sealed.payloadId || sealed.purpose !== "whatsapp-inbound") {
-        throw new TypeError("Inbound payload ownership, ID or purpose mismatch");
+          event.payloadId !== sealed.payloadId || sealed.purpose !== "whatsapp-inbound" ||
+          typeof routeId !== "string" || !routeId.trim()) {
+        throw new TypeError("Inbound payload ownership, route ID, event ID or purpose mismatch");
       }
       try {
         const results = await db.batch([
@@ -67,10 +68,10 @@ export function createD1ChannelInboundRepository(db) {
               sealed.algorithm, sealed.nonceB64, sealed.ciphertextB64, sealed.authTagB64, event.receivedAt
             ),
           db.prepare(`INSERT INTO inbound_events
-            (event_id,channel,provider_message_id,provider_event_type,provider_status,owner_user_id,conversation_id,payload_id,provider_timestamp,received_at,processing_status)
-            VALUES(?,?,?,'incomingMessageReceived',NULL,?,?,?,?,?,'RECEIVED_PENDING_INTERPRETATION')`).bind(
+            (event_id,channel,provider_message_id,provider_event_type,provider_status,owner_user_id,conversation_id,payload_id,route_id,provider_timestamp,received_at,processing_status)
+            VALUES(?,?,?,'incomingMessageReceived',NULL,?,?,?,?,?,?,'RECEIVED_PENDING_INTERPRETATION')`).bind(
               event.eventId, event.channel, event.providerMessageId, event.ownerUserId,
-              event.conversationId, event.payloadId, event.providerTimestamp, event.receivedAt
+              event.conversationId, event.payloadId, routeId, event.providerTimestamp, event.receivedAt
             )
         ]);
         return Object.freeze({ inserted: true, results });

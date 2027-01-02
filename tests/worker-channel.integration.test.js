@@ -59,6 +59,7 @@ async function fixture({ failOutboundBatchOnce = false, ack = "on", coreReplies,
   database.exec("PRAGMA foreign_keys = ON");
   database.exec(await readFile(new URL("../migrations/0001_core_foundation.sql", import.meta.url), "utf8"));
   database.exec(await readFile(new URL("../migrations/0002_channel_ingress.sql", import.meta.url), "utf8"));
+    database.exec(await readFile(new URL("../migrations/0013_jobs_inbound_route_binding.sql", import.meta.url), "utf8"));
   const env = {
     DB: d1Adapter(database, { failOutboundBatchOnce }),
     MRAI_HMAC_KEYS: JSON.stringify({ [HMAC_ID]: base64url(1) }),

@@ -1,4 +1,8 @@
 import { getAuthenticatedChannelMessageText, isAuthenticatedChannelIdentityContext } from "../channel/ingress-orchestrator.js";
+import { getVerifiedPersistedJobsEventMessageText, isVerifiedPersistedJobsEventProof } from "./persisted-event-authority.js";
+
+function isTrustedJobsContext(value) { return isAuthenticatedChannelIdentityContext(value) || isVerifiedPersistedJobsEventProof(value); }
+function getTrustedJobsMessageText(value) { return isVerifiedPersistedJobsEventProof(value) ? getVerifiedPersistedJobsEventMessageText(value) : getAuthenticatedChannelMessageText(value); }
 
 const PURPOSE = "CV_AND_JOB_SEARCH";
 const REQUESTS = new WeakSet();
@@ -158,12 +162,13 @@ export function isUnconsumedJobsCandidateConsentEvidence(value) {
  */
 export function createDurableJobsCandidateConsentFlow({
   repository, noticeText, noticeVersion, replyPhrase = "I AGREE TO CV AND JOB SEARCH",
-  maximumValidityMs = 15 * 60 * 1000, clock, cryptoImpl = globalThis.crypto
+  maximumValidityMs = 15 * 60 * 1000, clock, cryptoImpl = globalThis.crypto, verifyNoticeSent
 }) {
   if (typeof repository?.createPending !== "function" ||
       typeof repository?.getPendingByOwner !== "function" ||
       typeof repository?.acceptPending !== "function" ||
-      typeof repository?.recordFailedAttempt !== "function") {
+      typeof repository?.recordFailedAttempt !== "function" ||
+      typeof repository?.getAcceptedByReplyEvent !== "function") {
     throw new TypeError("Durable Jobs consent repository is incomplete");
   }
   if (typeof noticeText !== "string" || !noticeText.trim() || noticeText.length > 4000 ||
@@ -171,7 +176,7 @@ export function createDurableJobsCandidateConsentFlow({
       typeof replyPhrase !== "string" || !/^[A-Z0-9 ]{8,100}$/u.test(replyPhrase) ||
       !Number.isSafeInteger(maximumValidityMs) || maximumValidityMs < 60_000 ||
       maximumValidityMs > 60 * 60 * 1000 || typeof clock?.now !== "function" ||
-      typeof cryptoImpl?.subtle?.digest !== "function") {
+      typeof cryptoImpl?.subtle?.digest !== "function" || typeof verifyNoticeSent !== "function") {
     throw new TypeError("Approved Jobs consent catalogue, clock and WebCrypto are required");
   }
   const noticeBytes = new TextEncoder().encode(noticeText);
@@ -180,7 +185,7 @@ export function createDurableJobsCandidateConsentFlow({
 
   return Object.freeze({
     async createRequest({ identityContext, requestId }) {
-      if (!isAuthenticatedChannelIdentityContext(identityContext)) {
+      if (!isTrustedJobsContext(identityContext)) {
         throw new TypeError("A trusted ingress identity context is required");
       }
       const createdAt = clock.now();
@@ -215,7 +220,7 @@ export function createDurableJobsCandidateConsentFlow({
     },
 
     async getCurrentRequest({ identityContext }) {
-      if (!isAuthenticatedChannelIdentityContext(identityContext)) {
+      if (!isTrustedJobsContext(identityContext)) {
         throw new TypeError("A trusted ingress identity context is required");
       }
       const row = await repository.getPendingByOwner(identityContext.ownerUserId, PURPOSE);
@@ -244,8 +249,30 @@ export function createDurableJobsCandidateConsentFlow({
       return request;
     },
 
+    async recoverAccepted({ identityContext }) {
+      if (!isTrustedJobsContext(identityContext)) {
+        throw new TypeError("A trusted Core Jobs identity proof is required");
+      }
+      const row = await repository.getAcceptedByReplyEvent({
+        replyInboundEventId: identityContext.inboundEventId,
+        ownerUserId: identityContext.ownerUserId
+      });
+      if (!row || row.owner_user_id !== identityContext.ownerUserId ||
+          row.reply_inbound_event_id !== identityContext.inboundEventId ||
+          row.status !== "ACCEPTED" || row.purpose !== PURPOSE ||
+          typeof row.request_id !== "string" || typeof row.notice_version !== "string" ||
+          typeof row.accepted_at !== "string" || row.accepted_at !== identityContext.receivedAt) return null;
+      const evidence = Object.freeze({
+        version: 1, requestId: row.request_id, ownerUserId: row.owner_user_id,
+        purpose: row.purpose, noticeVersion: row.notice_version,
+        acceptedAt: row.accepted_at, inboundEventId: row.reply_inbound_event_id
+      });
+      ACCEPTED_EVIDENCE.add(evidence);
+      return evidence;
+    },
+
     async accept({ identityContext, request, displayedText }) {
-      if (!isAuthenticatedChannelIdentityContext(identityContext)) {
+      if (!isTrustedJobsContext(identityContext)) {
         throw new TypeError("A trusted ingress identity context is required");
       }
       if (CONSUMED_REPLY_CONTEXTS.has(identityContext) || ATTEMPTED_REPLY_CONTEXTS.has(identityContext)) {
@@ -260,11 +287,14 @@ export function createDurableJobsCandidateConsentFlow({
       if (request.requestInboundEventId === identityContext.inboundEventId) {
         throw new Error("Consent reply must be a distinct authenticated inbound event");
       }
+      if (await verifyNoticeSent({ request, identityContext }) !== true) {
+        throw new Error("The exact consent notice has not been accepted by the existing outbox for sending");
+      }
       if (displayedText !== request.noticeText || request.noticeVersion !== noticeVersion ||
           request.noticeSha256 !== await digestHex()) {
         throw new Error("Exact approved consent notice must be presented");
       }
-      if (!exactReply(getAuthenticatedChannelMessageText(identityContext), request.requiredReply)) {
+      if (!exactReply(getTrustedJobsMessageText(identityContext), request.requiredReply)) {
         await repository.recordFailedAttempt({
           requestId: request.requestId, ownerUserId: request.ownerUserId,
           inboundEventId: identityContext.inboundEventId, attemptedAt: identityContext.receivedAt

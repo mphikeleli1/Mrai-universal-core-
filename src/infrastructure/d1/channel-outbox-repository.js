@@ -75,14 +75,19 @@ export function createD1ChannelOutboxRepository(db) {
       `).bind(outboundMessageId, ownerUserId, fencingToken).first();
       if (!row) return null;
       return Object.freeze({
-        outboundMessageId: row.outbound_message_id, conversationId: row.conversation_id,
-        ownerUserId: row.owner_user_id, payloadId: row.payload_id,
-        deliveryClass: row.delivery_class, status: row.status,
-        idempotencyKey: row.idempotency_key, fencingToken: row.fencing_token,
+        outboundMessageId: row.outbound_message_id,
+        conversationId: row.conversation_id,
+        ownerUserId: row.owner_user_id,
+        payloadId: row.payload_id,
+        deliveryClass: row.delivery_class,
+        status: row.status,
+        idempotencyKey: row.idempotency_key,
+        fencingToken: row.fencing_token,
         sealed: {
           payloadId: row.payload_id, ownerUserId: row.owner_user_id,
           purpose: row.purpose, keyId: row.key_id, algorithm: row.algorithm,
-          nonceB64: row.nonce_b64, ciphertextB64: row.ciphertext_b64, authTagB64: row.auth_tag_b64
+          nonceB64: row.nonce_b64, ciphertextB64: row.ciphertext_b64,
+          authTagB64: row.auth_tag_b64
         }
       });
     },
@@ -146,10 +151,47 @@ export function createD1ChannelOutboxRepository(db) {
       }
       const results = await db.batch(statements);
       let updated = 0;
-      for (let index = 1; index < results.length; index += 2) {
-        updated += results[index]?.meta?.changes ?? 0;
-      }
+      for (let index = 1; index < results.length; index += 2) updated += results[index]?.meta?.changes ?? 0;
       return updated;
+    },
+
+    async findAcceptedAttemptByIdempotencyKey(idempotencyKey,receivedAt) {
+      if (typeof idempotencyKey !== "string" || !idempotencyKey.trim() ||
+          typeof receivedAt !== "string" || !Number.isFinite(Date.parse(receivedAt))) {
+        throw new TypeError("Outbound idempotency key and inbound receipt time are required");
+      }
+      const row=await db.prepare(`SELECT a.attempted_at,a.provider_message_id
+        FROM outbound_attempts a
+        JOIN outbound_messages o ON o.outbound_message_id=a.outbound_message_id
+        WHERE o.idempotency_key=? AND o.status='SENT_ACCEPTED'
+          AND a.outcome='accepted' AND a.attempted_at<=?
+        ORDER BY a.attempted_at,a.attempt_id LIMIT 1`)
+        .bind(idempotencyKey,receivedAt).first();
+      return row?Object.freeze({attemptedAt:row.attempted_at,providerMessageId:row.provider_message_id}):null;
+    },
+
+    async findByIdempotencyKey(idempotencyKey) {
+      if (typeof idempotencyKey !== "string" || !idempotencyKey.trim()) throw new TypeError("Outbound idempotency key is required");
+      const row = await db.prepare(`
+        SELECT o.outbound_message_id, o.conversation_id, o.owner_user_id, o.payload_id,
+               o.delivery_class, o.status, o.idempotency_key, o.provider_message_id,
+               p.purpose, p.key_id, p.algorithm, p.nonce_b64, p.ciphertext_b64, p.auth_tag_b64
+        FROM outbound_messages o
+        JOIN protected_payloads p ON p.payload_id=o.payload_id AND p.owner_user_id=o.owner_user_id
+        WHERE o.idempotency_key=? LIMIT 1
+      `).bind(idempotencyKey).first();
+      if (!row) return null;
+      return Object.freeze({
+        outboundMessageId: row.outbound_message_id, conversationId: row.conversation_id,
+        ownerUserId: row.owner_user_id, payloadId: row.payload_id,
+        deliveryClass: row.delivery_class, status: row.status, idempotencyKey: row.idempotency_key,
+        providerMessageId: row.provider_message_id,
+        sealed: Object.freeze({
+          payloadId: row.payload_id, ownerUserId: row.owner_user_id, purpose: row.purpose,
+          keyId: row.key_id, algorithm: row.algorithm, nonceB64: row.nonce_b64,
+          ciphertextB64: row.ciphertext_b64, authTagB64: row.auth_tag_b64
+        })
+      });
     },
 
     async findByProviderMessageId(providerMessageId) {

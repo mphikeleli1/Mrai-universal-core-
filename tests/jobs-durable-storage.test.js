@@ -62,11 +62,11 @@ test("D1 consent survives flow reconstruction and accepts one exact trusted repl
  const db=await database();seedOwner(db);
  const origin=await trustedContext("owner-1","origin","origin");persistInbound(db,origin,"origin");
  const repo=createD1JobsConsentRepository(d1(db));
- const firstFlow=createDurableJobsCandidateConsentFlow({repository:repo,noticeText:NOTICE,noticeVersion:"jobs-consent-v1",clock:{now:()=>T0},cryptoImpl:webcrypto});
+ const firstFlow=createDurableJobsCandidateConsentFlow({repository:repo,noticeText:NOTICE,noticeVersion:"jobs-consent-v1",clock:{now:()=>T0},cryptoImpl:webcrypto,verifyNoticeSent:async()=>true});
  const request=await firstFlow.createRequest({identityContext:origin,requestId:"jobs-request-1"});
  assert.equal((await repo.getPendingByOwner("owner-1","CV_AND_JOB_SEARCH")).request_id,request.requestId);
  // Reconstruct the flow as if a Worker isolate restarted. No in-memory request is reused.
- const restartedFlow=createDurableJobsCandidateConsentFlow({repository:repo,noticeText:NOTICE,noticeVersion:"jobs-consent-v1",clock:{now:()=>T1},cryptoImpl:webcrypto});
+ const restartedFlow=createDurableJobsCandidateConsentFlow({repository:repo,noticeText:NOTICE,noticeVersion:"jobs-consent-v1",clock:{now:()=>T1},cryptoImpl:webcrypto,verifyNoticeSent:async()=>true});
  const restored=await restartedFlow.getCurrentRequest({identityContext:origin});
  assert.equal(restored.requestId,request.requestId);
  const reply=await trustedContext("owner-1","reply","I AGREE TO CV AND JOB SEARCH");persistInbound(db,reply,"reply");
@@ -80,7 +80,7 @@ test("D1 consent rejects wrong owner, stale request and altered notice/reply",as
  const db=await database();seedOwner(db);seedOwner(db,"owner-2");
  const origin=await trustedContext("owner-1","origin2","origin");persistInbound(db,origin,"origin2");
  const repo=createD1JobsConsentRepository(d1(db));
- const flow=createDurableJobsCandidateConsentFlow({repository:repo,noticeText:NOTICE,noticeVersion:"jobs-consent-v1",clock:{now:()=>T1},cryptoImpl:webcrypto});
+ const flow=createDurableJobsCandidateConsentFlow({repository:repo,noticeText:NOTICE,noticeVersion:"jobs-consent-v1",clock:{now:()=>T1},cryptoImpl:webcrypto,verifyNoticeSent:async()=>true});
  const req=await flow.createRequest({identityContext:origin,requestId:"jobs-request-2"});
  const other=await trustedContext("owner-2","other","I AGREE TO CV AND JOB SEARCH");persistInbound(db,other,"other");
  await assert.rejects(()=>flow.accept({identityContext:other,request:req,displayedText:NOTICE}),/another Core identity/u);
@@ -104,7 +104,7 @@ test("Jobs payload repository persists envelope records, owner-scopes reads and 
  const db=await database();seedOwner(db);
  const origin=await trustedContext("owner-1","origin3","origin");persistInbound(db,origin,"origin3");
  const repo=createD1JobsConsentRepository(d1(db));
- const flow=createDurableJobsCandidateConsentFlow({repository:repo,noticeText:NOTICE,noticeVersion:"jobs-consent-v1",clock:{now:()=>T1},cryptoImpl:webcrypto});
+ const flow=createDurableJobsCandidateConsentFlow({repository:repo,noticeText:NOTICE,noticeVersion:"jobs-consent-v1",clock:{now:()=>T1},cryptoImpl:webcrypto,verifyNoticeSent:async()=>true});
  const req=await flow.createRequest({identityContext:origin,requestId:"jobs-request-3"});
  const reply=await trustedContext("owner-1","reply3","I AGREE TO CV AND JOB SEARCH");persistInbound(db,reply,"reply3");
  const evidence=await flow.accept({identityContext:reply,request:req,displayedText:NOTICE});
@@ -135,7 +135,7 @@ test("durable consent, candidate enrolment and encrypted CV storage work as one 
  const consentRepository=createD1JobsConsentRepository(d1(db));
  const consentFlow=createDurableJobsCandidateConsentFlow({
   repository:consentRepository,noticeText:NOTICE,noticeVersion:"jobs-consent-v1",
-  clock:{now:()=>T1},cryptoImpl:webcrypto
+  clock:{now:()=>T1},cryptoImpl:webcrypto,verifyNoticeSent:async()=>true
  });
  const request=await consentFlow.createRequest({identityContext:origin,requestId:"e2e-consent-request"});
  const reply=await trustedContext("owner-1","e2e-reply","I AGREE TO CV AND JOB SEARCH");persistInbound(db,reply,"e2e-reply");

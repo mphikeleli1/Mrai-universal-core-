@@ -1,4 +1,5 @@
 import { isAuthenticatedChannelIdentityContext } from "../channel/ingress-orchestrator.js";
+import { isVerifiedPersistedJobsEventProof } from "./persisted-event-authority.js";
 import { consumeJobsCandidateConsentEvidence, isJobsCandidateConsentEvidence, isUnconsumedJobsCandidateConsentEvidence } from "./candidate-consent.js";
 
 function id(value, label) {
@@ -32,7 +33,7 @@ export function createJobsCandidateEnrollmentService({ repository, idGenerator, 
 
   return Object.freeze({
     async enroll({ identityContext, consentEvidence }) {
-      if (!isAuthenticatedChannelIdentityContext(identityContext)) {
+      if (!isAuthenticatedChannelIdentityContext(identityContext) && !isVerifiedPersistedJobsEventProof(identityContext)) {
         throw new TypeError("A trusted ingress identity context is required");
       }
       if (!isJobsCandidateConsentEvidence(consentEvidence)) {
@@ -90,8 +91,8 @@ export function createJobsCandidateEnrollmentService({ repository, idGenerator, 
     },
 
     async getForCurrentCandidate(identityContext) {
-      if (!isAuthenticatedChannelIdentityContext(identityContext)) {
-        throw new TypeError("A trusted ingress identity context is required");
+      if (!isAuthenticatedChannelIdentityContext(identityContext) && !isVerifiedPersistedJobsEventProof(identityContext)) {
+        throw new TypeError("A trusted Core Jobs identity proof is required");
       }
       const candidate = await repository.getByOwner(identityContext.ownerUserId);
       if (!candidate || candidate.candidateStatus !== "ACTIVE" || candidate.consentStatus !== "ACTIVE") return null;
