@@ -182,7 +182,8 @@ export function createDurableJobsCandidateConsentFlow({
       if (!isAuthenticatedChannelIdentityContext(identityContext)) {
         throw new TypeError("A trusted ingress identity context is required");
       }
-      const createdAt = timestamp(clock.now(), "Consent request time");
+      const createdAt = clock.now();
+      timestamp(createdAt, "Consent request time");
       const expiresAt = new Date(Date.parse(createdAt) + maximumValidityMs).toISOString();
       const noticeSha256 = await digestHex();
       const request = Object.freeze({
@@ -265,8 +266,10 @@ export function createDurableJobsCandidateConsentFlow({
         });
         throw new Error("Exact consent phrase is required from the authenticated inbound event");
       }
-      const receivedAt = timestamp(identityContext.receivedAt, "Consent reply time");
-      const now = timestamp(clock.now(), "Consent evaluation time");
+      const receivedAt = identityContext.receivedAt;
+      timestamp(receivedAt, "Consent reply time");
+      const now = clock.now();
+      timestamp(now, "Consent evaluation time");
       if (Date.parse(receivedAt) < Date.parse(request.createdAt) ||
           Date.parse(receivedAt) >= Date.parse(request.expiresAt) ||
           Date.parse(now) >= Date.parse(request.expiresAt) ||
