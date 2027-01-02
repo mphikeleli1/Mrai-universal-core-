@@ -60,6 +60,12 @@ export function createD1JobsConsentRepository(db) {
         ORDER BY created_at DESC LIMIT 1`).bind(id(ownerUserId,"Owner ID"),purpose).first();
       return row ?? null;
     },
+    async expirePending({requestId,ownerUserId,expiredAt}) {
+      const result=await db.prepare(`UPDATE jobs_consent_requests SET status='EXPIRED'
+        WHERE request_id=? AND owner_user_id=? AND status='PENDING' AND expires_at<=?`)
+        .bind(id(requestId,"Consent request ID"),id(ownerUserId,"Owner ID"),utc(expiredAt,"Consent expiry time")).run();
+      return changes(result)===1;
+    },
     async getAcceptedByReplyEvent({ replyInboundEventId, ownerUserId }) {
       const row = await db.prepare(`SELECT request_id,owner_user_id,purpose,notice_version,
         reply_inbound_event_id,accepted_at,status

@@ -12,14 +12,14 @@ const KEY_ID = /^[a-z0-9][a-z0-9-]{2,31}$/u;
 const SEALED_FIELDS = Object.freeze(["payloadId", "ownerUserId", "purpose", "keyId", "algorithm", "nonceB64", "ciphertextB64", "authTagB64", "wrappedDekNonceB64", "wrappedDekCiphertextB64", "wrappedDekAuthTagB64", "createdAt", "expiresAt", "erasedAt"]);
 function cryptoRecord(record) { return Object.freeze(Object.fromEntries(SEALED_FIELDS.map(key => [key, record[key]]))); }
 
-function exactObject(value, keys, label) {
+function exactObject(value, keys, label, optional = []) {
   if (!value || typeof value !== "object" || Array.isArray(value) ||
       (Object.getPrototypeOf(value) !== Object.prototype && Object.getPrototypeOf(value) !== null)) {
     throw new TypeError(label + " is invalid");
   }
   const own = Reflect.ownKeys(value);
   if (own.some(key => typeof key !== "string" || !keys.includes(key)) ||
-      keys.some(key => !Object.hasOwn(value, key))) throw new TypeError(label + " has unexpected or missing fields");
+      keys.some(key => !optional.includes(key) && !Object.hasOwn(value, key))) throw new TypeError(label + " has unexpected or missing fields");
   for (const key of keys) {
     const descriptor = Object.getOwnPropertyDescriptor(value, key);
     if (!descriptor?.enumerable || !Object.hasOwn(descriptor, "value")) throw new TypeError(label + " contains an accessor");
@@ -93,11 +93,7 @@ export function createJobsProtectedPayloadLifecycle({
 
   return Object.freeze({
     async create(input) {
-      if (!input || typeof input !== "object" || Array.isArray(input) ||
-          !["identityContext","purpose","plaintext","payloadId"].every(key => key==="payloadId" || Object.hasOwn(input,key)) ||
-          Object.keys(input).some(key => !["identityContext","purpose","plaintext","payloadId"].includes(key))) {
-        throw new TypeError("Payload create input is invalid");
-      }
+      exactObject(input, ["identityContext","purpose","plaintext","payloadId"], "Payload create input", ["payloadId"]);
       const { identityContext, purpose, plaintext } = input;
       const policy = PURPOSES[purpose];
       if (!policy) throw new TypeError("Payload purpose is not permitted");

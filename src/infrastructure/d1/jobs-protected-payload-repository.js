@@ -14,7 +14,7 @@ export function createD1JobsProtectedPayloadRepository(db){
       id(input.payloadId,"Payload ID");id(input.candidateId,"Candidate ID");id(input.ownerUserId,"Owner ID");
       utc(input.createdAt,"Payload creation time");utc(input.expiresAt,"Payload expiry time");
       if(input.erasedAt!==null||input.algorithm!=="AES-256-GCM-ENVELOPE-V1")throw new TypeError("Jobs payload must be a live envelope-encrypted record");
-      const result = await db.prepare(`INSERT OR IGNORE INTO jobs_protected_payloads(
+      await db.prepare(`INSERT INTO jobs_protected_payloads(
         payload_id,candidate_id,owner_user_id,purpose,key_id,algorithm,
         nonce_b64,ciphertext_b64,auth_tag_b64,wrapped_dek_nonce_b64,
         wrapped_dek_ciphertext_b64,wrapped_dek_auth_tag_b64,payload_schema_version,
@@ -24,7 +24,6 @@ export function createD1JobsProtectedPayloadRepository(db){
         input.nonceB64,input.ciphertextB64,input.authTagB64,input.wrappedDekNonceB64,
         input.wrappedDekCiphertextB64,input.wrappedDekAuthTagB64,input.createdAt,input.expiresAt
       ).run();
-      return changes(result) === 1;
     },
     async getOwned({payloadId,ownerUserId,candidateId,purpose}){
       if(typeof candidateId!=="string"||!candidateId.trim())return null;

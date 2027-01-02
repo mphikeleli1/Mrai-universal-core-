@@ -14,6 +14,7 @@ export function classifyIntakeFailure(error) {
   const name=String(error?.name||"");
   const message=String(error?.message||"");
   if (/SQLITE_CONSTRAINT|CONSTRAINT FAILED|FOREIGN KEY CONSTRAINT|CHECK CONSTRAINT/i.test(code+" "+message)) return "D1_CONSTRAINT";
+  if (code==="JOBS_EVENT_UNVERIFIED" || message==="JOBS_EVENT_UNVERIFIED") return "JOBS_EVENT_UNVERIFIED";
   if (/^(SEAL_FAILED|PAYLOAD_SEAL_FAILED)$/.test(code) || /seal|encrypt|encryption/i.test(name+" "+message)) return "SEAL_FAILED";
   if (/SQLITE_(?!CONSTRAINT)|D1_ERROR|DATABASE IS LOCKED|DATABASE ERROR/i.test(code+" "+message) || /D1Error|SQLiteError/i.test(name)) return "D1_OTHER";
   return "UNKNOWN";
@@ -311,7 +312,7 @@ export function createD1IntakeHandler({
       if (jobsIntake && await jobsIntake.shouldHandle({
         ownerUserId:record.owner_user_id, capabilityId:checked.value.capability_id, kind:checked.value.kind
       })) {
-        const jobsResult=await jobsIntake.handle(interpretationId);
+        const jobsResult=await jobsIntake.handle(interpretationId,{sensitiveData:checked.value.flags.includes("sensitive_data")});
         if (jobsResult?.status!=="handled") throw new Error("JOBS_EVENT_UNVERIFIED");
         try {
           await db.prepare(`INSERT INTO interpretation_handling

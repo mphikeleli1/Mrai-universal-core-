@@ -30,14 +30,6 @@ import { createProfilePersonaliser } from "../intake/profile-personaliser.js";
 import { createPrivacyCommands } from "../intake/privacy-commands.js";
 import { createPrivacyEraser } from "../intake/privacy-eraser.js";
 import { createIntakeSweeper } from "../intake/sweeper.js";
-import { createD1JobsConsentRepository } from "../d1/jobs-consent-repository.js";
-import { createD1JobsCandidateRepository } from "../d1/jobs-candidate-repository.js";
-import { createD1JobsProtectedPayloadRepository } from "../d1/jobs-protected-payload-repository.js";
-import { createD1JobsPersistedEventRepository } from "../d1/jobs-persisted-event-repository.js";
-import { createEnvelopePayloadSealer } from "../crypto/envelope-payload-sealer.js";
-import { createJobsPersistedEventResolver } from "../../core/jobs/persisted-event-authority.js";
-import { createJobsProtectedPayloadLifecycle } from "../../core/jobs/protected-payload-lifecycle.js";
-import { createJobsWhatsAppIntake } from "../intake/jobs-whatsapp-intake.js";
 
 export function createChannelRuntime(env, { fetchImpl = fetch, telemetry = null } = {}) {
   if (!env?.DB) throw new TypeError("D1 binding DB is required");
@@ -118,39 +110,9 @@ export function createChannelRuntime(env, { fetchImpl = fetch, telemetry = null 
   const privacyEraser = privacyEnabled ? createPrivacyEraser({
     privacyRepository,erasureRepository:createD1ErasureRepository(env.DB),clock,idGenerator
   }) : null;
-  // Jobs dependencies are not constructed at all unless explicitly enabled.
-  // The flag defaults off; approved notice text/version are mandatory when on.
-  const jobsEnabled = env.JOBS_ENABLED === "on";
-  let jobsIntake = null;
-  if (jobsEnabled) {
-    if (typeof env.JOBS_CONSENT_NOTICE_TEXT !== "string" ||
-        !env.JOBS_CONSENT_NOTICE_TEXT.trim() || env.JOBS_CONSENT_NOTICE_TEXT.length > 4000 ||
-        typeof env.JOBS_CONSENT_NOTICE_VERSION !== "string" ||
-        !/^[a-z0-9][a-z0-9-]{2,63}$/u.test(env.JOBS_CONSENT_NOTICE_VERSION)) {
-      throw new TypeError("Approved Jobs consent notice text and version are required when JOBS_ENABLED is on");
-    }
-    const jobsCandidateRepository = createD1JobsCandidateRepository(env.DB);
-    const jobsConsentRepository = createD1JobsConsentRepository(env.DB);
-    const jobsPayloadRepository = createD1JobsProtectedPayloadRepository(env.DB);
-    const jobsEnvelopeSealer = createEnvelopePayloadSealer({ keyProvider });
-    const jobsPersistedEventRepository = createD1JobsPersistedEventRepository(env.DB);
-    const jobsPersistedEventResolver = createJobsPersistedEventResolver({
-      repository: jobsPersistedEventRepository, payloadSealer
-    });
-    const jobsPayloadLifecycle = createJobsProtectedPayloadLifecycle({
-      candidateRepository: jobsCandidateRepository, payloadRepository: jobsPayloadRepository,
-      sealer: jobsEnvelopeSealer, idGenerator, clock, activeKeyId: activeSealKeyId
-    });
-    jobsIntake = createJobsWhatsAppIntake({
-      candidateRepository: jobsCandidateRepository, consentRepository: jobsConsentRepository,
-      persistedEventResolver: jobsPersistedEventResolver, payloadLifecycle: jobsPayloadLifecycle,
-      outboxRepository, payloadSealer, activeSealKeyId, idGenerator, clock,
-      noticeText: env.JOBS_CONSENT_NOTICE_TEXT, noticeVersion: env.JOBS_CONSENT_NOTICE_VERSION
-    });
-  }
   const intakeHandler = createD1IntakeHandler({
     db:env.DB,taskRepository,payloadSealer,activeSealKeyId,clock,idGenerator,
-    capabilityRegistry,enabled:intakeEnabled?"on":"off",profilePersonaliser,privacyCommands,jobsIntake
+    capabilityRegistry,enabled:intakeEnabled?"on":"off",profilePersonaliser,privacyCommands
   });
   const intakeSweeper = createIntakeSweeper({
     db:env.DB,handler:intakeHandler,taskRepository,clock,idGenerator,
@@ -167,6 +129,6 @@ export function createChannelRuntime(env, { fetchImpl = fetch, telemetry = null 
   });
   return Object.freeze({
     channelPort, ingress, drain, sweeper, acknowledgementService, acknowledgementEnabled, outboundEnabled,
-    interpretationRunner, interpretationJobs, usageGate, intakeHandler, intakeSweeper, jobsEnabled, jobsIntake
+    interpretationRunner, interpretationJobs, usageGate, intakeHandler, intakeSweeper
   });
 }

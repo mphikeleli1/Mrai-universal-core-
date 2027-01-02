@@ -27,7 +27,7 @@ export function createJobsWhatsAppIntake({
 }) {
   for (const [name,value,methods] of [
     ["candidateRepository",candidateRepository,["getByOwner"]],
-    ["consentRepository",consentRepository,["getPendingByOwner"]],
+    ["consentRepository",consentRepository,["getPendingByOwner","expirePending"]],
     ["persistedEventResolver",persistedEventResolver,["resolve"]],
     ["payloadLifecycle",payloadLifecycle,["create"]],
     ["outboxRepository",outboxRepository,["enqueue","findByIdempotencyKey"]],
@@ -85,7 +85,7 @@ export function createJobsWhatsAppIntake({
       return Boolean(pending) || (capabilityId==="cv_and_applications" && kind==="propose");
     },
 
-    async handle(interpretationId) {
+    async handle(interpretationId,{sensitiveData=false}={}) {
       const proof=await persistedEventResolver.resolve(interpretationId);
       if (!proof) return Object.freeze({status:"blocked"});
       const ownerUserId=proof.ownerUserId;
@@ -104,6 +104,10 @@ export function createJobsWhatsAppIntake({
         }
         const answer=getVerifiedPersistedJobsEventMessageText(proof);
         if (typeof answer!=="string" || !answer.trim()) return Object.freeze({status:"blocked"});
+        if (sensitiveData || /\b(password|passcode|passphrase|pin|otp|one[- ]time code|verification code|security code|cvv|cvc|card number|banking password|login code)\b/iu.test(answer)) {
+          await enqueueText(proof,"Please do not send passwords, PINs, OTPs, card details or banking credentials. Keep those directly with the relevant authority or service.","jobs:"+proof.inboundEventId+":reply");
+          return Object.freeze({status:"handled",kind:"sensitive_data_rejected"});
+        }
         const payloadId="jobs-cv-"+(await sha256Hex(proof.inboundEventId));
         await payloadLifecycle.create({
           identityContext:proof,purpose:"IN_PROGRESS_CV_ANSWERS",payloadId,
@@ -114,6 +118,11 @@ export function createJobsWhatsAppIntake({
       }
 
       const pending=await consentRepository.getPendingByOwner(ownerUserId,PURPOSE);
+      if (pending && Date.parse(pending.expires_at)<=Date.parse(clock.now())) {
+        await consentRepository.expirePending({requestId:pending.request_id,ownerUserId,expiredAt:clock.now()});
+        await enqueueText(proof,"Your CV consent request has expired. Start CV intake again if you still want to continue.","jobs:"+proof.inboundEventId+":reply");
+        return Object.freeze({status:"handled",kind:"consent_expired"});
+      }
       if (pending && Number(pending.failed_attempts)>=3) {
         await enqueueText(proof,CONSENT_LIMIT,"jobs:"+proof.inboundEventId+":reply");
         return Object.freeze({status:"handled",kind:"consent_limit"});
@@ -142,6 +151,7 @@ export function createJobsWhatsAppIntake({
         }
       }
 
+      if (pending) return Object.freeze({status:"handled",kind:"consent_unavailable"});
       const newRequest=await consentFlow.createRequest({
         identityContext:proof,requestId:"jobs-consent-"+proof.inboundEventId
       });
