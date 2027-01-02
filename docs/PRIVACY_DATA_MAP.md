@@ -70,6 +70,6 @@ Every log line must be a fixed code, optionally with a fixed reason. It must nev
 
 ## Not done yet
 
-- Event payloads are not restricted by code yet. The rule that they hold only ids and fixed codes still needs its own change.
+- Task-event payloads are now restricted at both the Core task-service and D1 repository write boundaries by `taskEventPayloadContract`. The current contract accepts only an empty object, so no caller-supplied free text, identifiers or other fields are persisted. Any future event metadata requires a separately reviewed explicit allowlist and tests.
 - Erasure leaves open tasks as they are. They have no owner who can act on them, and closing them belongs to the task path.
 - No retention periods are set. Those are decisions PR-1 to PR-8 in `docs/PRIVACY_RETENTION_FOUNDATION_PLAN.md`.
