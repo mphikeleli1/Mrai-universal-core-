@@ -34,12 +34,12 @@ test("new Core keeps the immutable foundation and includes Jobs candidate founda
   const jobsSql = await readFile(new URL("0012_jobs_candidate_foundation.sql", directory), "utf8");
   const routeBindingSql = await readFile(new URL("0013_jobs_inbound_route_binding.sql", directory), "utf8");
   assert.equal(routeBindingSql.replace(/^--.*\r?\n/gm, "").trim(), "ALTER TABLE inbound_events ADD COLUMN route_id TEXT;");
-  const intakeSql = await readFile(new URL("0014_jobs_cv_intake_and_retention.sql", directory), "utf8");
-  assert.match(intakeSql, /CREATE TABLE jobs_cv_intakes/);
-  assert.match(intakeSql, /jobs_cv_intakes_one_active/);
-  assert.match(intakeSql, /jobs_payloads_intake_required/);
-  assert.match(intakeSql, /DROP TRIGGER jobs_payloads_controlled_update/);
-  assert.match(intakeSql, /CREATE TABLE jobs_payload_expiry_events/);
+  const jobsIntakeSql = await readFile(new URL("0014_jobs_cv_intake_and_retention.sql", directory), "utf8");
+  assert.match(jobsIntakeSql, /CREATE TABLE jobs_cv_intakes/);
+  assert.match(jobsIntakeSql, /jobs_cv_intakes_one_active/);
+  assert.match(jobsIntakeSql, /jobs_payloads_intake_required/);
+  assert.match(jobsIntakeSql, /DROP TRIGGER jobs_payloads_controlled_update/);
+  assert.match(jobsIntakeSql, /CREATE TABLE jobs_payload_expiry_events/);
   assert.match(interpretationSql,/CREATE TABLE interpretation_jobs/);
   assert.match(interpretationSql,/generation INTEGER NOT NULL DEFAULT 0/);
   assert.match(interpretationSql,/current_reservation_id TEXT/);
