@@ -29,13 +29,14 @@ test("local migration runner applies and records the clean foundation migration 
     assert.match(first.stdout, /Applied 0011_erasure_confirmations.sql/);
     assert.match(first.stdout, /Applied 0012_jobs_candidate_foundation.sql/);
     assert.match(first.stdout, /Applied 0013_jobs_inbound_route_binding.sql/);
+    assert.match(first.stdout, /Applied 0014_jobs_cv_intake_and_retention.sql/);
     const second = run();
     assert.equal(second.status, 0, second.stderr);
     assert.doesNotMatch(second.stdout, /Applied/);
     const db = new DatabaseSync(databasePath);
     try {
       const rows = db.prepare("SELECT migration_name FROM mrai_schema_migrations ORDER BY migration_name").all();
-      assert.deepEqual(rows.map(row => row.migration_name), ["0001_core_foundation.sql", "0002_channel_ingress.sql", "0003_interpretation.sql", "0004_intake.sql", "0005_usage_metering.sql", "0006_interpretation_runner_diagnostics.sql", "0007_interpretation_handling_reply_kinds.sql", "0008_interpretation_attempt_diagnostics.sql", "0009_user_profile.sql", "0010_erasure.sql", "0011_erasure_confirmations.sql", "0012_jobs_candidate_foundation.sql", "0013_jobs_inbound_route_binding.sql"]);
+      assert.deepEqual(rows.map(row => row.migration_name), ["0001_core_foundation.sql", "0002_channel_ingress.sql", "0003_interpretation.sql", "0004_intake.sql", "0005_usage_metering.sql", "0006_interpretation_runner_diagnostics.sql", "0007_interpretation_handling_reply_kinds.sql", "0008_interpretation_attempt_diagnostics.sql", "0009_user_profile.sql", "0010_erasure.sql", "0011_erasure_confirmations.sql", "0012_jobs_candidate_foundation.sql", "0013_jobs_inbound_route_binding.sql", "0014_jobs_cv_intake_and_retention.sql"]);
       assert.equal(db.prepare("SELECT COUNT(*) AS n FROM allowed_transitions").get().n, 45);
       assert.equal(db.prepare("PRAGMA foreign_key_check").all().length, 0);
     } finally { db.close(); }
