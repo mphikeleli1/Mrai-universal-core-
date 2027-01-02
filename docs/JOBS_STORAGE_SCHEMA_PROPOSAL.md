@@ -22,7 +22,7 @@ The following are direct repository observations on this branch.
 | Area | Current state | Consequence |
 |---|---|---|
 | Candidate table | `jobs-candidate-repository.js` queries `jobs_candidates`, but migrations 0001–0011 do not create it | Candidate enrolment cannot persist against the checked-in schema |
-| Consent requests | `candidate-consent.js` keeps pending requests and consumed evidence in module-level `Map`/`WeakSet` state | Worker restart/instance changes can lose or split pending consent state; this is not durable |
+| Consent requests | The original consent flow used module-level `Map`/`WeakSet` state; this branch now adds a separate D1-backed flow and repository with conditional SQL acceptance | Durable flow survives Worker restarts; runtime still needs to be wired to it and candidate creation must be verified end-to-end |
 | Protected payload schema | Migration 0001 has no Jobs candidate/purpose binding or wrapped-DEK fields; migration 0010 adds `erased_at` to the general payload table | Jobs needs a separate candidate-scoped envelope payload table; the general Core table's legacy algorithm CHECK must not be weakened |
 | Protected payload adapter | Existing D1 adapter exposes `insert(p, createdAt, expiresAt)` and `get(id, owner, purpose)`; lifecycle expects `insert(record)`, `getOwned({payloadId, ownerUserId, purpose})`, and `replaceOwned(...)` | Adapter and service contracts do not match |
 | Key envelope | `envelope-payload-sealer.js` already implements random per-payload DEKs, wrapped DEKs, rewrap and erasure, with dedicated tests; current Jobs D1 adapter is still missing and the general payload schema is incompatible | Reuse the existing envelope sealer with a separate Jobs payload table and adapter; do not duplicate cryptography |
@@ -103,7 +103,7 @@ This is a technical proposal, not a final cryptographic review. The current seal
 
 ### 3.4 Erasure and retention
 
-Migration 0010 already establishes an append-only request/grant/log model and permits only a narrowly authorised blanking transition for the general payload table. The draft Jobs migration adds a Jobs-payload erasure grant linked to the same Core erasure request and an equally narrow blanking guard for the separate Jobs payload table. The erasure repository must be updated to grant and blank both stores in one bounded, resumable Core operation before this is usable.
+Migration 0010 already establishes an append-only request/grant/log model and permits only a narrowly authorised blanking transition for the general payload table. The draft Jobs migration adds a Jobs-payload erasure grant linked to the same Core erasure request and an equally narrow blanking guard for the separate Jobs payload table. This branch extends the shared Core erasure batch to grant and blank both stores, including wrapped DEKs. The candidate payload adapter refuses to erase directly; Jobs payload erasure remains behind the existing shared privacy command and confirmation flow.
 
 Required behaviour:
 - one candidate-scoped request covers only records owned by that candidate;
@@ -119,7 +119,7 @@ Required behaviour:
 
 ## 4. Repository/service contract changes required
 
-Before runtime integration, align the D1 adapters to the domain service contracts and test exact parameter shapes.
+Before runtime integration, align and validate the D1 adapters to the domain service contracts and test exact parameter shapes. The first implementation slice now includes durable consent persistence and a candidate-scoped encrypted payload adapter; runtime registration is still outstanding.
 
 Candidate repository:
 - `getByOwner(ownerUserId)`;
@@ -142,7 +142,7 @@ Protected payload repository:
 - all SQL predicates include payload ID, owner ID, candidate ID and purpose;
 - return only the fields the Core lifecycle needs.
 
-The current payload repository does not implement the above. Do not adapt the lifecycle by weakening its owner checks or accepting raw owner IDs from user/AI input.
+The new Jobs payload repository now implements the lifecycle adapter contract, while direct erasure is deliberately refused so only the shared Core erasure batch can destroy wrapped keys. Do not weaken owner checks or accept raw owner IDs from user/AI input.
 
 ## 5. Runtime integration boundary
 
@@ -187,7 +187,7 @@ This foundation milestone is complete only when:
 
 ## 8. Explicit decisions still required from B
 
-The draft migration is intentionally incomplete as an executable release: the durable consent adapter/transaction, Jobs payload adapter, combined erasure operation, migration tests and end-to-end D1 tests must be implemented and validated before it can be considered merge-ready. The existing envelope sealer is present and should be reused, not reimplemented. It must not be applied to production.\n\nThis proposal does not silently make these decisions:
+The draft migration and adapters are now accompanied by isolated migration, durable-consent restart, payload round-trip, key-rotation and shared-erasure tests. They remain unvalidated until exact-head CI passes. Runtime integration, full candidate enrolment with the durable flow, retention policy approval and backup/third-party inventory remain outstanding. The existing envelope sealer is reused, not reimplemented. It must not be applied to production.\n\nThis proposal does not silently make these decisions:
 1. Approve or reject the logical schema and migration approach before SQL migration files are written.
 2. Approve the cryptographic envelope/key lifecycle after implementation-level review.
 3. Approve the consent notice wording/version and retention policy after counsel input where required.
