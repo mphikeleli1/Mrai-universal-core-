@@ -26,6 +26,7 @@ export function createD1JobsProtectedPayloadRepository(db){
       ).run();
     },
     async getOwned({payloadId,ownerUserId,candidateId,purpose}){
+      if(typeof candidateId!=="string"||!candidateId.trim())return null;
       const row=await db.prepare(`SELECT * FROM jobs_protected_payloads
         WHERE payload_id=? AND owner_user_id=? AND candidate_id=? AND purpose=? LIMIT 1`)
         .bind(id(payloadId,"Payload ID"),id(ownerUserId,"Owner ID"),id(candidateId,"Candidate ID"),purpose).first();
