@@ -167,7 +167,8 @@ export function createDurableJobsCandidateConsentFlow({
   if (typeof repository?.createPending !== "function" ||
       typeof repository?.getPendingByOwner !== "function" ||
       typeof repository?.acceptPending !== "function" ||
-      typeof repository?.recordFailedAttempt !== "function") {
+      typeof repository?.recordFailedAttempt !== "function" ||
+      typeof repository?.getAcceptedByReplyEvent !== "function") {
     throw new TypeError("Durable Jobs consent repository is incomplete");
   }
   if (typeof noticeText !== "string" || !noticeText.trim() || noticeText.length > 4000 ||
@@ -246,6 +247,28 @@ export function createDurableJobsCandidateConsentFlow({
       });
       REQUESTS.add(request);
       return request;
+    },
+
+    async recoverAccepted({ identityContext }) {
+      if (!isTrustedJobsContext(identityContext)) {
+        throw new TypeError("A trusted Core Jobs identity proof is required");
+      }
+      const row = await repository.getAcceptedByReplyEvent({
+        replyInboundEventId: identityContext.inboundEventId,
+        ownerUserId: identityContext.ownerUserId
+      });
+      if (!row || row.owner_user_id !== identityContext.ownerUserId ||
+          row.reply_inbound_event_id !== identityContext.inboundEventId ||
+          row.status !== "ACCEPTED" || row.purpose !== PURPOSE ||
+          typeof row.request_id !== "string" || typeof row.notice_version !== "string" ||
+          typeof row.accepted_at !== "string" || row.accepted_at !== identityContext.receivedAt) return null;
+      const evidence = Object.freeze({
+        version: 1, requestId: row.request_id, ownerUserId: row.owner_user_id,
+        purpose: row.purpose, noticeVersion: row.notice_version,
+        acceptedAt: row.accepted_at, inboundEventId: row.reply_inbound_event_id
+      });
+      ACCEPTED_EVIDENCE.add(evidence);
+      return evidence;
     },
 
     async accept({ identityContext, request, displayedText }) {
