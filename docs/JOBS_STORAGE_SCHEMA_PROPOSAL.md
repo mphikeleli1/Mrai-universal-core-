@@ -57,8 +57,8 @@ Required invariants:
 ### 3.2 Durable consent request and evidence
 
 Proposed tables:
-- `jobs_consent_requests`: request ID, owner ID, purpose, notice version, notice-content hash, request inbound-event ID, created/expiry timestamps, status, failed-attempt count and consumed timestamp.
-- `jobs_consent_events`: append-only evidence ID, request ID, owner ID, purpose, notice version/hash, authenticated reply inbound-event ID, accepted/revoked timestamp and event type.
+- `jobs_consent_requests`: request ID, owner ID, purpose, notice version, notice-content hash, request/reply inbound-event IDs, created/expiry timestamps, status, failed-attempt count and consumed timestamp.
+- `jobs_candidates`: current consent projection (purpose, notice version, acceptance time, active/revoked state). An append-only consent event ledger is still outstanding; the current implementation must not be described as a complete revocation evidence ledger.
 
 Constraints:
 - at most one current pending request per owner and purpose;
@@ -68,7 +68,7 @@ Constraints:
 - acceptance and candidate creation committed atomically or recoverably idempotent;
 - no generic YES; no caller-supplied timestamp; Core clock only;
 - a request is not accepted if superseded, expired, already consumed, wrong owner, wrong purpose, wrong notice version, or tied to the same inbound event that presented it;
-- revocation is an append-only event and atomically pauses the candidate.
+- revocation atomically pauses the candidate; a separate append-only revocation event and evidence trail remains a required pre-runtime gap.
 
 The notice wording, notice version and legal purpose text must be approved separately by B; counsel review is B's responsibility. Engineering may test the mechanism with clearly synthetic notice fixtures only.
 
