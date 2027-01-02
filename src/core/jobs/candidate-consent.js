@@ -219,6 +219,9 @@ export function createDurableJobsCandidateConsentFlow({
       }
       const row = await repository.getPendingByOwner(identityContext.ownerUserId, PURPOSE);
       if (!row) return null;
+      const now = clock.now();
+      timestamp(now, "Consent request lookup time");
+      if (row.failed_attempts >= 3 || Date.parse(row.expires_at) <= Date.parse(now)) return null;
       const expectedHash = await digestHex();
       if (row.notice_version !== noticeVersion || row.notice_sha256 !== expectedHash) {
         throw new Error("Pending consent notice no longer matches the approved catalogue");
