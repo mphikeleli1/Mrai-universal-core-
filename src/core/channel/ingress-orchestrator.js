@@ -85,7 +85,7 @@ export function createChannelIngress({
         conversationId: conversation.conversationId, payloadId,
         providerTimestamp: event.providerTimestamp, receivedAt
       });
-      const inserted = await inboundRepository.insertMessage({ event: canonical, dedupeKey: inboundDedupeKey(event), sealed });
+      const inserted = await inboundRepository.insertMessage({ event: canonical, routeId: route.routeId, dedupeKey: inboundDedupeKey(event), sealed });
       if (!inserted.inserted) return Object.freeze({ status: "duplicate" });
       const identityContext = issueTrustedIdentityContext({ ownerUserId: route.ownerUserId, conversationId: conversation.conversationId, inboundEventId: canonical.eventId, receivedAt, messageText: normalized.type === "text" ? normalized.text : null });
       return Object.freeze({

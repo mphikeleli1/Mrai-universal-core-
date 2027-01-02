@@ -6,7 +6,7 @@ import { createHash } from "node:crypto";
 test("new Core keeps the immutable foundation and includes Jobs candidate foundation without rewriting immutable migrations", async () => {
   const directory = new URL("../migrations/", import.meta.url);
   const names = (await readdir(directory)).filter(name => name.endsWith(".sql")).sort();
-  assert.deepEqual(names, ["0001_core_foundation.sql", "0002_channel_ingress.sql", "0003_interpretation.sql", "0004_intake.sql", "0005_usage_metering.sql", "0006_interpretation_runner_diagnostics.sql", "0007_interpretation_handling_reply_kinds.sql", "0008_interpretation_attempt_diagnostics.sql", "0009_user_profile.sql", "0010_erasure.sql", "0011_erasure_confirmations.sql", "0012_jobs_candidate_foundation.sql"]);
+  assert.deepEqual(names, ["0001_core_foundation.sql", "0002_channel_ingress.sql", "0003_interpretation.sql", "0004_intake.sql", "0005_usage_metering.sql", "0006_interpretation_runner_diagnostics.sql", "0007_interpretation_handling_reply_kinds.sql", "0008_interpretation_attempt_diagnostics.sql", "0009_user_profile.sql", "0010_erasure.sql", "0011_erasure_confirmations.sql", "0012_jobs_candidate_foundation.sql", "0013_jobs_inbound_route_binding.sql"]);
   const expected = {
     "0001_core_foundation.sql": "ac4af964b0a505e4f79aaeff8657918ad2bc7f2c",
     "0002_channel_ingress.sql": "dbaff559a950e908768249fe1cc74b26aa231b93",
@@ -30,6 +30,8 @@ test("new Core keeps the immutable foundation and includes Jobs candidate founda
   const erasureSql = await readFile(new URL("0010_erasure.sql", directory), "utf8");
   const confirmationsSql = await readFile(new URL("0011_erasure_confirmations.sql", directory), "utf8");
   const jobsSql = await readFile(new URL("0012_jobs_candidate_foundation.sql", directory), "utf8");
+  const routeBindingSql = await readFile(new URL("0013_jobs_inbound_route_binding.sql", directory), "utf8");
+  assert.match(routeBindingSql, /^ALTER TABLE inbound_events ADD COLUMN route_id TEXT;\\s*$/);
   assert.match(interpretationSql,/CREATE TABLE interpretation_jobs/);
   assert.match(interpretationSql,/generation INTEGER NOT NULL DEFAULT 0/);
   assert.match(interpretationSql,/current_reservation_id TEXT/);
