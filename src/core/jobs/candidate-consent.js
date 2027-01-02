@@ -1,4 +1,8 @@
 import { getAuthenticatedChannelMessageText, isAuthenticatedChannelIdentityContext } from "../channel/ingress-orchestrator.js";
+import { getVerifiedPersistedJobsEventMessageText, isVerifiedPersistedJobsEventProof } from "./persisted-event-authority.js";
+
+function isTrustedJobsContext(value) { return isAuthenticatedChannelIdentityContext(value) || isVerifiedPersistedJobsEventProof(value); }
+function getTrustedJobsMessageText(value) { return isVerifiedPersistedJobsEventProof(value) ? getVerifiedPersistedJobsEventMessageText(value) : getAuthenticatedChannelMessageText(value); }
 
 const PURPOSE = "CV_AND_JOB_SEARCH";
 const REQUESTS = new WeakSet();
@@ -180,7 +184,7 @@ export function createDurableJobsCandidateConsentFlow({
 
   return Object.freeze({
     async createRequest({ identityContext, requestId }) {
-      if (!isAuthenticatedChannelIdentityContext(identityContext)) {
+      if (!isTrustedJobsContext(identityContext)) {
         throw new TypeError("A trusted ingress identity context is required");
       }
       const createdAt = clock.now();
@@ -215,7 +219,7 @@ export function createDurableJobsCandidateConsentFlow({
     },
 
     async getCurrentRequest({ identityContext }) {
-      if (!isAuthenticatedChannelIdentityContext(identityContext)) {
+      if (!isTrustedJobsContext(identityContext)) {
         throw new TypeError("A trusted ingress identity context is required");
       }
       const row = await repository.getPendingByOwner(identityContext.ownerUserId, PURPOSE);
@@ -245,7 +249,7 @@ export function createDurableJobsCandidateConsentFlow({
     },
 
     async accept({ identityContext, request, displayedText }) {
-      if (!isAuthenticatedChannelIdentityContext(identityContext)) {
+      if (!isTrustedJobsContext(identityContext)) {
         throw new TypeError("A trusted ingress identity context is required");
       }
       if (CONSUMED_REPLY_CONTEXTS.has(identityContext) || ATTEMPTED_REPLY_CONTEXTS.has(identityContext)) {
@@ -264,7 +268,7 @@ export function createDurableJobsCandidateConsentFlow({
           request.noticeSha256 !== await digestHex()) {
         throw new Error("Exact approved consent notice must be presented");
       }
-      if (!exactReply(getAuthenticatedChannelMessageText(identityContext), request.requiredReply)) {
+      if (!exactReply(getTrustedJobsMessageText(identityContext), request.requiredReply)) {
         await repository.recordFailedAttempt({
           requestId: request.requestId, ownerUserId: request.ownerUserId,
           inboundEventId: identityContext.inboundEventId, attemptedAt: identityContext.receivedAt
