@@ -80,14 +80,20 @@ test("D1 consent rejects wrong owner, stale request and altered notice/reply",as
  const db=await database();seedOwner(db);seedOwner(db,"owner-2");
  const origin=await trustedContext("owner-1","origin2","origin");persistInbound(db,origin,"origin2");
  const repo=createD1JobsConsentRepository(d1(db));
- const flow=createDurableJobsCandidateConsentFlow({repository:repo,noticeText:NOTICE,noticeVersion:"jobs-consent-v1",clock:{now:()=>T0},cryptoImpl:webcrypto});
+ const flow=createDurableJobsCandidateConsentFlow({repository:repo,noticeText:NOTICE,noticeVersion:"jobs-consent-v1",clock:{now:()=>T1},cryptoImpl:webcrypto});
  const req=await flow.createRequest({identityContext:origin,requestId:"jobs-request-2"});
  const other=await trustedContext("owner-2","other","I AGREE TO CV AND JOB SEARCH");persistInbound(db,other,"other");
  await assert.rejects(()=>flow.accept({identityContext:other,request:req,displayedText:NOTICE}),/another Core identity/u);
  const bad=await trustedContext("owner-1","bad","YES");persistInbound(db,bad,"bad");
  await assert.rejects(()=>flow.accept({identityContext:bad,request:req,displayedText:"altered"}),/approved consent notice/u);
  await assert.rejects(()=>flow.accept({identityContext:bad,request:req,displayedText:NOTICE}),/Exact consent phrase/u);
- assert.equal((await repo.getPendingByOwner("owner-1","CV_AND_JOB_SEARCH")).failed_attempts,1);
+ const badTwo=await trustedContext("owner-1","bad-two","NO");
+ const badThree=await trustedContext("owner-1","bad-three","NOT ACCEPTED");
+ await assert.rejects(()=>flow.accept({identityContext:badTwo,request:req,displayedText:NOTICE}),/Exact consent phrase/u);
+ await assert.rejects(()=>flow.accept({identityContext:badThree,request:req,displayedText:NOTICE}),/Exact consent phrase/u);
+ assert.equal((await repo.getPendingByOwner("owner-1","CV_AND_JOB_SEARCH")).failed_attempts,3);
+ const correctAfterLimit=await trustedContext("owner-1","correct-after-limit","I AGREE TO CV AND JOB SEARCH");
+ await assert.rejects(()=>flow.accept({identityContext:correctAfterLimit,request:req,displayedText:NOTICE}),/no longer pending/u);
  db.close();
 });
 test("Jobs payload repository persists envelope records, owner-scopes reads and permits wrapped-DEK rotation only",async()=>{
