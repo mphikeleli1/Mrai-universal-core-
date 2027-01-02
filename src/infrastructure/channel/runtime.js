@@ -34,6 +34,9 @@ import { createD1JobsConsentRepository } from "../d1/jobs-consent-repository.js"
 import { createD1JobsCandidateRepository } from "../d1/jobs-candidate-repository.js";
 import { createD1JobsProtectedPayloadRepository } from "../d1/jobs-protected-payload-repository.js";
 import { createD1JobsPersistedEventRepository } from "../d1/jobs-persisted-event-repository.js";
+import { createD1JobsCvIntakeRepository } from "../d1/jobs-cv-intake-repository.js";
+import { createJobsCvIntakeFlow } from "../../core/jobs/cv-intake-flow.js";
+import { createJobsPayloadExpirySweeper } from "../jobs/payload-expiry-sweeper.js";
 import { createEnvelopePayloadSealer } from "../crypto/envelope-payload-sealer.js";
 import { createJobsPersistedEventResolver } from "../../core/jobs/persisted-event-authority.js";
 import { createJobsProtectedPayloadLifecycle } from "../../core/jobs/protected-payload-lifecycle.js";
@@ -122,6 +125,7 @@ export function createChannelRuntime(env, { fetchImpl = fetch, telemetry = null 
   // The flag defaults off; approved notice text/version are mandatory when on.
   const jobsEnabled = env.JOBS_ENABLED === "on";
   let jobsIntake = null;
+  let jobsPayloadExpirySweeper = null;
   if (jobsEnabled) {
     if (typeof env.JOBS_CONSENT_NOTICE_TEXT !== "string" ||
         !env.JOBS_CONSENT_NOTICE_TEXT.trim() || env.JOBS_CONSENT_NOTICE_TEXT.length > 4000 ||
@@ -132,6 +136,9 @@ export function createChannelRuntime(env, { fetchImpl = fetch, telemetry = null 
     const jobsCandidateRepository = createD1JobsCandidateRepository(env.DB);
     const jobsConsentRepository = createD1JobsConsentRepository(env.DB);
     const jobsPayloadRepository = createD1JobsProtectedPayloadRepository(env.DB);
+    const jobsCvIntakeRepository = createD1JobsCvIntakeRepository(env.DB);
+    const jobsCvIntakeFlow = createJobsCvIntakeFlow({ repository: jobsCvIntakeRepository, clock, idGenerator });
+    jobsPayloadExpirySweeper = createJobsPayloadExpirySweeper({ db: env.DB, clock, idGenerator });
     const jobsEnvelopeSealer = createEnvelopePayloadSealer({ keyProvider });
     const jobsPersistedEventRepository = createD1JobsPersistedEventRepository(env.DB);
     const jobsPersistedEventResolver = createJobsPersistedEventResolver({
@@ -144,7 +151,7 @@ export function createChannelRuntime(env, { fetchImpl = fetch, telemetry = null 
     jobsIntake = createJobsWhatsAppIntake({
       candidateRepository: jobsCandidateRepository, consentRepository: jobsConsentRepository,
       persistedEventResolver: jobsPersistedEventResolver, payloadLifecycle: jobsPayloadLifecycle,
-      outboxRepository, payloadSealer, activeSealKeyId, idGenerator, clock,
+      cvIntakeFlow: jobsCvIntakeFlow, outboxRepository, payloadSealer, activeSealKeyId, idGenerator, clock,
       noticeText: env.JOBS_CONSENT_NOTICE_TEXT, noticeVersion: env.JOBS_CONSENT_NOTICE_VERSION
     });
   }
@@ -154,7 +161,7 @@ export function createChannelRuntime(env, { fetchImpl = fetch, telemetry = null 
   });
   const intakeSweeper = createIntakeSweeper({
     db:env.DB,handler:intakeHandler,taskRepository,clock,idGenerator,
-    enabled:intakeEnabled?"on":"off",privacyEraser
+    enabled:intakeEnabled?"on":"off",privacyEraser,jobsRetention:jobsEnabled?jobsPayloadExpirySweeper:null
   });
   const interpretationSweeper = createInterpretationSweeper({
     jobRepository:interpretationJobs,runner:interpretationRunner,usageGate,failureReplyService,
@@ -167,6 +174,6 @@ export function createChannelRuntime(env, { fetchImpl = fetch, telemetry = null 
   });
   return Object.freeze({
     channelPort, ingress, drain, sweeper, acknowledgementService, acknowledgementEnabled, outboundEnabled,
-    interpretationRunner, interpretationJobs, usageGate, intakeHandler, intakeSweeper, jobsEnabled, jobsIntake
+    interpretationRunner, interpretationJobs, usageGate, intakeHandler, intakeSweeper, jobsEnabled, jobsIntake, jobsPayloadExpirySweeper
   });
 }

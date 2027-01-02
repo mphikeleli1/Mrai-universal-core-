@@ -137,6 +137,15 @@ async function addInterpretation(f,context,{kind="propose",capabilityId="cv_and_
   return interpretationId;
 }
 function count(db,sql,...args){return Number(db.prepare(sql).get(...args).n);}
+function seedActiveIntake(db,{intakeId,candidateId,ownerUserId,now}) {
+ db.prepare(`INSERT INTO jobs_cv_intakes(
+  intake_id,candidate_id,owner_user_id,status,started_at,last_activity_at,expires_at,ended_at,version
+ ) VALUES(?,?,?,'ACTIVE',?,?,?,NULL,1)`).run(
+  intakeId,candidateId,ownerUserId,now,now,
+  new Date(Date.parse(now)+30*86400000).toISOString()
+ );
+ return intakeId;
+}
 async function createOwnerFixture(){
   const f=await fixture();
   return f;
@@ -161,6 +170,8 @@ test("JOB-025 happy path: consent notice, exact reply, candidate enrolment and e
     await f.runtime.intakeSweeper.run();
     await f.runtime.drain();
     assert.equal(count(f.database,"SELECT COUNT(*) AS n FROM jobs_candidates WHERE owner_user_id=?",OWNER),1);
+    const candidate=f.database.prepare("SELECT candidate_id FROM jobs_candidates WHERE owner_user_id=?").get(OWNER);
+    seedActiveIntake(f.database,{intakeId:"jobs-cv-intake-1",candidateId:candidate.candidate_id,ownerUserId:OWNER,now:new Date().toISOString()});
 
     const answerText="I worked as a site supervisor for three years.";
     const answer=await ingest(f,OWNER,CHAT,"jobs-cv-answer",answerText);

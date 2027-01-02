@@ -60,7 +60,7 @@ async function setup() {
 
 test("creates encrypted owner-bound payloads; plaintext is absent from SQLite", async () => {
   const s = await setup();
-  const created = await s.service.create({ identityContext: s.a, purpose: PURPOSE, plaintext: "Synthetic CV answer" });
+  const created = await s.service.create({ identityContext: s.a, purpose: PURPOSE, intakeId: "intake-test", plaintext: "Synthetic CV answer" });
   assert.equal(created.status, "CREATED");
   const raw = s.payloadRepository.raw(created.payloadId);
   assert.equal(raw.includes("Synthetic CV answer"), false);
@@ -70,10 +70,10 @@ test("creates encrypted owner-bound payloads; plaintext is absent from SQLite", 
 
 test("cross-owner reads and spoofed owner fields are denied", async () => {
   const s = await setup();
-  const created = await s.service.create({ identityContext: s.a, purpose: PURPOSE, plaintext: "Private synthetic answer" });
+  const created = await s.service.create({ identityContext: s.a, purpose: PURPOSE, intakeId: "intake-test", plaintext: "Private synthetic answer" });
   assert.equal(await s.service.read({ identityContext: s.b, payloadId: created.payloadId, purpose: PURPOSE }), null);
   await assert.rejects(() => s.service.create({
-    identityContext: s.a, purpose: PURPOSE, plaintext: "spoof",
+    identityContext: s.a, purpose: PURPOSE, intakeId: "intake-test", plaintext: "spoof",
     ownerUserId: "owner-b"
   }), /unexpected or missing fields/);
   s.db.close();
@@ -81,7 +81,7 @@ test("cross-owner reads and spoofed owner fields are denied", async () => {
 
 test("expiry blocks reads and replaces ciphertext with an erasure tombstone", async () => {
   const s = await setup();
-  const created = await s.service.create({ identityContext: s.a, purpose: PURPOSE, plaintext: "Expiring synthetic answer" });
+  const created = await s.service.create({ identityContext: s.a, purpose: PURPOSE, intakeId: "intake-test", plaintext: "Expiring synthetic answer" });
   s.setNow(created.expiresAt);
   assert.equal(await s.service.read({ identityContext: s.a, payloadId: created.payloadId, purpose: PURPOSE }), null);
   const stored = JSON.parse(s.payloadRepository.raw(created.payloadId));
@@ -93,7 +93,7 @@ test("expiry blocks reads and replaces ciphertext with an erasure tombstone", as
 
 test("tampered expiry metadata cannot extend a payload's retention window", async () => {
   const s = await setup();
-  const created = await s.service.create({ identityContext: s.a, purpose: PURPOSE, plaintext: "Expiry integrity test" });
+  const created = await s.service.create({ identityContext: s.a, purpose: PURPOSE, intakeId: "intake-test", plaintext: "Expiry integrity test" });
   s.db.prepare("UPDATE synthetic_encrypted_payloads SET expires_at=? WHERE payload_id=?")
     .run("2099-01-01T00:00:00.000Z", created.payloadId);
   s.setNow(created.expiresAt);
@@ -103,7 +103,7 @@ test("tampered expiry metadata cannot extend a payload's retention window", asyn
 
 test("revoked consent blocks reads but does not block the owner's erasure request", async () => {
   const s = await setup();
-  const created = await s.service.create({ identityContext: s.a, purpose: PURPOSE, plaintext: "Revocation test" });
+  const created = await s.service.create({ identityContext: s.a, purpose: PURPOSE, intakeId: "intake-test", plaintext: "Revocation test" });
   s.candidates.set("owner-a", { ...s.candidates.get("owner-a"), candidateStatus: "PAUSED", consentStatus: "REVOKED" });
   assert.equal(await s.service.read({ identityContext: s.a, payloadId: created.payloadId, purpose: PURPOSE }), null);
   const erased = await s.service.erase({ identityContext: s.a, payloadId: created.payloadId, purpose: PURPOSE });
@@ -114,7 +114,7 @@ test("revoked consent blocks reads but does not block the owner's erasure reques
 
 test("erasure is repeatable and does not restore ciphertext", async () => {
   const s = await setup();
-  const created = await s.service.create({ identityContext: s.a, purpose: PURPOSE, plaintext: "Erase me" });
+  const created = await s.service.create({ identityContext: s.a, purpose: PURPOSE, intakeId: "intake-test", plaintext: "Erase me" });
   assert.equal((await s.service.erase({ identityContext: s.a, payloadId: created.payloadId, purpose: PURPOSE })).erased, true);
   const again = await s.service.erase({ identityContext: s.a, payloadId: created.payloadId, purpose: PURPOSE });
   assert.equal(again.erased, true);
@@ -125,7 +125,7 @@ test("erasure is repeatable and does not restore ciphertext", async () => {
 
 test("KEK rewrap requires the exact current key ID and preserves readable plaintext", async () => {
   const s = await setup();
-  const created = await s.service.create({ identityContext: s.a, purpose: PURPOSE, plaintext: "Rotation test" });
+  const created = await s.service.create({ identityContext: s.a, purpose: PURPOSE, intakeId: "intake-test", plaintext: "Rotation test" });
   assert.deepEqual(await s.service.rewrap({
     identityContext: s.a, payloadId: created.payloadId, purpose: PURPOSE,
     expectedKeyId: "seal-new", newKeyId: "seal-old"
@@ -140,7 +140,7 @@ test("KEK rewrap requires the exact current key ID and preserves readable plaint
 
 test("rejects altered authenticated metadata and purpose confusion", async () => {
   const s = await setup();
-  const created = await s.service.create({ identityContext: s.a, purpose: PURPOSE, plaintext: "AAD test" });
+  const created = await s.service.create({ identityContext: s.a, purpose: PURPOSE, intakeId: "intake-test", plaintext: "AAD test" });
   const stored = s.payloadRepository.getOwned({ payloadId: created.payloadId, ownerUserId: "owner-a", purpose: PURPOSE });
   const { candidateId, expiresAt, ...sealed } = stored;
   await assert.rejects(() => s.sealer.open({ ...sealed, purpose: "CONFIRMED_PRIVATE_CV_DRAFT" }));
@@ -153,7 +153,7 @@ test("rejects altered authenticated metadata and purpose confusion", async () =>
 
 test("tampering with creation and expiry dates together fails authenticated decryption", async () => {
   const s = await setup();
-  const created = await s.service.create({ identityContext: s.a, purpose: PURPOSE, plaintext: "Authenticated retention dates" });
+  const created = await s.service.create({ identityContext: s.a, purpose: PURPOSE, intakeId: "intake-test", plaintext: "Authenticated retention dates" });
   const row = s.db.prepare("SELECT record_json FROM synthetic_encrypted_payloads WHERE payload_id=?").get(created.payloadId);
   const record = JSON.parse(row.record_json);
   record.createdAt = "2028-01-01T00:00:00.000Z";
@@ -165,7 +165,7 @@ test("tampering with creation and expiry dates together fails authenticated decr
 
 test("expired payload is tombstoned even after consent is revoked", async () => {
   const s = await setup();
-  const created = await s.service.create({ identityContext: s.a, purpose: PURPOSE, plaintext: "Expired after revocation" });
+  const created = await s.service.create({ identityContext: s.a, purpose: PURPOSE, intakeId: "intake-test", plaintext: "Expired after revocation" });
   s.candidates.set("owner-a", { ...s.candidates.get("owner-a"), candidateStatus: "PAUSED", consentStatus: "REVOKED" });
   s.setNow(created.expiresAt);
   assert.equal(await s.service.read({ identityContext: s.a, payloadId: created.payloadId, purpose: PURPOSE }), null);
@@ -177,7 +177,7 @@ test("expired payload is tombstoned even after consent is revoked", async () => 
 
 test("owner can erase payload after candidate record has been deleted", async () => {
   const s = await setup();
-  const created = await s.service.create({ identityContext: s.a, purpose: PURPOSE, plaintext: "Erase after profile deletion" });
+  const created = await s.service.create({ identityContext: s.a, purpose: PURPOSE, intakeId: "intake-test", plaintext: "Erase after profile deletion" });
   s.candidates.delete("owner-a");
   const erased = await s.service.erase({ identityContext: s.a, payloadId: created.payloadId, purpose: PURPOSE });
   assert.equal(erased.erased, true);

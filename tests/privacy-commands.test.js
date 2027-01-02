@@ -49,7 +49,7 @@ const all = (db, sql, ...args) => db.prepare(sql).all(...args);
 async function setup() {
   const db = new DatabaseSync(":memory:");
   for (const name of ["0001_core_foundation.sql", "0002_channel_ingress.sql", "0003_interpretation.sql", "0004_intake.sql",
-    "0009_user_profile.sql", "0010_erasure.sql", "0011_erasure_confirmations.sql", "0012_jobs_candidate_foundation.sql"]) {
+    "0009_user_profile.sql", "0010_erasure.sql", "0011_erasure_confirmations.sql", "0012_jobs_candidate_foundation.sql", "0013_jobs_inbound_route_binding.sql", "0014_jobs_cv_intake_and_retention.sql"]) {
     db.exec(await readFile(new URL("../migrations/" + name, import.meta.url), "utf8"));
   }
   for (const user of ["u1", "u2"]) {
@@ -295,15 +295,15 @@ test("the intake sweeper keeps its result unless the privacy step is on, and sur
     db, handler: { handlePending: async () => ({ handled: 3 }) }, taskRepository: { transition() {} },
     clock: { now: () => NOW }, idGenerator: { next: () => "x" }, enabled: "on"
   };
-  assert.deepEqual({ ...(await createIntakeSweeper(base).run()) }, { handled: 3, expired: 0, disabled: false });
+  assert.deepEqual({ ...(await createIntakeSweeper(base).run()) }, { handled: 3, expired: 0, disabled: false, jobsExpired: 0 });
   const withEraser = createIntakeSweeper({ ...base, privacyEraser: { run: async () => ({ erased: 2 }) } });
-  assert.deepEqual({ ...(await withEraser.run()) }, { handled: 3, expired: 0, disabled: false, erased: 2 });
+  assert.deepEqual({ ...(await withEraser.run()) }, { handled: 3, expired: 0, disabled: false, jobsExpired: 0, erased: 2 });
   const warn = console.warn;
   const seen = [];
   console.warn = (...args) => seen.push(args.join(" "));
   try {
     const failing = createIntakeSweeper({ ...base, privacyEraser: { run: async () => { throw new Error("boom with a private detail"); } } });
-    assert.deepEqual({ ...(await failing.run()) }, { handled: 3, expired: 0, disabled: false, erased: 0 });
+    assert.deepEqual({ ...(await failing.run()) }, { handled: 3, expired: 0, disabled: false, jobsExpired: 0, erased: 0 });
   } finally { console.warn = warn; }
   assert.deepEqual(seen, ["PRIVACY_ERASE_STEP_FAILED"]);
   assert.throws(() => createIntakeSweeper({ ...base, privacyEraser: {} }), TypeError);
