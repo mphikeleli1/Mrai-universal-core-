@@ -162,7 +162,7 @@ export function isUnconsumedJobsCandidateConsentEvidence(value) {
  */
 export function createDurableJobsCandidateConsentFlow({
   repository, noticeText, noticeVersion, replyPhrase = "I AGREE TO CV AND JOB SEARCH",
-  maximumValidityMs = 15 * 60 * 1000, clock, cryptoImpl = globalThis.crypto
+  maximumValidityMs = 15 * 60 * 1000, clock, cryptoImpl = globalThis.crypto, verifyNoticeSent
 }) {
   if (typeof repository?.createPending !== "function" ||
       typeof repository?.getPendingByOwner !== "function" ||
@@ -175,7 +175,7 @@ export function createDurableJobsCandidateConsentFlow({
       typeof replyPhrase !== "string" || !/^[A-Z0-9 ]{8,100}$/u.test(replyPhrase) ||
       !Number.isSafeInteger(maximumValidityMs) || maximumValidityMs < 60_000 ||
       maximumValidityMs > 60 * 60 * 1000 || typeof clock?.now !== "function" ||
-      typeof cryptoImpl?.subtle?.digest !== "function") {
+      typeof cryptoImpl?.subtle?.digest !== "function" || typeof verifyNoticeSent !== "function") {
     throw new TypeError("Approved Jobs consent catalogue, clock and WebCrypto are required");
   }
   const noticeBytes = new TextEncoder().encode(noticeText);
@@ -263,6 +263,9 @@ export function createDurableJobsCandidateConsentFlow({
       }
       if (request.requestInboundEventId === identityContext.inboundEventId) {
         throw new Error("Consent reply must be a distinct authenticated inbound event");
+      }
+      if (await verifyNoticeSent({ request, identityContext }) !== true) {
+        throw new Error("The exact consent notice has not been accepted by the existing outbox for sending");
       }
       if (displayedText !== request.noticeText || request.noticeVersion !== noticeVersion ||
           request.noticeSha256 !== await digestHex()) {
