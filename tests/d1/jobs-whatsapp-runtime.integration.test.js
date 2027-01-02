@@ -148,7 +148,8 @@ test("JOB-025 happy path: consent notice, exact reply, candidate enrolment and e
   try {
     const start=await ingest(f,OWNER,CHAT,"jobs-start","Start CV intake");
     const startId=await addInterpretation(f,start);
-    await f.runtime.sweeper.runInboundFastPath();
+    await f.runtime.intakeSweeper.run();
+    await f.runtime.drain();
     assert.equal(count(f.database,"SELECT COUNT(*) AS n FROM jobs_consent_requests"),1);
     const request=f.database.prepare("SELECT request_id FROM jobs_consent_requests WHERE owner_user_id=?").get(OWNER);
     const notice=f.database.prepare("SELECT status FROM outbound_messages WHERE idempotency_key=?")
@@ -157,13 +158,15 @@ test("JOB-025 happy path: consent notice, exact reply, candidate enrolment and e
 
     const reply=await ingest(f,OWNER,CHAT,"jobs-consent-reply","I AGREE TO CV AND JOB SEARCH");
     const replyId=await addInterpretation(f,reply,{kind:"informational"});
-    await f.runtime.sweeper.runInboundFastPath();
+    await f.runtime.intakeSweeper.run();
+    await f.runtime.drain();
     assert.equal(count(f.database,"SELECT COUNT(*) AS n FROM jobs_candidates WHERE owner_user_id=?",OWNER),1);
 
     const answerText="I worked as a site supervisor for three years.";
     const answer=await ingest(f,OWNER,CHAT,"jobs-cv-answer",answerText);
     const answerId=await addInterpretation(f,answer);
-    await f.runtime.sweeper.runInboundFastPath();
+    await f.runtime.intakeSweeper.run();
+    await f.runtime.drain();
     const row=f.database.prepare("SELECT * FROM jobs_protected_payloads WHERE owner_user_id=? AND purpose='IN_PROGRESS_CV_ANSWERS'").get(OWNER);
     assert.ok(row);
     assert.equal(row.ciphertext_b64.includes(answerText),false);
@@ -289,7 +292,7 @@ test("JOB-025 reply received before provider acceptance cannot grant consent whe
       .get("jobs-consent:"+request.request_id+":notice");
     assert.ok(attempt);
     assert.ok(Date.parse(attempt.attempted_at)>Date.parse(early.receivedAt));
-    await f.runtime.sweeper.runInboundFastPath();
+    await f.runtime.intakeSweeper.run();
     assert.equal(count(f.database,"SELECT COUNT(*) AS n FROM jobs_candidates WHERE owner_user_id=?",OWNER),0);
     assert.equal(count(f.database,"SELECT COUNT(*) AS n FROM jobs_consent_requests WHERE status='ACCEPTED'"),0);
     assert.equal(count(f.database,"SELECT COUNT(*) AS n FROM interpretation_handling WHERE interpretation_id=?",earlyId),1);
