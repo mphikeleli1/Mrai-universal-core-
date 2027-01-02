@@ -35,7 +35,7 @@ function d1Adapter(database) {
 
 async function setup() {
   const db = new DatabaseSync(":memory:");
-  for (const name of ["0001_core_foundation.sql", "0002_channel_ingress.sql", "0009_user_profile.sql", "0010_erasure.sql", "0012_jobs_candidate_foundation.sql"]) {
+  for (const name of ["0001_core_foundation.sql", "0002_channel_ingress.sql", "0009_user_profile.sql", "0010_erasure.sql", "0012_jobs_candidate_foundation.sql", "0013_jobs_inbound_route_binding.sql", "0014_jobs_cv_intake_and_retention.sql"]) {
     db.exec(await readFile(new URL("../migrations/" + name, import.meta.url), "utf8"));
   }
   for (const user of ["u1", "u2"]) {
