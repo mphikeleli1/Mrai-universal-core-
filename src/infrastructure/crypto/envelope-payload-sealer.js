@@ -5,7 +5,7 @@ const FIELDS = Object.freeze([
   "payloadId", "ownerUserId", "purpose", "keyId", "algorithm",
   "nonceB64", "ciphertextB64", "authTagB64",
   "wrappedDekNonceB64", "wrappedDekCiphertextB64", "wrappedDekAuthTagB64",
-  "createdAt", "erasedAt"
+  "createdAt", "expiresAt", "erasedAt"
 ]);
 
 function encode(bytes) {
@@ -41,7 +41,7 @@ function timestamp(value, label) {
 }
 function aadForPayload(record) {
   return new TextEncoder().encode(JSON.stringify([
-    "mrai-encrypted-payload", 1, record.ownerUserId, record.payloadId, record.purpose
+    "mrai-encrypted-payload", 1, record.ownerUserId, record.payloadId, record.purpose, record.createdAt, record.expiresAt
   ]));
 }
 function aadForWrappedDek(record) {
@@ -69,6 +69,7 @@ function validateRecord(record, { allowErased = false } = {}) {
   const identity = validateIdentity(record);
   if (!KEY_ID.test(record.keyId) || record.algorithm !== ALGORITHM) throw new TypeError("Encrypted payload algorithm or key ID is invalid");
   const createdAt = Date.parse(timestamp(record.createdAt, "Payload creation time"));
+  timestamp(record.expiresAt, "Payload expiry time");
   if (record.erasedAt !== null && Date.parse(timestamp(record.erasedAt, "Payload erasure time")) < createdAt) {
     throw new TypeError("Payload erasure time cannot precede creation");
   }
@@ -156,11 +157,13 @@ export function createEnvelopePayloadSealer({ keyProvider, cryptoImpl = globalTh
       const clear = new TextEncoder().encode(input.plaintext);
       if (clear.byteLength > maximumPlaintextBytes) throw new TypeError("Payload plaintext exceeds the size limit");
       const createdAt = timestamp(input.createdAt, "Payload creation time");
+      const expiresAt = timestamp(input.expiresAt, "Payload expiry time");
+      if (Date.parse(expiresAt) <= Date.parse(createdAt)) throw new TypeError("Payload expiry must follow creation");
       const dek = cryptoImpl.getRandomValues(new Uint8Array(32));
       try {
         const dataKey = await importAesKey(dek, ["encrypt"]);
         const nonce = cryptoImpl.getRandomValues(new Uint8Array(12));
-        const base = { ...identity, keyId, algorithm: ALGORITHM };
+        const base = { ...identity, keyId, algorithm: ALGORITHM, createdAt, expiresAt };
         const encrypted = new Uint8Array(await cryptoImpl.subtle.encrypt({
           name: "AES-GCM", iv: nonce,
           additionalData: aadForPayload(base), tagLength: 128
@@ -171,7 +174,7 @@ export function createEnvelopePayloadSealer({ keyProvider, cryptoImpl = globalTh
           nonceB64: encode(nonce),
           ciphertextB64: encode(encrypted.slice(0, -16)),
           authTagB64: encode(encrypted.slice(-16)),
-          createdAt, erasedAt: null
+          createdAt, expiresAt, erasedAt: null
         });
       } finally {
         dek.fill(0);
