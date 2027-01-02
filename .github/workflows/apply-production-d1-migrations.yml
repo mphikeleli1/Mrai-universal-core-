@@ -7,6 +7,10 @@ on:
         description: 'Type apply-0012-0014 to proceed'
         required: true
         type: string
+      bookmark:
+        description: 'Paste the current Time Travel bookmark from the read-only preflight run'
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -102,18 +106,38 @@ jobs:
             exit 1
           fi
 
-      - name: Record Time Travel restore point
+      - name: Verify reviewed Time Travel bookmark and record restore point
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CONFIG_PATH: ${{ runner.temp }}/wrangler.production.jsonc
+          EXPECTED_BOOKMARK: ${{ inputs.bookmark }}
         run: |
           set -euo pipefail
+          INFO="$(npx wrangler d1 time-travel info mrai-live-test-db --remote --config "$CONFIG_PATH" 2>&1)"
+          printf '%s\n' "$INFO"
+          BOOKMARKS="$(printf '%s\n' "$INFO" | grep -oE '[0-9a-f]{8}-[0-9a-f]{8}-[0-9a-f]{8}-[0-9a-f]{32}' | sort -u || true)"
+          if [ -z "$BOOKMARKS" ]; then
+            echo "::error::Could not extract a current Time Travel bookmark; refusing to apply."
+            exit 1
+          fi
+          if [ "$(printf '%s\n' "$BOOKMARKS" | wc -l | tr -d ' ')" -ne 1 ]; then
+            echo "::error::Time Travel returned an ambiguous bookmark set; refusing to apply."
+            exit 1
+          fi
+          CURRENT_BOOKMARK="$BOOKMARKS"
+          if [ "$EXPECTED_BOOKMARK" != "$CURRENT_BOOKMARK" ]; then
+            echo "::error::Current Time Travel bookmark does not match the reviewed preflight bookmark; refusing to apply."
+            echo "Expected: $EXPECTED_BOOKMARK"
+            echo "Current:  $CURRENT_BOOKMARK"
+            exit 1
+          fi
           {
             echo "## Restore point"
             echo "Captured: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            echo "Verified preflight bookmark: `$CURRENT_BOOKMARK`"
             echo '```'
-            npx wrangler d1 time-travel info mrai-live-test-db --remote --config "$CONFIG_PATH"
+            printf '%s\n' "$INFO"
             echo '```'
             echo
             echo "> Recovery reference only, not a tested restore."
