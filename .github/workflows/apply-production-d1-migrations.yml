@@ -114,7 +114,7 @@ jobs:
           EXPECTED_BOOKMARK: ${{ inputs.bookmark }}
         run: |
           set -euo pipefail
-          INFO="$(npx wrangler d1 time-travel info mrai-live-test-db --remote --config "$CONFIG_PATH" 2>&1)"
+          INFO="$(npx wrangler d1 time-travel info mrai-live-test-db --config "$CONFIG_PATH" 2>&1)"
           printf '%s\n' "$INFO"
           BOOKMARKS="$(printf '%s\n' "$INFO" | grep -oE '[0-9a-f]{8}-[0-9a-f]{8}-[0-9a-f]{8}-[0-9a-f]{32}' | sort -u || true)"
           if [ -z "$BOOKMARKS" ]; then
