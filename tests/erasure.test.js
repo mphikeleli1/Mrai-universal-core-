@@ -265,12 +265,13 @@ test("shared Core erasure also blanks Jobs ciphertext and wrapped DEKs", async (
       consent_id,consent_request_id,consent_purpose,consent_notice_version,consent_status,consent_accepted_at)
       VALUES('candidate-u1','u1','ACTIVE',?,?,1,'consent-id-u1','jobs-consent-u1',
       'CV_AND_JOB_SEARCH','jobs-consent-v1','ACTIVE',?)`).run(NOW,NOW,NOW);
+    db.prepare(`INSERT INTO jobs_cv_intakes(intake_id,candidate_id,owner_user_id,status,started_at,last_activity_at,expires_at,ended_at,version) VALUES('jobs-intake-u1','candidate-u1','u1','ACTIVE',?,?,?,NULL,1)`).run(AT,AT,"2027-01-31T00:00:00.000Z");
     db.prepare(`INSERT INTO jobs_protected_payloads(payload_id,candidate_id,owner_user_id,purpose,key_id,algorithm,
       nonce_b64,ciphertext_b64,auth_tag_b64,wrapped_dek_nonce_b64,wrapped_dek_ciphertext_b64,
-      wrapped_dek_auth_tag_b64,created_at,expires_at)
+      wrapped_dek_auth_tag_b64,created_at,expires_at,intake_id)
       VALUES('jobs-payload-u1','candidate-u1','u1','IN_PROGRESS_CV_ANSWERS','seal-v1',
-      'AES-256-GCM-ENVELOPE-V1','nonce','ciphertext','tag','wrapped-nonce','wrapped-key','wrapped-tag',?,?)`)
-      .run(AT,"2027-01-31T00:00:00.000Z");
+      'AES-256-GCM-ENVELOPE-V1','nonce','ciphertext','tag','wrapped-nonce','wrapped-key','wrapped-tag',?,?,?)`)
+      .run(AT,"2027-01-31T00:00:00.000Z","jobs-intake-u1");
     const result=await repo.eraseSubject({requestId:"req-jobs-u1",subjectUserId:"u1",now:NOW});
     assert.equal(result.payloadsErased,4);
     const payload=one(db,"SELECT * FROM jobs_protected_payloads WHERE payload_id='jobs-payload-u1'");
@@ -278,5 +279,6 @@ test("shared Core erasure also blanks Jobs ciphertext and wrapped DEKs", async (
     assert.equal(payload.wrapped_dek_ciphertext_b64,"");
     assert.equal(payload.erased_at,NOW);
     assert.equal(one(db,"SELECT COUNT(*) AS n FROM jobs_payload_erasure_grants WHERE request_id='req-jobs-u1'").n,1);
+    assert.equal(one(db,"SELECT status FROM jobs_cv_intakes WHERE intake_id='jobs-intake-u1'").status,"ABANDONED");
   } finally { db.close(); }
 });
