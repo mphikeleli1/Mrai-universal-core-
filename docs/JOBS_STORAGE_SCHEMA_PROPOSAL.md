@@ -23,9 +23,9 @@ The following are direct repository observations on this branch.
 |---|---|---|
 | Candidate table | `jobs-candidate-repository.js` queries `jobs_candidates`, but migrations 0001–0011 do not create it | Candidate enrolment cannot persist against the checked-in schema |
 | Consent requests | `candidate-consent.js` keeps pending requests and consumed evidence in module-level `Map`/`WeakSet` state | Worker restart/instance changes can lose or split pending consent state; this is not durable |
-| Protected payload schema | Migration 0001 has no `candidate_id`, wrapped-DEK fields or `erased_at`; migration 0010 adds `erased_at` only | The Jobs lifecycle's expected payload record is not represented by the current D1 table |
+| Protected payload schema | Migration 0001 has no Jobs candidate/purpose binding or wrapped-DEK fields; migration 0010 adds `erased_at` to the general payload table | Jobs needs a separate candidate-scoped envelope payload table; the general Core table's legacy algorithm CHECK must not be weakened |
 | Protected payload adapter | Existing D1 adapter exposes `insert(p, createdAt, expiresAt)` and `get(id, owner, purpose)`; lifecycle expects `insert(record)`, `getOwned({payloadId, ownerUserId, purpose})`, and `replaceOwned(...)` | Adapter and service contracts do not match |
-| Key envelope | Jobs lifecycle expects a payload sealer with `seal/open/rewrap/erase` and wrapped DEK fields; current general payload schema stores a single key ID and AES-GCM fields | Envelope-key lifecycle is not implemented end-to-end in the current Jobs D1 path |
+| Key envelope | `envelope-payload-sealer.js` already implements random per-payload DEKs, wrapped DEKs, rewrap and erasure, with dedicated tests; current Jobs D1 adapter is still missing and the general payload schema is incompatible | Reuse the existing envelope sealer with a separate Jobs payload table and adapter; do not duplicate cryptography |
 | Consent notice | Consent flow correctly requires an exact Core-owned notice and exact reply from a trusted ingress event, but notice text/version are injected configuration | No approved, versioned Jobs consent notice catalogue is currently connected to runtime |
 | Retention | Jobs lifecycle hardcodes 30 days for in-progress answers, 365 days for confirmed CV, and 90 days for interview answers | These are unapproved engineering constants, not an approved retention policy; do not collect live data under them |
 | Runtime | `runtime.js` does not construct/register Jobs repositories or services | Jobs domain remains disconnected from WhatsApp runtime |
@@ -103,7 +103,7 @@ This is a technical proposal, not a final cryptographic review. The current seal
 
 ### 3.4 Erasure and retention
 
-Migration 0010 already establishes an append-only request/grant/log model and permits only a narrowly authorised payload blanking transition. Proposed Jobs storage should extend that same Core-owned mechanism rather than introduce a second deletion engine.
+Migration 0010 already establishes an append-only request/grant/log model and permits only a narrowly authorised blanking transition for the general payload table. The draft Jobs migration adds a Jobs-payload erasure grant linked to the same Core erasure request and an equally narrow blanking guard for the separate Jobs payload table. The erasure repository must be updated to grant and blank both stores in one bounded, resumable Core operation before this is usable.
 
 Required behaviour:
 - one candidate-scoped request covers only records owned by that candidate;
@@ -187,7 +187,7 @@ This foundation milestone is complete only when:
 
 ## 8. Explicit decisions still required from B
 
-The draft migration is intentionally incomplete as an executable release: the durable consent adapter/transaction, envelope sealer/key provider, candidate payload adapter, and their isolated D1 tests must be implemented and validated before it can be considered merge-ready. It must not be applied to production.\n\nThis proposal does not silently make these decisions:
+The draft migration is intentionally incomplete as an executable release: the durable consent adapter/transaction, Jobs payload adapter, combined erasure operation, migration tests and end-to-end D1 tests must be implemented and validated before it can be considered merge-ready. The existing envelope sealer is present and should be reused, not reimplemented. It must not be applied to production.\n\nThis proposal does not silently make these decisions:
 1. Approve or reject the logical schema and migration approach before SQL migration files are written.
 2. Approve the cryptographic envelope/key lifecycle after implementation-level review.
 3. Approve the consent notice wording/version and retention policy after counsel input where required.
