@@ -35,6 +35,38 @@ CREATE UNIQUE INDEX jobs_consent_one_pending_per_owner
   ON jobs_consent_requests(owner_user_id,purpose) WHERE status='PENDING';
 CREATE INDEX jobs_consent_expiry ON jobs_consent_requests(status,expires_at);
 
+CREATE TABLE jobs_consent_attempts (
+  attempt_id TEXT PRIMARY KEY,
+  request_id TEXT NOT NULL REFERENCES jobs_consent_requests(request_id),
+  owner_user_id TEXT NOT NULL REFERENCES identities(user_id),
+  inbound_event_id TEXT NOT NULL UNIQUE REFERENCES inbound_events(event_id),
+  outcome TEXT NOT NULL CHECK(outcome='REJECTED'),
+  attempted_at TEXT NOT NULL
+);
+CREATE INDEX jobs_consent_attempts_request_time
+  ON jobs_consent_attempts(request_id,attempted_at);
+
+CREATE TRIGGER jobs_consent_attempts_owner_match
+BEFORE INSERT ON jobs_consent_attempts
+WHEN NOT EXISTS (
+  SELECT 1 FROM jobs_consent_requests r
+  JOIN inbound_events e ON e.event_id=NEW.inbound_event_id
+  WHERE r.request_id=NEW.request_id AND r.owner_user_id=NEW.owner_user_id
+    AND r.status='PENDING' AND r.failed_attempts<3
+    AND r.expires_at>NEW.attempted_at
+    AND r.request_inbound_event_id<>NEW.inbound_event_id
+    AND e.owner_user_id=NEW.owner_user_id
+    AND e.provider_event_type='incomingMessageReceived'
+    AND e.received_at=NEW.attempted_at
+)
+BEGIN SELECT RAISE(ABORT,'Consent attempt must be a distinct live event from the same owner'); END;
+CREATE TRIGGER jobs_consent_attempts_no_update
+BEFORE UPDATE ON jobs_consent_attempts
+BEGIN SELECT RAISE(ABORT,'Jobs consent attempts are append-only'); END;
+CREATE TRIGGER jobs_consent_attempts_no_delete
+BEFORE DELETE ON jobs_consent_attempts
+BEGIN SELECT RAISE(ABORT,'Jobs consent attempts are append-only'); END;
+
 CREATE TABLE jobs_candidates (
   candidate_id TEXT PRIMARY KEY,
   owner_user_id TEXT NOT NULL UNIQUE REFERENCES identities(user_id),
